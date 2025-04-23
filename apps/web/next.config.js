@@ -4,7 +4,13 @@
  */
 import "./src/env.js";
 
-/** @type {import("next").NextConfig} */
-const config = {};
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  reactStrictMode: true,
+  transpilePackages: ["ui"],
+  experimental: {
+    serverComponentsExternalPackages: [],
+  },
+}
 
-export default config;
+module.exports = nextConfig

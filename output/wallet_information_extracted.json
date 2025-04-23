@@ -1,0 +1,13 @@
+{
+  "rial_wallet": {
+    "balance": "",
+    "available_balance": "",
+    "pending_deposits": ""
+  },
+  "gold_wallet": {
+    "balance_grams": "",
+    "balance_sout": "",
+    "current_value": ""
+  },
+  "bank_accounts": []
+}

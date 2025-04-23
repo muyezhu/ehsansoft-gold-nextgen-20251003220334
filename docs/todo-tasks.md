@@ -1,59 +1,117 @@
+# 📝 MelliGold NextGen - Project Tasks
 
-    # 📝 TODO — MelliGold NextGen
+## 🚧 Page Implementation Priority
 
-    ## 🚧 Missing Routes
-    - [ ] `` page
-- [ ] `about-us` page
-- [ ] `academy` page
-- [ ] `account` page
-- [ ] `application` page
-- [ ] `contact-us` page
-- [ ] `customer/automatic/buysell` page
-- [ ] `customer/BuySell/list` page
-- [ ] `customer/buy/sell/currency/XAU18/buy` page
-- [ ] `customer/cards` page
-- [ ] `customer/error/report` page
-- [ ] `customer/gift` page
-- [ ] `customer/increase/inventory` page
-- [ ] `customer/inperson/delivery` page
-- [ ] `customer/inperson/delivery/list` page
-- [ ] `customer/notifications` page
-- [ ] `customer/panel` page
-- [ ] `customer/profile/edit` page
-- [ ] `customer/profile/edit//tab=2` page
-- [ ] `customer/profile/edit//tab=3` page
-- [ ] `customer/profile/edit//tab=5` page
-- [ ] `customer/quick/purchase/packages` page
-- [ ] `customer/referral` page
-- [ ] `customer/request/ceiling/increase` page
-- [ ] `customer/ticket` page
-- [ ] `customer/wallet/gold` page
-- [ ] `customer/wallet/irt` page
-- [ ] `customer/withdrawal/list` page
-- [ ] `customer/withdraw` page
-- [ ] `faq` page
-- [ ] `forget/password` page
-- [ ] `licenses` page
-- [ ] `melligold/media` page
-- [ ] `melligold/path` page
-- [ ] `physical/delivery` page
-- [ ] `register` page
+### High Priority (Core User Journey)
+- [x] `customer/automatic/buysell` page - Automated trading
+- [x] `customer/buy/sell/currency/XAU18/buy` page - Gold trading interface
+- [x] `customer/panel` page - Main dashboard
+- [x] `customer/wallet/gold` page - Gold asset management
+- [x] `customer/wallet/irt` page - Currency management
+- [x] `trading` page - Trading interface
 
+### Medium Priority (User Account) ✅
+- [x] `account` page - User authentication
+- [x] `customer/profile/edit` page - Profile management
+- [x] `customer/profile/edit/tab-1` page - Profile overview
+- [x] `customer/profile/edit/tab-2` page - Profile information
+- [x] `customer/profile/edit/tab-3` page - Profile security
+- [x] `customer/profile/edit/tab-4` page - Profile notifications
+- [x] `customer/profile/edit/tab-5` page - Profile preferences
+- [x] `forget/password` page - Password recovery
+- [x] `register` page - New user registration
 
-    ## ⚙️ Backend
-    - [ ] Set up PostgreSQL 16 with `pg_trgm` and seed with legacy data.
-    - [ ] Expose `/ws/prices` WebSocket streaming live gold quotes.
-    - [ ] Nightly Celery task: invoke Firecrawl → update DB.
+### Support Features ✅
+- [x] `customer/cards` page - Payment methods
+- [x] `customer/error/report` page - Error reporting system
+- [x] `customer/notifications` page - User notifications
+- [x] `customer/request/ceiling/increase` page - Limit increase requests
+- [x] `customer/ticket` page - Support tickets
+- [x] `customer/withdraw` page - Withdrawal interface
+- [x] `customer/withdrawal/list` page - Transaction history
 
-    ## 💻 Frontend
-    - [ ] Flesh out stub pages with real content and forms.
-    - [ ] Build Recharts live gold price widget.
-    - [ ] Integrate openapi-typescript generated client.
+### Information Pages ✅
+- [x] `about-us` page - Company information
+- [x] `contact-us` page - Contact details
+- [x] `customer/inperson/delivery` page - In-person delivery process
+- [x] `customer/inperson/delivery/list` page - Delivery tracking
+- [x] `faq` page - Frequently asked questions
+- [x] `licenses` page - Legal certifications
+- [x] `physical/delivery` page - Gold delivery info
 
-    ## 🧪 Quality
-    - [ ] Add Vitest unit tests for utils/components.
-    - [ ] Add Playwright E2E for critical flows.
-    - [ ] Enable Turborepo remote cache service.
+### Optional Features ✅
+- [x] `academy` page - Educational content
+- [x] `application` page - Mobile app info
+- [x] `customer/BuySell/list` page - Trade history
+- [x] `customer/gift` page - Gift cards
+- [x] `customer/increase/inventory` page - Inventory management
+- [x] `customer/funds/deposit` page - Funds deposit system
+- [x] `funds/increase` page - Funds increase system
+- [x] `customer/quick/purchase/packages` page - Package deals
+- [x] `customer/referral` page - Referral program
+- [x] `melligold/media` page - News and updates
+- [x] `melligold/path` page - Company roadmap
 
-    ## ♿ Accessibility
-    - [ ] Follow Radix UI a11y guidance for every interactive component.
+## ⚙️ Backend Development
+
+### API Development
+- [x] Set up FastAPI framework with project structure 
+- [ ] Set up PostgreSQL 16 with `pg_trgm` and seed with legacy data
+- [x] Implement user authentication API endpoints
+- [ ] Implement wallet and transaction API endpoints
+- [ ] Expose `/ws/prices` WebSocket streaming live gold quotes
+- [x] Set up API dependency management and project structure
+- [ ] Complete transaction processing system
+
+### Automation & Integration
+- [x] Set up Celery worker for async task processing
+- [ ] Create nightly task to invoke Firecrawl → update DB
+- [ ] Implement payment gateway integrations
+- [ ] Set up notification service (email, SMS, in-app)
+- [ ] Create backup and recovery processes
+
+## 💻 Frontend Development
+
+### Core Components
+- [x] Build responsive layout system for all screen sizes
+- [ ] Create Recharts live gold price widget with real-time updates
+- [x] Develop form components with validation
+- [x] Implement authentication flow and protected routes
+- [x] Fix TypeScript type imports and enforce type safety
+- [x] Implement data fetching with error handling
+
+### Implementation
+- [x] Flesh out stub pages with real content and forms
+- [ ] Integrate openapi-typescript generated client
+- [x] Create responsive mobile views for all pages
+- [ ] Implement dark/light mode
+- [x] Create mock data services for development
+
+## 🧪 Quality Assurance
+
+### Testing
+- [ ] Add Vitest unit tests for utils/components
+- [ ] Add Playwright E2E for critical flows
+- [ ] Implement API integration tests
+- [ ] Create performance testing suite
+
+### DevOps
+- [x] Set up Docker containerization for API
+- [ ] Set up CI/CD pipeline for automated testing
+- [ ] Enable Turborepo remote cache service
+- [ ] Configure monitoring and error tracking
+- [ ] Implement staged deployment process
+
+## ♿ Accessibility & Compliance
+
+### Accessibility
+- [ ] Follow Radix UI a11y guidance for every interactive component
+- [ ] Implement keyboard navigation throughout the application
+- [ ] Ensure proper contrast ratios and text scaling
+- [ ] Add screen reader support for critical flows
+
+### Compliance
+- [ ] Implement GDPR compliance features
+- [ ] Create privacy policy and terms of service pages
+- [ ] Ensure KYC/AML compliance in user flows
+- [ ] Set up security audit process
