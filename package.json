@@ -1,5 +1,5 @@
 {
-  "name": "my-turborepo",
+  "name": "melligold-nextgen",
   "private": true,
   "scripts": {
     "build": "turbo run build",
