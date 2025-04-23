@@ -1,5 +1,5 @@
 import sentry_sdk
-from fastapi import FastAPI
+from fastapi import FastAPI, APIRouter
 from fastapi.middleware.cors import CORSMiddleware
 from sentry_sdk.integrations.asgi import SentryAsgiMiddleware
 from sentry_sdk.integrations.logging import LoggingIntegration
@@ -12,6 +12,7 @@ from .db.config import register_db
 from .health import router as health_check_router
 from .lifetime import startup
 from .users.routes import router as users_router
+from app.services import pages, prices
 
 
 
@@ -20,10 +21,16 @@ def get_application() -> FastAPI:
         title="api",
         description="",
         debug=settings.DEBUG,
+        version=settings.VERSION,
+        docs_url=settings.DOCS_URL,
+        openapi_url=settings.OPENAPI_URL,
+        redoc_url=None,
     )
     _app.include_router(get_auth_router())
     _app.include_router(users_router)
     _app.include_router(health_check_router)
+    _app.include_router(pages.router, prefix=settings.API_V1_STR)
+    _app.include_router(prices.router, prefix=settings.API_V1_STR)
     _app.add_middleware(
         CORSMiddleware,
         allow_origins=[str(origin) for origin in settings.BACKEND_CORS_ORIGINS],

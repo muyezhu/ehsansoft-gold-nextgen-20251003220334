@@ -4,8 +4,11 @@ from tortoise.contrib.fastapi import register_tortoise
 from app.core.config import settings
 
 
+# Convert SQLAlchemy URL format to Tortoise format
+DB_URL = str(settings.DATABASE_URI).replace('postgresql+psycopg', 'postgres')
+
 TORTOISE_ORM = {
-    "connections": {"default": settings.DATABASE_URI},
+    "connections": {"default": DB_URL},
     "apps": {
         "models": {
             "models": ["app.users.models", "aerich.models"],
