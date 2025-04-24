@@ -1,47 +1,38 @@
 """
-Database connection session
+Database session setup and utilities.
+Provides SQLModel session functionality for FastAPI.
 """
-from sqlmodel import Session, create_engine
-import logging
-from typing import Callable, Iterator
+from typing import AsyncGenerator
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import sessionmaker
+from app.core.config import settings
 
-# Configure logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
-
-# Database connection URL
-DATABASE_URL = "postgresql+psycopg://postgres:102030@localhost:5432/gold-nextgen"
-
-# Create SQLAlchemy engine
-engine = create_engine(
-    DATABASE_URL,
+# Create the engine
+engine = create_async_engine(
+    settings.DATABASE_URI,
+    echo=settings.DEBUG,
+    future=True,
+    pool_size=settings.DB_POOL_SIZE,
+    max_overflow=settings.DB_MAX_OVERFLOW,
     pool_pre_ping=True,
-    connect_args={"connect_timeout": 10}
 )
 
-def get_session() -> Iterator[Session]:
+# Create async session factory
+async_session_factory = sessionmaker(
+    engine, 
+    class_=AsyncSession, 
+    expire_on_commit=False
+)
+
+
+async def get_session() -> AsyncGenerator[AsyncSession, None]:
     """
-    Get a database session.
-    
-    Returns:
-        Iterator[Session]: Database session
+    Dependency for getting an async database session.
+    Yields a session and ensures proper cleanup after use.
     """
-    with Session(engine) as session:
+    async with async_session_factory() as session:
         try:
             yield session
-        except Exception as e:
-            logger.error(f"Database session error: {str(e)}")
-            session.rollback()
-            raise
-        finally:
-            session.close()
-
-# Dependency to use in FastAPI endpoints
-def db_session_dependency() -> Callable:
-    """
-    Return the get_session function as a dependency.
-    
-    Returns:
-        Callable: Function to get a database session
-    """
-    return get_session 
+        except Exception:
+            await session.rollback()
+            raise 

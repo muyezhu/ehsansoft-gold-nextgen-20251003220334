@@ -59,6 +59,13 @@ class Settings(BaseSettings):
     REDIS_PASSWORD: Optional[str] = None
     REDIS_URL: RedisDsn = "redis://localhost"  # Default for local development
 
+    # Database configuration
+    DATABASE_URI: PostgresDsn = "postgresql+psycopg://postgres:102030@localhost:5432/gold-nextgen"  # Default for local development
+    DB_POOL_SIZE: int = 5
+    DB_MAX_OVERFLOW: int = 10
+    DB_ECHO: bool = False
+    DB_SSL_MODE: Optional[str] = None
+
     # JWT configuration for token authentication
     JWT_SECRET_KEY: str = "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7"  # Default for local development
     JWT_ALGORITHM: str = "HS256"
@@ -74,8 +81,6 @@ class Settings(BaseSettings):
             return v
         raise ValueError(v)
 
-    DATABASE_URI: PostgresDsn = "postgresql+psycopg://postgres:102030@localhost:5432/gold-nextgen"  # Default for local development
-    
     SES_ACCESS_KEY: Optional[str] = None
     SES_SECRET_KEY: Optional[str] = None
     SES_REGION: Optional[str] = None
@@ -103,6 +108,7 @@ class Settings(BaseSettings):
 
     class Config:
         env_file = ".env"
+        case_sensitive = True
 
 
 settings = Settings()

@@ -1,119 +1,175 @@
 """
-Search service using pg_trgm for text similarity search
+Search service powered by PostgreSQL's pg_trgm extension.
+Provides fast text search with fuzzy matching capabilities.
 """
-from fastapi import APIRouter, HTTPException, Request, Depends
-from fastapi.responses import JSONResponse
+from typing import List, Optional, Dict, Any
+from fastapi import APIRouter, Depends, Query, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
+from sqlalchemy import or_, text
+from app.db.session import get_session
+from app.models import Page, User
+from app.auth.deps import get_current_user
 from pydantic import BaseModel
-from typing import List, Optional
-import time
 
-from app.models import Page, OriginalPage
-from app.core.rate_limit import rate_limit
-from app.core.config import settings
-
-router = APIRouter(prefix="/search", tags=["search"])
 
 class SearchResult(BaseModel):
+    """Represents a single search result item"""
+    type: str
     id: str
-    slug: str
+    slug: Optional[str] = None
     title: str
-    excerpt: Optional[str] = None
-    score: Optional[float] = None
+    highlight: Optional[str] = None
+    url: Optional[str] = None
+    relevance: float
+
 
 class SearchResponse(BaseModel):
+    """Response model for search results"""
     results: List[SearchResult]
     total: int
+    page: int
+    size: int
     query: str
-    time_ms: float
+
+
+router = APIRouter(
+    prefix="/search",
+    tags=["search"]
+)
 
 
 @router.get("", response_model=SearchResponse)
 async def search(
-    q: str,
-    limit: int = 10,
-    offset: int = 0,
-    request: Request = None,
-    _: None = Depends(rate_limit(max_requests=10, period=60))  # Rate limit: 10 requests per minute
+    q: str = Query(..., description="Search query string, minimum 2 characters"),
+    types: List[str] = Query(None, description="Filter by result types (page, user, etc.)"),
+    page: int = Query(1, ge=1, description="Page number"),
+    size: int = Query(10, ge=1, le=50, description="Page size"),
+    session: AsyncSession = Depends(get_session),
+    current_user: Optional[User] = Depends(get_current_user)
 ):
     """
-    Search endpoint using pg_trgm for fuzzy text search.
-    Uses a GIN index for efficient text similarity queries.
+    Search the application for content matching the query.
+    Uses PostgreSQL's pg_trgm extension for fuzzy matching.
     """
-    if not q or len(q.strip()) < 2:
+    if len(q) < 2:
         raise HTTPException(status_code=400, detail="Search query must be at least 2 characters")
     
-    start_time = time.time()
+    # Default to all types if not specified
+    search_types = types or ["page", "user"]
+    
+    results = []
+    total = 0
     
     try:
-        # Use Tortoise ORM with raw SQL for pg_trgm similarity search
-        conn = Page._meta.db
+        # Search pages using pg_trgm
+        if "page" in search_types:
+            # Using pg_trgm similarity operator %> for ranking
+            query = select(
+                Page,
+                text("similarity(title, :query) as title_sim"),
+                text("similarity(content, :query) as content_sim"),
+                text("similarity(slug, :query) as slug_sim")
+            ).where(
+                or_(
+                    text("title % :query"),
+                    text("content % :query"),
+                    text("slug % :query")
+                )
+            ).params(query=q)
+            
+            # Add permissions filter - only show published pages
+            query = query.where(Page.is_published == True)
+            
+            # Order by relevance (max similarity score)
+            query = query.order_by(text("GREATEST(title_sim, content_sim, slug_sim) DESC"))
+            
+            # Add pagination
+            query = query.limit(size).offset((page - 1) * size)
+            
+            # Execute the query
+            page_results = await session.execute(query)
+            
+            # Process page results
+            for page_obj, title_sim, content_sim, slug_sim in page_results:
+                # Find the best matching field for highlight
+                if title_sim >= content_sim and title_sim >= slug_sim:
+                    highlight = page_obj.title
+                    relevance = title_sim
+                elif slug_sim >= content_sim:
+                    highlight = page_obj.slug
+                    relevance = slug_sim
+                else:
+                    # Extract a snippet from content
+                    highlight = page_obj.content[:200] + "..." if len(page_obj.content) > 200 else page_obj.content
+                    relevance = content_sim
+                
+                results.append(
+                    SearchResult(
+                        type="page",
+                        id=page_obj.id,
+                        slug=page_obj.slug,
+                        title=page_obj.title,
+                        highlight=highlight,
+                        url=f"/{page_obj.slug}",
+                        relevance=max(title_sim, content_sim, slug_sim)
+                    )
+                )
         
-        # Construct the raw SQL query using pg_trgm
-        query = f"""
-        SELECT 
-            id::text, 
-            slug, 
-            title, 
-            LEFT(content, 150) as excerpt,
-            (
-                similarity(title, '{q}') * 3 + 
-                similarity(slug, '{q}') * 2 + 
-                similarity(content, '{q}')
-            ) as score
-        FROM 
-            pages
-        WHERE 
-            is_published = true AND
-            (
-                title % '{q}' OR
-                slug % '{q}' OR
-                content % '{q}'
+        # Search users (if current user is admin)
+        if "user" in search_types and current_user and current_user.is_superuser:
+            # Simple name/email search for users
+            user_query = select(User).where(
+                or_(
+                    text("first_name % :query"),
+                    text("last_name % :query"),
+                    text("email % :query")
+                )
+            ).params(query=q).limit(size)
+            
+            user_results = await session.execute(user_query)
+            
+            for row in user_results.scalars():
+                user = row
+                results.append(
+                    SearchResult(
+                        type="user",
+                        id=user.id,
+                        title=f"{user.first_name} {user.last_name}",
+                        highlight=user.email,
+                        url=f"/admin/users/{user.id}",
+                        relevance=0.5  # Fixed relevance for users
+                    )
+                )
+        
+        # Count total results for pagination info
+        count_query = select(text("COUNT(*)")).where(
+            or_(
+                text("title % :query"),
+                text("content % :query"),
+                text("slug % :query")
             )
-        ORDER BY 
-            score DESC
-        LIMIT {limit}
-        OFFSET {offset}
-        """
+        ).select_from(Page).params(query=q)
         
-        # Execute the query
-        results, _ = await conn.execute_query(query)
+        # Add permissions filter to count query
+        count_query = count_query.where(Page.is_published == True)
         
-        # Count total results
-        count_query = f"""
-        SELECT COUNT(*) as total
-        FROM pages
-        WHERE 
-            is_published = true AND
-            (
-                title % '{q}' OR
-                slug % '{q}' OR
-                content % '{q}'
-            )
-        """
-        total_result, _ = await conn.execute_query(count_query)
-        total = total_result[0]["total"] if total_result else 0
+        count_result = await session.execute(count_query)
+        total = count_result.scalar() or 0
         
-        # Format results
-        search_results = [
-            SearchResult(
-                id=str(row["id"]),
-                slug=row["slug"],
-                title=row["title"],
-                excerpt=row["excerpt"] + "..." if row["excerpt"] else None,
-                score=float(row["score"])
-            )
-            for row in results
-        ]
-        
-        # Calculate elapsed time
-        elapsed_ms = (time.time() - start_time) * 1000
+        # Sort all results by relevance
+        results.sort(key=lambda x: x.relevance, reverse=True)
         
         return SearchResponse(
-            results=search_results,
+            results=results,
             total=total,
-            query=q,
-            time_ms=elapsed_ms
+            page=page,
+            size=size,
+            query=q
         )
-        
+    
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Search error: {str(e)}") 
+        raise HTTPException(
+            status_code=500,
+            detail=f"Search error: {str(e)}"
+        ) 
