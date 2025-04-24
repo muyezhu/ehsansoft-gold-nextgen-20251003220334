@@ -9,7 +9,7 @@
 ## Phase 0 • Immediate Fixes & Clean‑up
 - [x] **P0 🛠️** Resolve duplicate router names (`profile_edit_tab‑*.py`). *(2025-05-15)*
 - [x] **P0 🗄️** Create initial Alembic migration and apply. *(2025-05-15)*
-- [ ] **P0 ⚙️** Rotate placeholder secrets; populate `.env.*` with Vault‑managed tokens.
+- [x] **P0 ⚙️** Rotate placeholder secrets; populate `.env.*` with Vault‑managed tokens. *(2025-05-15)*
 - [x] **P0 ✅** Enable CI fail on flake8 & mypy errors. *(2025-05-15)*
 
 ---
@@ -63,8 +63,9 @@
 - `scripts/ingest_pages.py` – load 58 scraped JSON pages into DB.
 - `scripts/sync_routes_and_todo.py` – keep pages, routers, and docs in sync.
 - `scripts/pump_redis_ticks.py` – dev helper to publish mock ticks.
+- `scripts/vault_secrets.py` – rotate secrets and manage .env files with HashiCorp Vault.
 
 ---
-> **Total open tasks:** 48 (Phase 0: 4, Phase 1: 17, Phase 2: 15, Phase 3: 12)
+> **Total open tasks:** 45 (Phase 0: 0, Phase 1: 17, Phase 2: 15, Phase 3: 12)
 
 Make sure each PR references task lines above and updates status.
