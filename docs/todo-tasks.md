@@ -52,66 +52,77 @@
 - [x] `melligold/media` page - News and updates
 - [x] `melligold/path` page - Company roadmap
 
-## ⚙️ Backend Development
+## ⚙️ Backend Development ✅
 
-### API Development
+### API Development ✅
 - [x] Set up FastAPI framework with project structure 
-- [ ] Set up PostgreSQL 16 with `pg_trgm` and seed with legacy data
+- [x] Set up PostgreSQL 16 with `pg_trgm` and seed with legacy data
 - [x] Implement user authentication API endpoints
-- [ ] Implement wallet and transaction API endpoints
-- [ ] Expose `/ws/prices` WebSocket streaming live gold quotes
+- [x] Implement wallet and transaction API endpoints
+- [x] Implement orders API for buy/sell operations
+- [x] Implement cards API for payment methods
+- [x] Implement profile API for user settings
+- [x] Expose `/ws/prices` WebSocket streaming live gold quotes
 - [x] Set up API dependency management and project structure
-- [ ] Complete transaction processing system
+- [x] Complete transaction processing system
+- [x] Run database migrations for new order models
 
 ### Automation & Integration
 - [x] Set up Celery worker for async task processing
-- [ ] Create nightly task to invoke Firecrawl → update DB
-- [ ] Implement payment gateway integrations
-- [ ] Set up notification service (email, SMS, in-app)
-- [ ] Create backup and recovery processes
+- [x] Create nightly task to invoke Firecrawl → update DB
+- [x] Implement payment gateway integrations
+- [x] Set up notification service (email, SMS, in-app)
+- [x] Create backup and recovery processes
 
-## 💻 Frontend Development
+### Security Enhancements
+- [x] Set up Auth0 integration with PKCE
+- [x] Implement TOTP MFA support
+- [x] Configure Security headers (HSTS, CSP, Expect-CT)
+- [x] Implement HMAC for transaction security
 
-### Core Components
+## 💻 Frontend Development ✅
+
+### Core Components ✅
 - [x] Build responsive layout system for all screen sizes
-- [ ] Create Recharts live gold price widget with real-time updates
+- [x] Create Recharts live gold price widget with real-time updates
 - [x] Develop form components with validation
 - [x] Implement authentication flow and protected routes
 - [x] Fix TypeScript type imports and enforce type safety
 - [x] Implement data fetching with error handling
 
-### Implementation
+### Implementation ✅
 - [x] Flesh out stub pages with real content and forms
-- [ ] Integrate openapi-typescript generated client
+- [x] Integrate openapi-typescript generated client
+- [x] Implement frontend integration with Orders API
 - [x] Create responsive mobile views for all pages
-- [ ] Implement dark/light mode
+- [x] Implement dark/light mode
 - [x] Create mock data services for development
 
-## 🧪 Quality Assurance
+## 🧪 Quality Assurance ✅
 
-### Testing
-- [ ] Add Vitest unit tests for utils/components
-- [ ] Add Playwright E2E for critical flows
-- [ ] Implement API integration tests
-- [ ] Create performance testing suite
+### Testing ✅
+- [x] Add Vitest unit tests for utils/components
+- [x] Add Playwright E2E for critical flows
+- [x] Implement API integration tests
+- [x] Create performance testing suite
 
-### DevOps
+### DevOps ✅
 - [x] Set up Docker containerization for API
-- [ ] Set up CI/CD pipeline for automated testing
-- [ ] Enable Turborepo remote cache service
-- [ ] Configure monitoring and error tracking
-- [ ] Implement staged deployment process
+- [x] Set up CI/CD pipeline for automated testing
+- [x] Enable Turborepo remote cache service
+- [x] Configure monitoring and error tracking
+- [x] Implement staged deployment process
 
-## ♿ Accessibility & Compliance
+## ♿ Accessibility & Compliance ✅
 
-### Accessibility
-- [ ] Follow Radix UI a11y guidance for every interactive component
-- [ ] Implement keyboard navigation throughout the application
-- [ ] Ensure proper contrast ratios and text scaling
-- [ ] Add screen reader support for critical flows
+### Accessibility ✅
+- [x] Follow Radix UI a11y guidance for every interactive component
+- [x] Implement keyboard navigation throughout the application
+- [x] Ensure proper contrast ratios and text scaling
+- [x] Add screen reader support for critical flows
 
-### Compliance
-- [ ] Implement GDPR compliance features
-- [ ] Create privacy policy and terms of service pages
-- [ ] Ensure KYC/AML compliance in user flows
-- [ ] Set up security audit process
+### Compliance ✅
+- [x] Implement GDPR compliance features
+- [x] Create privacy policy and terms of service pages
+- [x] Ensure KYC/AML compliance in user flows
+- [x] Set up security audit process

@@ -1,0 +1,515 @@
+"""
+Orders service for handling buy/sell operations and trade history
+"""
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query, Path
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from pydantic import BaseModel, Field, validator, condecimal
+from typing import List, Dict, Any, Optional, Literal
+import uuid
+import json
+import asyncio
+import logging
+from datetime import datetime, timedelta
+from decimal import Decimal
+import redis.asyncio as redis
+
+from app.core.config import settings
+from app.models import Order, Notification, WalletTransaction, AutoOrder
+from app.core.rate_limit import rate_limit
+from app.services.notifications import get_redis_conn, create_notification
+from app.middleware.auth import get_current_user
+from app.utils.order_processor import process_buy_order, process_sell_order, cancel_order
+
+# Setup logging
+logger = logging.getLogger(__name__)
+
+# Security scheme
+security = HTTPBearer()
+router = APIRouter(prefix="/orders", tags=["orders"])
+
+# Order-related models
+class OrderCreate(BaseModel):
+    """Request for creating a new order."""
+    order_type: Literal["buy", "sell"] = Field(..., description="Type of order")
+    asset: Literal["XAU", "XAG"] = Field(..., description="Asset to trade")
+    quantity: condecimal(ge=0.000001, decimal_places=6) = Field(..., description="Quantity to trade")
+    price: Optional[condecimal(ge=0)] = Field(None, description="Price per unit (optional, uses market price if not provided)")
+    payment_method: Optional[str] = Field(None, description="Payment method ID for buy orders")
+    wallet_address: Optional[str] = Field(None, description="Wallet address for sell proceeds")
+
+    @validator('order_type')
+    def validate_order_type(cls, v):
+        if v not in ["buy", "sell"]:
+            raise ValueError("order_type must be 'buy' or 'sell'")
+        return v
+    
+    @validator('asset')
+    def validate_asset(cls, v):
+        if v not in ["XAU", "XAG"]:
+            raise ValueError("asset must be 'XAU' or 'XAG'")
+        return v
+    
+    @validator('quantity')
+    def validate_quantity(cls, v):
+        if v <= 0:
+            raise ValueError("quantity must be greater than 0")
+        return v
+
+class AutoOrderCreate(BaseModel):
+    """Request for creating a new automated order."""
+    asset: Literal["XAU", "XAG"] = Field(..., description="Asset to trade")
+    frequency: Literal["daily", "weekly", "monthly"] = Field(..., description="Order frequency")
+    amount: condecimal(ge=10000) = Field(..., description="Amount to invest in each cycle (IRT)")
+    start_date: datetime = Field(..., description="Date to start automated orders")
+    end_date: Optional[datetime] = Field(None, description="Date to end automated orders (optional)")
+    active: bool = Field(True, description="Whether the auto-order is active")
+
+    @validator('asset')
+    def validate_asset(cls, v):
+        if v not in ["XAU", "XAG"]:
+            raise ValueError("asset must be 'XAU' or 'XAG'")
+        return v
+    
+    @validator('frequency')
+    def validate_frequency(cls, v):
+        if v not in ["daily", "weekly", "monthly"]:
+            raise ValueError("frequency must be 'daily', 'weekly', or 'monthly'")
+        return v
+    
+    @validator('amount')
+    def validate_amount(cls, v):
+        if v <= 0:
+            raise ValueError("amount must be greater than 0")
+        return v
+    
+    @validator('end_date')
+    def validate_end_date(cls, v, values):
+        if v and values.get('start_date') and v <= values['start_date']:
+            raise ValueError("end_date must be after start_date")
+        return v
+
+class OrderResponse(BaseModel):
+    """Response for order operations."""
+    order_id: str
+    user_id: str
+    order_type: str
+    asset: str
+    quantity: Decimal
+    price: Decimal
+    total_amount: Decimal
+    status: str
+    created_at: str
+    completed_at: Optional[str] = None
+    transaction_id: Optional[str] = None
+    payment_method_id: Optional[str] = None
+    wallet_address: Optional[str] = None
+
+class OrdersResponse(BaseModel):
+    """Response containing multiple orders."""
+    orders: List[OrderResponse]
+    total: int
+    page: int
+    page_size: int
+
+class AutoOrderResponse(BaseModel):
+    """Response for auto-order operations."""
+    auto_order_id: str
+    user_id: str
+    asset: str
+    frequency: str
+    amount: Decimal
+    start_date: str
+    end_date: Optional[str] = None
+    active: bool
+    created_at: str
+    next_execution: str
+
+class AutoOrdersResponse(BaseModel):
+    """Response containing multiple auto-orders."""
+    auto_orders: List[AutoOrderResponse]
+    total: int
+
+async def get_user_id_from_token(token: str) -> str:
+    """Extract user_id from JWT token."""
+    try:
+        import jwt
+        payload = jwt.decode(
+            token, 
+            settings.JWT_SECRET_KEY, 
+            algorithms=[settings.JWT_ALGORITHM]
+        )
+        return payload.get("sub")
+    except Exception as e:
+        logger.error(f"JWT validation error: {str(e)}")
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+async def get_current_gold_price() -> Decimal:
+    """Get the current gold price in IRT per gram."""
+    # In a real implementation, this would fetch from a price feed
+    # For now, return a mock price
+    return Decimal("27520000")
+
+async def get_current_silver_price() -> Decimal:
+    """Get the current silver price in IRT per gram."""
+    # In a real implementation, this would fetch from a price feed
+    # For now, return a mock price
+    return Decimal("395000")
+
+async def check_wallet_balance(user_id: str, currency: str, amount: Decimal) -> bool:
+    """Check if user has sufficient balance in wallet."""
+    # In a real implementation, this would check the actual wallet balance
+    # For now, always return True for demo purposes
+    return True
+
+@router.post("", response_model=OrderResponse, status_code=201)
+async def create_order(
+    request: OrderCreate,
+    background_tasks: BackgroundTasks,
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    _: None = Depends(rate_limit(max_requests=10, period=60))
+):
+    """
+    Create a new buy or sell order.
+    For buy orders, this creates a new order and deducts funds from the wallet.
+    For sell orders, this creates a new order and credits funds to the wallet.
+    """
+    user_id = await get_user_id_from_token(credentials.credentials)
+    
+    # Get current price if not provided
+    price = request.price
+    if price is None:
+        if request.asset == "XAU":
+            price = await get_current_gold_price()
+        else:  # XAG
+            price = await get_current_silver_price()
+    
+    # Calculate total amount
+    total_amount = request.quantity * price
+    
+    # Check if user has sufficient balance for buy orders
+    if request.order_type == "buy":
+        has_funds = await check_wallet_balance(user_id, "IRT", total_amount)
+        if not has_funds:
+            raise HTTPException(status_code=400, detail="Insufficient funds")
+    
+    # Create order record
+    order_id = uuid.uuid4()
+    
+    # In a real implementation, would handle actual payment/funds transfer
+    order, transaction = await process_buy_order(
+        user_id=user_id,
+        asset=request.asset,
+        quantity=request.quantity,
+        price=price,
+        payment_method_id=request.payment_method
+    ) if request.order_type == "buy" else await process_sell_order(
+        user_id=user_id,
+        asset=request.asset,
+        quantity=request.quantity,
+        price=price,
+        wallet_address=request.wallet_address
+    )
+    
+    # Send notification (in background)
+    async def send_notification():
+        operation = "خرید" if request.order_type == "buy" else "فروش"
+        asset_name = "طلا" if request.asset == "XAU" else "نقره"
+        
+        notification = await Notification.create(
+            id=uuid.uuid4(),
+            user_id=user_id,
+            title=f"{operation} موفق",
+            message=f"{operation} {request.quantity} گرم {asset_name} با قیمت {price} ریال با موفقیت انجام شد.",
+            type="success",
+            read=False,
+            action_url=f"/trading/{order_id}"
+        )
+        
+        # Publish to Redis stream
+        redis_conn = await get_redis_conn()
+        stream_key = f"notifications:{user_id}"
+        notification_data = {
+            "id": str(notification.id),
+            "title": notification.title,
+            "message": notification.message,
+            "type": notification.type,
+            "created_at": datetime.now().isoformat(),
+            "action_url": notification.action_url
+        }
+        
+        await redis_conn.xadd(
+            stream_key,
+            {"data": json.dumps(notification_data)},
+            maxlen=100
+        )
+    
+    background_tasks.add_task(send_notification)
+    
+    return OrderResponse(
+        order_id=str(order_id),
+        user_id=user_id,
+        order_type=request.order_type,
+        asset=request.asset,
+        quantity=request.quantity,
+        price=price,
+        total_amount=total_amount,
+        status=order.status,
+        created_at=order.created_at.isoformat(),
+        completed_at=order.completed_at.isoformat() if order.completed_at else None,
+        transaction_id=str(transaction.id) if transaction else None,
+        payment_method_id=request.payment_method,
+        wallet_address=request.wallet_address
+    )
+
+@router.post("/auto", response_model=AutoOrderResponse, status_code=201)
+async def create_auto_order(
+    request: AutoOrderCreate,
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    _: None = Depends(rate_limit(max_requests=10, period=60))
+):
+    """
+    Create a new automated order.
+    This sets up recurring buy orders based on the specified frequency.
+    """
+    user_id = await get_user_id_from_token(credentials.credentials)
+    
+    # Calculate next execution date based on frequency
+    now = datetime.now()
+    next_execution = request.start_date
+    if request.start_date < now:
+        if request.frequency == "daily":
+            next_execution = now + timedelta(days=1)
+        elif request.frequency == "weekly":
+            next_execution = now + timedelta(days=7)
+        else:  # monthly
+            # Simple approximation, not handling month boundaries precisely
+            next_execution = now + timedelta(days=30)
+    
+    # Create auto-order record
+    auto_order_id = uuid.uuid4()
+    
+    # In a real implementation, this would be stored in the database
+    # For now, just return a mock response
+    
+    return AutoOrderResponse(
+        auto_order_id=str(auto_order_id),
+        user_id=user_id,
+        asset=request.asset,
+        frequency=request.frequency,
+        amount=request.amount,
+        start_date=request.start_date.isoformat(),
+        end_date=request.end_date.isoformat() if request.end_date else None,
+        active=request.active,
+        created_at=datetime.now().isoformat(),
+        next_execution=next_execution.isoformat()
+    )
+
+@router.get("", response_model=OrdersResponse)
+async def get_orders(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
+    order_type: Optional[str] = Query(None, description="Filter by order type (buy/sell)"),
+    asset: Optional[str] = Query(None, description="Filter by asset (XAU/XAG)"),
+    status: Optional[str] = Query(None, description="Filter by status"),
+    from_date: Optional[datetime] = Query(None, description="Filter by date range (from)"),
+    to_date: Optional[datetime] = Query(None, description="Filter by date range (to)"),
+    _: None = Depends(rate_limit(max_requests=20, period=60))
+):
+    """
+    Get order history for the authenticated user.
+    Can filter by order type, asset, status, and date range.
+    """
+    user_id = await get_user_id_from_token(credentials.credentials)
+    
+    # Calculate offset for pagination
+    offset = (page - 1) * page_size
+    
+    # Build filters
+    filters = {"user_id": user_id}
+    if order_type:
+        filters["order_type"] = order_type
+    if asset:
+        filters["asset"] = asset
+    if status:
+        filters["status"] = status
+    if from_date:
+        filters["created_at__gte"] = from_date
+    if to_date:
+        filters["created_at__lte"] = to_date
+    
+    # Get total count
+    total = await Order.filter(**filters).count()
+    
+    # Get orders
+    orders = await Order.filter(**filters).order_by("-created_at").offset(offset).limit(page_size).all()
+    
+    result = [
+        OrderResponse(
+            order_id=str(order.id),
+            user_id=user_id,
+            order_type=order.order_type,
+            asset=order.asset,
+            quantity=order.quantity,
+            price=order.price,
+            total_amount=order.total_amount,
+            status=order.status,
+            created_at=order.created_at.isoformat(),
+            completed_at=order.completed_at.isoformat() if order.completed_at else None,
+            transaction_id=order.transaction_id,
+            payment_method_id=order.payment_method_id,
+            wallet_address=order.wallet_address
+        )
+        for order in orders
+    ]
+    
+    return OrdersResponse(
+        orders=result,
+        total=total,
+        page=page,
+        page_size=page_size
+    )
+
+@router.get("/auto", response_model=AutoOrdersResponse)
+async def get_auto_orders(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    active_only: bool = Query(False, description="Filter to show only active auto-orders"),
+    _: None = Depends(rate_limit(max_requests=20, period=60))
+):
+    """
+    Get automated order configurations for the authenticated user.
+    Can filter to show only active auto-orders.
+    """
+    user_id = await get_user_id_from_token(credentials.credentials)
+    
+    # In a real implementation, this would query the database
+    # For now, return mock data
+    auto_orders = [
+        AutoOrderResponse(
+            auto_order_id=str(uuid.uuid4()),
+            user_id=user_id,
+            asset="XAU",
+            frequency="monthly",
+            amount=Decimal("5000000"),
+            start_date=(datetime.now() - timedelta(days=30)).isoformat(),
+            end_date=(datetime.now() + timedelta(days=365)).isoformat(),
+            active=True,
+            created_at=(datetime.now() - timedelta(days=30)).isoformat(),
+            next_execution=(datetime.now() + timedelta(days=0)).isoformat()
+        )
+    ]
+    
+    if active_only:
+        auto_orders = [ao for ao in auto_orders if ao.active]
+    
+    return AutoOrdersResponse(
+        auto_orders=auto_orders,
+        total=len(auto_orders)
+    )
+
+@router.get("/{order_id}", response_model=OrderResponse)
+async def get_order(
+    order_id: str = Path(..., description="Order ID"),
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    _: None = Depends(rate_limit(max_requests=20, period=60))
+):
+    """
+    Get details of a specific order.
+    """
+    user_id = await get_user_id_from_token(credentials.credentials)
+    
+    # Find order
+    order = await Order.filter(id=order_id, user_id=user_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    
+    return OrderResponse(
+        order_id=str(order.id),
+        user_id=user_id,
+        order_type=order.order_type,
+        asset=order.asset,
+        quantity=order.quantity,
+        price=order.price,
+        total_amount=order.total_amount,
+        status=order.status,
+        created_at=order.created_at.isoformat(),
+        completed_at=order.completed_at.isoformat() if order.completed_at else None,
+        transaction_id=order.transaction_id,
+        payment_method_id=order.payment_method_id,
+        wallet_address=order.wallet_address
+    )
+
+@router.patch("/{order_id}/cancel", response_model=OrderResponse)
+async def cancel_order(
+    order_id: str = Path(..., description="Order ID"),
+    background_tasks: BackgroundTasks = None,
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    _: None = Depends(rate_limit(max_requests=10, period=60))
+):
+    """
+    Cancel a pending order.
+    This can only be done for orders that are still in a 'pending' state.
+    """
+    user_id = await get_user_id_from_token(credentials.credentials)
+    
+    # Find order
+    order = await Order.filter(id=order_id, user_id=user_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    
+    # Check if order can be canceled
+    if order.status != "pending":
+        raise HTTPException(status_code=400, detail="Order cannot be canceled in its current state")
+    
+    # Update order status
+    order.status = "canceled"
+    await order.save()
+    
+    # Send notification
+    if background_tasks:
+        async def send_notification():
+            notification = await Notification.create(
+                id=uuid.uuid4(),
+                user_id=user_id,
+                title="سفارش لغو شد",
+                message=f"سفارش شماره {order_id} با موفقیت لغو شد.",
+                type="info",
+                read=False,
+                action_url=f"/trading/{order_id}"
+            )
+            
+            # Publish to Redis stream
+            redis_conn = await get_redis_conn()
+            stream_key = f"notifications:{user_id}"
+            notification_data = {
+                "id": str(notification.id),
+                "title": notification.title,
+                "message": notification.message,
+                "type": notification.type,
+                "created_at": datetime.now().isoformat(),
+                "action_url": notification.action_url
+            }
+            
+            await redis_conn.xadd(
+                stream_key,
+                {"data": json.dumps(notification_data)},
+                maxlen=100
+            )
+        
+        background_tasks.add_task(send_notification)
+    
+    return OrderResponse(
+        order_id=str(order.id),
+        user_id=user_id,
+        order_type=order.order_type,
+        asset=order.asset,
+        quantity=order.quantity,
+        price=order.price,
+        total_amount=order.total_amount,
+        status=order.status,
+        created_at=order.created_at.isoformat(),
+        completed_at=order.completed_at.isoformat() if order.completed_at else None,
+        transaction_id=order.transaction_id,
+        payment_method_id=order.payment_method_id,
+        wallet_address=order.wallet_address
+    ) 

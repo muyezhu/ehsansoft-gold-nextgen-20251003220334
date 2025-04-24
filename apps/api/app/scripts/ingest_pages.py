@@ -1,154 +1,108 @@
 #!/usr/bin/env python3
 """
-Script to ingest pages data from a JSON file into the database
+Script to ingest scraped pages into the database.
+Usage: python -m app.scripts.ingest_pages
 """
 import json
-import logging
-import sys
 import os
-import glob
+import sys
+import uuid
 from pathlib import Path
-from sqlmodel import Session, create_engine
 
-# Add parent directory to path to import app modules
-sys.path.append(str(Path(__file__).parent.parent.parent))
+# Add the project directory to the sys.path
+project_dir = Path(__file__).resolve().parents[3]
+sys.path.append(str(project_dir))
 
-from app.models import Page
+from tortoise import Tortoise, run_async
+from app.core.config import settings
+from app.models import Page, OriginalPage
 
-# Configure logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
+# Path to the output directory containing scraped JSON files
+OUTPUT_DIR = project_dir.parent.parent / "output"
 
-# Database connection URL
-DATABASE_URL = "postgresql+psycopg://postgres:102030@localhost:5432/gold-nextgen"
-
-def ingest_pages(json_file_path: str):
-    """
-    Ingest pages data from JSON file into database
+async def ingest_pages():
+    """Import pages from the scraped JSON files into the database."""
+    print(f"Looking for JSON files in: {OUTPUT_DIR}")
     
-    Args:
-        json_file_path: Path to JSON file containing pages data
-    """
-    try:
-        # Load pages data from JSON file
-        with open(json_file_path, "r", encoding="utf-8") as f:
-            content = f.read()
-            if not content.strip():
-                logger.warning(f"File {json_file_path} is empty or contains only whitespace")
-                return
-            
-            try:
-                json_data = json.loads(content)
-            except json.JSONDecodeError as e:
-                logger.error(f"Failed to parse JSON from {json_file_path}: {str(e)}")
-                return
-                
-        # Extract page data from the JSON
-        pages_data = []
-        filename = os.path.basename(json_file_path)
-        
-        # Handle different JSON structures
-        if isinstance(json_data, list):
-            # If it's a list, assume it's already in the correct format
-            pages_data = json_data
-        elif isinstance(json_data, dict):
-            # Extract key information from the JSON file and create a page
-            # For files like melligold.com_*.json that contain website pages
-            if "url" in json_data or "content" in json_data:
-                # If it has a URL, it's likely a scraped webpage
-                title = json_data.get("title", filename)
-                url = json_data.get("url", "")
-                content = json_data.get("content", "")
-                raw_html = json_data.get("raw_html", json_data.get("html", ""))
-                
-                # Extract slug from URL or filename
-                if url:
-                    slug = url.split("://")[-1].split("/", 1)[-1] if "/" in url.split("://")[-1] else ""
-                else:
-                    # Use filename without extension as slug
-                    slug = os.path.splitext(filename)[0].replace("melligold.com_", "").replace("_", "/")
-                
-                pages_data.append({
-                    "slug": slug,
-                    "title": title,
-                    "raw_html": raw_html if raw_html else json.dumps(json_data)
-                })
-            else:
-                # It might be a structured data file, use the filename as the slug
-                slug = os.path.splitext(filename)[0].replace("melligold.com_", "").replace("_", "/")
-                pages_data.append({
-                    "slug": slug,
-                    "title": slug.split("/")[-1].replace("-", " ").title(),
-                    "raw_html": json.dumps(json_data)
-                })
-                
-        if not pages_data:
-            logger.warning(f"No valid page data found in {json_file_path}")
-            return
-            
-        logger.info(f"Extracted {len(pages_data)} pages from {json_file_path}")
-        
-        # Create database engine
-        engine = create_engine(DATABASE_URL)
-        
-        # Insert pages into database
-        with Session(engine) as session:
-            # Create page objects and add to session
-            for page_data in pages_data:
-                # Ensure we have the required fields
-                if not all(k in page_data for k in ["slug", "title", "raw_html"]):
-                    logger.warning(f"Skipping a page from {json_file_path} - missing required fields")
-                    continue
-                    
-                # Avoid duplicate slugs by checking if the page already exists
-                existing_page = session.query(Page).filter(Page.slug == page_data["slug"]).first()
-                if existing_page:
-                    logger.info(f"Page with slug '{page_data['slug']}' already exists, skipping")
-                    continue
-                    
-                page = Page(**page_data)
-                session.add(page)
-            
-            # Commit changes
-            session.commit()
-            
-        logger.info(f"Successfully ingested pages from {json_file_path}")
-        
-    except Exception as e:
-        logger.error(f"Error ingesting pages from {json_file_path}: {str(e)}")
-        raise
-
-def process_directory(directory_path: str):
-    """
-    Process all JSON files in a directory
+    if not OUTPUT_DIR.exists():
+        print(f"Error: Output directory does not exist: {OUTPUT_DIR}")
+        return
     
-    Args:
-        directory_path: Directory containing JSON files
-    """
-    json_files = glob.glob(os.path.join(directory_path, "*.json"))
-    logger.info(f"Found {len(json_files)} JSON files in {directory_path}")
+    # Convert SQLAlchemy URL format to Tortoise format
+    DB_URL = str(settings.DATABASE_URI).replace('postgresql+psycopg', 'postgres')
     
+    # Connect to the database
+    await Tortoise.init(
+        db_url=DB_URL,
+        modules={"models": ["app.users.models", "app.models", "aerich.models"]},
+    )
+    
+    # Get list of JSON files
+    json_files = list(OUTPUT_DIR.glob("melligold.com_*.json"))
+    print(f"Found {len(json_files)} JSON files")
+    
+    # Process each JSON file
     for json_file in json_files:
-        logger.info(f"Processing {json_file}")
         try:
-            ingest_pages(json_file)
+            # Extract the slug from the filename
+            filename = json_file.stem
+            slug = filename.replace("melligold.com_", "").replace("_", "/").replace("#", "")
+            
+            if not slug:
+                print(f"Skipping file with invalid slug: {json_file}")
+                continue
+            
+            print(f"Processing: {slug}")
+            
+            # Read the JSON file
+            with open(json_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            
+            # Extract content
+            title = data.get("title", f"Page: {slug}")
+            content = data.get("content", "")
+            raw_html = data.get("html", "")
+            
+            # Create or update the OriginalPage record
+            original_page, created = await OriginalPage.get_or_create(
+                slug=slug,
+                defaults={
+                    "title": title,
+                    "raw_html": raw_html
+                }
+            )
+            
+            if not created:
+                original_page.title = title
+                original_page.raw_html = raw_html
+                await original_page.save()
+            
+            # Create or update the Page record
+            page, created = await Page.get_or_create(
+                slug=slug,
+                defaults={
+                    "id": uuid.uuid4(),
+                    "title": title,
+                    "content": content,
+                    "meta_description": title[:255] if title else "",
+                    "is_published": True
+                }
+            )
+            
+            if not created:
+                page.title = title
+                page.content = content
+                page.meta_description = title[:255] if title else ""
+                await page.save()
+            
+            print(f"✅ Imported: {slug}")
+            
         except Exception as e:
-            logger.error(f"Failed to process {json_file}: {str(e)}")
-            continue
+            print(f"Error processing {json_file}: {e}")
+    
+    await Tortoise.close_connections()
+    print("Import completed successfully")
+
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        # Default to the specified output directory if no argument is provided
-        output_dir = "D:\\Projects\\rep\\output"
-        logger.info(f"No path provided, using default directory: {output_dir}")
-        process_directory(output_dir)
-    else:
-        path = sys.argv[1]
-        if os.path.isdir(path):
-            process_directory(path)
-        else:
-            try:
-                ingest_pages(path)
-            except Exception as e:
-                logger.error(f"Pages ingestion failed: {str(e)}")
-                sys.exit(1) 
+    run_async(ingest_pages()) 

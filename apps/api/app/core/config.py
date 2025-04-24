@@ -10,6 +10,7 @@ from pydantic import (
     PostgresDsn,
     RedisDsn,
     validator,
+    Field,
 )
 from pydantic_settings import BaseSettings
 
@@ -51,7 +52,17 @@ class Settings(BaseSettings):
     SENTRY_DSN: Optional[HttpUrl] = None
     PAGINATION_PER_PAGE: int = 20
 
+    # Redis configuration
+    REDIS_HOST: str = "localhost"
+    REDIS_PORT: int = 6379
+    REDIS_DB: int = 0
+    REDIS_PASSWORD: Optional[str] = None
     REDIS_URL: RedisDsn = "redis://localhost"  # Default for local development
+
+    # JWT configuration for token authentication
+    JWT_SECRET_KEY: str = "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7"  # Default for local development
+    JWT_ALGORITHM: str = "HS256"
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
     BACKEND_CORS_ORIGINS: List[AnyHttpUrl] = ["http://localhost:3000"]  # Default for local development
 
@@ -82,6 +93,13 @@ class Settings(BaseSettings):
 
     FIRST_SUPERUSER_EMAIL: EmailStr = "admin@example.com"  # Default for local development
     FIRST_SUPERUSER_PASSWORD: str = "password"  # Default for local development
+
+    # Auth0 settings
+    AUTH0_DOMAIN: str = Field(env="AUTH0_DOMAIN", default="melligold-dev.auth0.com")
+    AUTH0_API_AUDIENCE: str = Field(env="AUTH0_API_AUDIENCE", default="https://api.melligold.com")
+    AUTH0_CLIENT_ID: str = Field(env="AUTH0_CLIENT_ID", default="YOUR_CLIENT_ID")
+    AUTH0_CLIENT_SECRET: str = Field(env="AUTH0_CLIENT_SECRET", default="YOUR_CLIENT_SECRET")
+    FRONTEND_URL: str = Field(env="FRONTEND_URL", default="http://localhost:3000")
 
     class Config:
         env_file = ".env"
