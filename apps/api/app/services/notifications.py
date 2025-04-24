@@ -1,7 +1,7 @@
 """
 Notification service using Redis Streams for real-time notifications
 """
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends, HTTPException, Query
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends, HTTPException, Query, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 from typing import List, Dict, Any, Optional
@@ -12,6 +12,7 @@ import logging
 from datetime import datetime
 import redis.asyncio as redis
 import jwt
+from starlette.responses import StreamingResponse
 
 from app.core.config import settings
 from app.models import Notification
@@ -275,4 +276,76 @@ async def notifications_websocket(ws: WebSocket, token: str = Query(...)):
     finally:
         # Clean up resources
         if 'redis_conn' in locals():
-            await redis_conn.close() 
+            await redis_conn.close()
+
+@router.get("/sse")
+async def sse_notifications(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    """
+    Server-Sent Events (SSE) endpoint for real-time notifications.
+    Provides a stream of events when new notifications are available.
+    """
+    user_id = await get_user_id_from_token(credentials.credentials)
+    
+    async def event_generator():
+        # Connect to Redis
+        redis_conn = await get_redis_conn()
+        stream_key = f"notifications:{user_id}"
+        
+        # Get the last ID ($ means we only want new messages from now)
+        last_id = "$"
+        
+        # Send initial event with unread count
+        unread_count = await Notification.filter(user_id=user_id, read=False).count()
+        yield f"event: unread_count\ndata: {json.dumps({'count': unread_count})}\n\n"
+        
+        # Keep connection alive until client disconnects
+        while True:
+            if await request.is_disconnected():
+                break
+                
+            try:
+                # Read from the stream with a blocking call
+                streams = await redis_conn.xread(
+                    streams={stream_key: last_id},
+                    count=1,
+                    block=5000  # Wait for 5 seconds
+                )
+                
+                if streams:  # New notifications
+                    for stream_name, messages in streams:
+                        for message_id, data in messages:
+                            # Update last_id for next iteration
+                            last_id = message_id
+                            
+                            # Extract notification data
+                            notification_data = json.loads(data[b'data'])
+                            
+                            # Send notification event
+                            yield f"event: notification\ndata: {json.dumps(notification_data)}\n\n"
+                            
+                            # Also send updated unread count
+                            unread_count = await Notification.filter(user_id=user_id, read=False).count()
+                            yield f"event: unread_count\ndata: {json.dumps({'count': unread_count})}\n\n"
+                else:
+                    # No new notifications, send a keep-alive comment
+                    yield f": keepalive {datetime.now().isoformat()}\n\n"
+            
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error(f"Error in SSE stream: {str(e)}")
+                yield f"event: error\ndata: {json.dumps({'message': 'An error occurred'})}\n\n"
+                await asyncio.sleep(1)  # Avoid tight loop in case of persistent errors
+    
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"  # Disable buffering for Nginx
+        }
+    ) 

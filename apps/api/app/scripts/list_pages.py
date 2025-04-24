@@ -1,66 +1,52 @@
 #!/usr/bin/env python3
 """
-Script to list pages from the database
+Script to list pages stored in the database.
+Use this to verify that pages were properly imported.
+
+Usage: python -m app.scripts.list_pages
 """
-import logging
 import sys
+import asyncio
 from pathlib import Path
-from sqlmodel import Session, create_engine, select
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.future import select
+from sqlalchemy.orm import sessionmaker
 
-# Add parent directory to path to import app modules
-sys.path.append(str(Path(__file__).parent.parent.parent))
+# Add the project directory to the sys.path
+project_dir = Path(__file__).resolve().parents[3]
+sys.path.append(str(project_dir))
 
-from app.models import Page
+from app.models.page import Page, OriginalPage
 
-# Configure logging
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
-
-# Database connection URL
-DATABASE_URL = "postgresql+psycopg://postgres:102030@localhost:5432/gold-nextgen"
-
-def list_pages():
-    """
-    List all pages from the database
-    """
-    try:
-        # Create database engine
-        engine = create_engine(DATABASE_URL)
+async def list_pages():
+    """List pages from the database."""
+    print("Listing pages from the database...")
+    
+    # Define the database URL
+    db_url = "postgresql+asyncpg://postgres:102030@localhost:5432/gold-nextgen"
+    print(f"Using database: {db_url}")
+    
+    # Create async database engine
+    engine = create_async_engine(db_url)
+    async_session = sessionmaker(
+        engine, class_=AsyncSession, expire_on_commit=False
+    )
+    
+    # Query the database
+    async with async_session() as session:
+        result = await session.execute(select(Page).order_by(Page.slug))
+        pages = result.scalars().all()
         
-        # Query pages from database
-        with Session(engine) as session:
-            pages = session.exec(select(Page)).all()
-            
-            # Print summary
-            print(f"Total pages: {len(pages)}")
-            
-            # Print sample of pages
-            print("\nSample of pages:")
-            for page in pages[:20]:  # Show first 20 pages
-                print(f"- ID: {page.id}, Slug: '{page.slug}', Title: '{page.title}'")
-                
-            # Print page slugs by category
-            categories = {}
-            for page in pages:
-                # Extract first part of slug as category
-                category = page.slug.split("/")[0] if "/" in page.slug else "root"
-                categories.setdefault(category, []).append(page)
-                
-            print("\nPages by category:")
-            for category, category_pages in sorted(categories.items()):
-                print(f"\n{category.upper()} ({len(category_pages)} pages):")
-                for page in category_pages[:5]:  # Show first 5 pages per category
-                    print(f"  - {page.slug}: {page.title}")
-                if len(category_pages) > 5:
-                    print(f"  ... and {len(category_pages) - 5} more")
-            
-    except Exception as e:
-        logger.error(f"Error listing pages: {str(e)}")
-        raise
+        print(f"\nFound {len(pages)} pages:")
+        for page in pages:
+            print(f"- {page.slug}: {page.title}")
+        
+        # Count original pages
+        result = await session.execute(select(OriginalPage))
+        original_pages = result.scalars().all()
+        print(f"\nFound {len(original_pages)} original pages")
+    
+    await engine.dispose()
 
 if __name__ == "__main__":
-    try:
-        list_pages()
-    except Exception as e:
-        logger.error(f"Failed to list pages: {str(e)}")
-        sys.exit(1) 
+    asyncio.run(list_pages()) 

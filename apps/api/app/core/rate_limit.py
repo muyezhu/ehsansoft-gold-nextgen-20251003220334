@@ -1,83 +1,120 @@
 """
-Rate limiting middleware for FastAPI
+Rate limiting middleware for API endpoints.
+Uses Redis as a backend for storing rate limit counters.
 """
 import time
-from fastapi import HTTPException, Request
-from functools import wraps
-from typing import Dict, List, Callable, Optional
-import asyncio
+from typing import Callable, Optional
+from fastapi import Depends, HTTPException, Request, status
+from app.core.redis import get_redis
 
-# In-memory store for rate limiting
-# In production, this should be replaced with Redis
-class RateLimitStore:
-    def __init__(self):
-        self.requests: Dict[str, List[float]] = {}
-        self._lock = asyncio.Lock()
-    
-    async def add_request(self, key: str, timestamp: float) -> None:
-        async with self._lock:
-            if key not in self.requests:
-                self.requests[key] = []
-            self.requests[key].append(timestamp)
-    
-    async def clean_old_requests(self, key: str, expiry: float) -> None:
-        """Remove requests older than expiry time"""
-        async with self._lock:
-            if key in self.requests:
-                self.requests[key] = [t for t in self.requests[key] if t > expiry]
-    
-    async def get_request_count(self, key: str) -> int:
-        async with self._lock:
-            return len(self.requests.get(key, []))
+# Default rate limits
+DEFAULT_MAX_REQUESTS = 100
+DEFAULT_PERIOD = 60  # seconds
 
 
-# Singleton instance of rate limit store
-_store = RateLimitStore()
-
-def rate_limit(max_requests: int, period: int, key_func: Optional[Callable[[Request], str]] = None):
+def get_client_ip(request: Request) -> str:
     """
-    Rate limiting dependency for FastAPI endpoints
+    Extract the client IP address from the request.
+    Handle X-Forwarded-For and other proxy headers.
+    """
+    forwarded = request.headers.get("X-Forwarded-For")
+    if forwarded:
+        # Get the first IP in the chain, which is the client's
+        return forwarded.split(",")[0].strip()
+    
+    # Fallback to connection info
+    return request.client.host if request.client else "unknown"
+
+
+def rate_limit(
+    max_requests: int = DEFAULT_MAX_REQUESTS,
+    period: int = DEFAULT_PERIOD,
+    key_prefix: str = "ratelimit",
+) -> Callable:
+    """
+    Create a rate limit dependency that can be used in FastAPI endpoints.
     
     Args:
         max_requests: Maximum number of requests allowed in the period
         period: Time period in seconds
-        key_func: Function to generate a key from the request, defaults to IP address
-    
+        key_prefix: Prefix for Redis keys
+        
     Returns:
         Dependency function for FastAPI
     """
-    
-    async def _rate_limit(request: Request):
-        # Generate key (default to client IP)
-        if key_func:
-            key = key_func(request)
-        else:
-            key = request.client.host
+    async def rate_limit_dependency(request: Request) -> None:
+        """
+        Rate limiting dependency that checks if the client has exceeded
+        their rate limit and raises an HTTPException if they have.
+        
+        Each client is identified by their IP address.
+        """
+        # Get client IP
+        client_ip = get_client_ip(request)
+        
+        # Get current timestamp
+        current = int(time.time())
+        
+        # Create a key that includes the client IP and endpoint
+        key = f"{key_prefix}:{client_ip}:{request.url.path}"
+        
+        # Get Redis client
+        redis_client = await get_redis()
+        
+        # Use Redis pipeline for atomic operations
+        pipe = redis_client.pipeline()
+        
+        # Get the current count
+        pipe.get(key)
+        
+        # Increment the counter
+        pipe.incr(key)
+        
+        # Set expiry if the key is new
+        pipe.expire(key, period)
+        
+        # Execute pipeline
+        result = await pipe.execute()
+        
+        # Check if rate limit exceeded
+        current_count = int(result[0] or 0) + 1  # Add 1 for the current request
+        
+        if current_count > max_requests:
+            # Calculate time until reset
+            ttl = await redis_client.ttl(key)
             
-        # Add some context to the key to separate different rate limit rules
-        key = f"{key}:{max_requests}:{period}"
-        
-        # Current time
-        now = time.time()
-        
-        # Clean old requests
-        expiry = now - period
-        await _store.clean_old_requests(key, expiry)
-        
-        # Check if rate limit is exceeded
-        request_count = await _store.get_request_count(key)
-        if request_count >= max_requests:
-            retry_after = int(period - (now - expiry))
-            headers = {"Retry-After": str(retry_after)}
+            # Raise HTTP 429 Too Many Requests
             raise HTTPException(
-                status_code=429, 
-                detail=f"Rate limit exceeded. Try again in {retry_after} seconds.",
-                headers=headers
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Rate limit exceeded. Try again in {ttl} seconds.",
+                headers={
+                    "Retry-After": str(ttl),
+                    "X-RateLimit-Limit": str(max_requests),
+                    "X-RateLimit-Remaining": "0",
+                    "X-RateLimit-Reset": str(current + ttl),
+                },
             )
+            
+        # Add rate limit headers to response
+        request.state.rate_limit_remaining = max_requests - current_count
+        request.state.rate_limit_limit = max_requests
+        request.state.rate_limit_reset = current + period
         
-        # Add current request
-        await _store.add_request(key, now)
-        
+        # Return None as this is just a dependency
         return None
     
-    return _rate_limit 
+    return rate_limit_dependency
+
+
+async def add_rate_limit_headers(request: Request, response):
+    """
+    Middleware to add rate limit headers to responses.
+    """
+    if hasattr(request.state, "rate_limit_remaining"):
+        response.headers["X-RateLimit-Remaining"] = str(request.state.rate_limit_remaining)
+    
+    if hasattr(request.state, "rate_limit_limit"):
+        response.headers["X-RateLimit-Limit"] = str(request.state.rate_limit_limit)
+    
+    if hasattr(request.state, "rate_limit_reset"):
+        response.headers["X-RateLimit-Reset"] = str(request.state.rate_limit_reset) 

@@ -1,607 +1,465 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
-import Image from "next/image";
-import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, Play, FileText, Award, ChevronRight, Search, Clock, TrendingUp, DollarSign, Shield, BarChart2 } from "lucide-react";
-import Navbar from "@/components/Navbar";
-import Sidebar from "@/components/Sidebar";
+import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import Image from 'next/image';
+import { Search, Clock, ChevronLeft, BookOpen, Video, FileText, TrendingUp, Users, Filter } from 'lucide-react';
 
-// Types for educational content
-type Article = {
+// Types for Academy content
+interface AcademyArticle {
   id: string;
   title: string;
+  slug: string;
   excerpt: string;
+  coverImage: string;
   category: string;
+  tags: string[];
   readTime: number;
-  image: string;
   publishedAt: string;
-  featured?: boolean;
-};
+  popular: boolean;
+}
 
-type Course = {
+interface AcademyCategory {
   id: string;
-  title: string;
+  name: string;
   description: string;
-  level: "beginner" | "intermediate" | "advanced";
-  duration: string;
-  lessons: number;
-  image: string;
-  featured?: boolean;
-};
+  count: number;
+  icon: React.ReactNode;
+}
+
+// Define categories
+const CATEGORIES: AcademyCategory[] = [
+  {
+    id: 'basics',
+    name: 'مبانی سرمایه‌گذاری در طلا',
+    description: 'اصول اولیه سرمایه‌گذاری در طلا برای مبتدیان',
+    count: 8,
+    icon: <BookOpen className="w-6 h-6" />,
+  },
+  {
+    id: 'strategies',
+    name: 'استراتژی‌های معاملاتی',
+    description: 'روش‌های حرفه‌ای برای خرید و فروش طلا',
+    count: 12,
+    icon: <TrendingUp className="w-6 h-6" />,
+  },
+  {
+    id: 'guides',
+    name: 'راهنمای کاربردی',
+    description: 'راهنمای استفاده از امکانات ملی‌گلد',
+    count: 10,
+    icon: <FileText className="w-6 h-6" />,
+  },
+  {
+    id: 'video-tutorials',
+    name: 'آموزش‌های ویدیویی',
+    description: 'ویدیوهای آموزشی برای استفاده بهتر از پلتفرم',
+    count: 6,
+    icon: <Video className="w-6 h-6" />,
+  },
+  {
+    id: 'market-analysis',
+    name: 'تحلیل بازار',
+    description: 'بررسی روندها و اخبار تأثیرگذار بر بازار طلا',
+    count: 14,
+    icon: <TrendingUp className="w-6 h-6" />,
+  },
+  {
+    id: 'community',
+    name: 'انجمن سرمایه‌گذاران',
+    description: 'تجربیات و دیدگاه‌های سرمایه‌گذاران موفق',
+    count: 7,
+    icon: <Users className="w-6 h-6" />,
+  },
+];
+
+// Mock articles data
+const ARTICLES: AcademyArticle[] = [
+  {
+    id: 'article-1',
+    title: 'راهنمای جامع برای شروع سرمایه‌گذاری در طلا',
+    slug: 'comprehensive-guide-gold-investment',
+    excerpt: 'در این مقاله با اصول اولیه سرمایه‌گذاری در طلا آشنا می‌شوید و یاد می‌گیرید چگونه سرمایه‌گذاری خود را شروع کنید.',
+    coverImage: 'https://via.placeholder.com/800x450',
+    category: 'basics',
+    tags: ['سرمایه‌گذاری', 'طلا', 'مبتدی'],
+    readTime: 10,
+    publishedAt: '2025-04-15',
+    popular: true,
+  },
+  {
+    id: 'article-2',
+    title: 'استراتژی‌های خرید و فروش طلا برای سود بیشتر',
+    slug: 'gold-trading-strategies',
+    excerpt: 'در این مقاله با استراتژی‌های حرفه‌ای برای خرید و فروش طلا آشنا می‌شوید که می‌تواند به افزایش سود شما کمک کند.',
+    coverImage: 'https://via.placeholder.com/800x450',
+    category: 'strategies',
+    tags: ['استراتژی', 'سود', 'معامله'],
+    readTime: 15,
+    publishedAt: '2025-04-10',
+    popular: true,
+  },
+  {
+    id: 'article-3',
+    title: 'چگونه از نوسانات قیمت طلا به نفع خود استفاده کنیم؟',
+    slug: 'gold-price-fluctuations',
+    excerpt: 'نوسانات قیمت طلا می‌تواند فرصت‌های خوبی برای سرمایه‌گذاری ایجاد کند. در این مقاله یاد می‌گیرید چگونه از این نوسانات به نفع خود استفاده کنید.',
+    coverImage: 'https://via.placeholder.com/800x450',
+    category: 'strategies',
+    tags: ['نوسانات', 'قیمت', 'تحلیل'],
+    readTime: 8,
+    publishedAt: '2025-04-05',
+    popular: false,
+  },
+  {
+    id: 'article-4',
+    title: 'راهنمای استفاده از ابزارهای خرید و فروش خودکار در ملی‌گلد',
+    slug: 'automatic-trading-tools-guide',
+    excerpt: 'با استفاده از ابزارهای خرید و فروش خودکار در ملی‌گلد، می‌توانید معاملات خود را بهینه‌سازی کنید. در این راهنما با نحوه استفاده از این ابزارها آشنا می‌شوید.',
+    coverImage: 'https://via.placeholder.com/800x450',
+    category: 'guides',
+    tags: ['ابزار', 'خودکار', 'معامله'],
+    readTime: 12,
+    publishedAt: '2025-03-28',
+    popular: false,
+  },
+  {
+    id: 'article-5',
+    title: 'بررسی تأثیر عوامل اقتصادی جهانی بر قیمت طلا',
+    slug: 'global-economic-factors-gold-price',
+    excerpt: 'در این مقاله به بررسی عوامل اقتصادی جهانی که بر قیمت طلا تأثیر می‌گذارند می‌پردازیم و نحوه تحلیل این عوامل را آموزش می‌دهیم.',
+    coverImage: 'https://via.placeholder.com/800x450',
+    category: 'market-analysis',
+    tags: ['اقتصاد', 'جهانی', 'تحلیل'],
+    readTime: 18,
+    publishedAt: '2025-03-20',
+    popular: true,
+  },
+  {
+    id: 'article-6',
+    title: 'آموزش ویدیویی: نحوه ثبت سفارش خرید و فروش در ملی‌گلد',
+    slug: 'video-tutorial-order-placement',
+    excerpt: 'در این ویدیو، مراحل ثبت سفارش خرید و فروش در پلتفرم ملی‌گلد را به صورت گام به گام آموزش می‌دهیم.',
+    coverImage: 'https://via.placeholder.com/800x450',
+    category: 'video-tutorials',
+    tags: ['ویدیو', 'آموزش', 'سفارش'],
+    readTime: 5,
+    publishedAt: '2025-03-15',
+    popular: false,
+  },
+  {
+    id: 'article-7',
+    title: 'تجربیات موفق سرمایه‌گذاران طلا: مصاحبه با ۵ سرمایه‌گذار برتر',
+    slug: 'successful-investors-interviews',
+    excerpt: 'در این مقاله، تجربیات ۵ سرمایه‌گذار موفق در بازار طلا را بررسی می‌کنیم و نکات کلیدی موفقیت آن‌ها را به اشتراک می‌گذاریم.',
+    coverImage: 'https://via.placeholder.com/800x450',
+    category: 'community',
+    tags: ['تجربه', 'مصاحبه', 'موفقیت'],
+    readTime: 20,
+    publishedAt: '2025-03-10',
+    popular: true,
+  },
+  {
+    id: 'article-8',
+    title: 'چگونه پورتفوی متنوعی از طلا و سایر فلزات گرانبها داشته باشیم؟',
+    slug: 'diverse-portfolio-precious-metals',
+    excerpt: 'تنوع‌بخشی به پورتفوی سرمایه‌گذاری یکی از اصول مهم در کاهش ریسک است. در این مقاله، روش‌های ایجاد پورتفوی متنوع از طلا و سایر فلزات گرانبها را بررسی می‌کنیم.',
+    coverImage: 'https://via.placeholder.com/800x450',
+    category: 'strategies',
+    tags: ['پورتفوی', 'تنوع', 'ریسک'],
+    readTime: 14,
+    publishedAt: '2025-03-05',
+    popular: false,
+  },
+];
 
 export default function AcademyPage() {
-  const router = useRouter();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [activeFilter, setActiveFilter] = useState("all");
-  
-  // Featured resources
-  const featuredResources = [
-    {
-      id: "gold-101",
-      title: "آشنایی با طلا و سرمایه‌گذاری در آن",
-      description: "این دوره مقدماتی به شما کمک می‌کند تا با مفاهیم اولیه طلا، انواع آن و روش‌های سرمایه‌گذاری آشنا شوید.",
-      image: "https://images.unsplash.com/photo-1610375461369-d613b564ba0b?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80",
-      type: "course",
-      level: "beginner"
-    },
-    {
-      id: "market-analysis",
-      title: "تحلیل بازار طلا: روندها و پیش‌بینی‌ها",
-      description: "در این مقاله با روش‌های تحلیل بازار طلا، شناخت روندها و عوامل موثر بر قیمت طلا آشنا می‌شوید.",
-      image: "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80",
-      type: "article",
-      readTime: 12
-    },
-    {
-      id: "gold-vs-crypto",
-      title: "مقایسه سرمایه‌گذاری در طلا و ارزهای دیجیتال",
-      description: "بررسی مزایا و معایب سرمایه‌گذاری در طلا در مقایسه با ارزهای دیجیتال و استراتژی‌های ترکیبی.",
-      image: "https://images.unsplash.com/photo-1605792657660-596af9009e82?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80",
-      type: "webinar",
-      duration: "45 دقیقه"
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeCategory, setActiveCategory] = useState<string | null>(null);
+  const [filteredArticles, setFilteredArticles] = useState<AcademyArticle[]>(ARTICLES);
+  const [popularArticles, setPopularArticles] = useState<AcademyArticle[]>([]);
+
+  // Filter articles based on search query and active category
+  useEffect(() => {
+    let filtered = ARTICLES;
+    
+    if (searchQuery) {
+      const query = searchQuery.toLowerCase();
+      filtered = filtered.filter(
+        (article) =>
+          article.title.toLowerCase().includes(query) ||
+          article.excerpt.toLowerCase().includes(query) ||
+          article.tags.some((tag) => tag.toLowerCase().includes(query))
+      );
     }
-  ];
-  
-  // Articles data
-  const articles: Article[] = [
-    {
-      id: "gold-investment-strategies",
-      title: "استراتژی‌های سرمایه‌گذاری در طلا برای شرایط تورمی",
-      excerpt: "در این مقاله، راهکارهای سرمایه‌گذاری در طلا در شرایط تورمی اقتصاد و نوسانات بازار ارز را بررسی می‌کنیم.",
-      category: "سرمایه‌گذاری",
-      readTime: 8,
-      image: "https://images.unsplash.com/photo-1589758438368-0ad531db3366?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80",
-      publishedAt: "2023-11-15",
-      featured: true
-    },
-    {
-      id: "gold-types-guide",
-      title: "راهنمای جامع انواع طلا: از شمش تا طلای آب‌شده",
-      excerpt: "آشنایی با انواع مختلف طلا از نظر عیار، کاربرد و ارزش سرمایه‌گذاری به همراه مزایا و معایب هر کدام.",
-      category: "آموزشی",
-      readTime: 10,
-      image: "https://images.unsplash.com/photo-1610375461369-d613b564ba0b?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80",
-      publishedAt: "2023-10-28"
-    },
-    {
-      id: "gold-market-trends",
-      title: "روندهای بازار جهانی طلا در سال جاری",
-      excerpt: "تحلیل روندهای اخیر بازار جهانی طلا و عوامل موثر بر قیمت آن در ماه‌های آینده.",
-      category: "تحلیل بازار",
-      readTime: 12,
-      image: "https://images.unsplash.com/photo-1586864387789-628af9feed72?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80",
-      publishedAt: "2023-12-05"
-    },
-    {
-      id: "gold-vs-other-assets",
-      title: "مقایسه طلا با سایر دارایی‌های امن در شرایط بحران",
-      excerpt: "بررسی عملکرد طلا در مقایسه با دارایی‌های امن دیگر مانند اوراق قرضه دولتی و املاک در شرایط بحران اقتصادی.",
-      category: "مقایسه‌ای",
-      readTime: 9,
-      image: "https://images.unsplash.com/photo-1618044733300-9472054094ee?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80",
-      publishedAt: "2023-11-10"
-    },
-    {
-      id: "gold-technical-analysis",
-      title: "تحلیل تکنیکال قیمت طلا: الگوها و اندیکاتورهای کلیدی",
-      excerpt: "آموزش روش‌های تحلیل تکنیکال در بازار طلا و معرفی اندیکاتورهای مفید برای پیش‌بینی روند قیمت.",
-      category: "تحلیل تکنیکال",
-      readTime: 15,
-      image: "https://images.unsplash.com/photo-1535320903710-d993d3d77d29?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80",
-      publishedAt: "2023-12-12"
-    },
-    {
-      id: "gold-tax-implications",
-      title: "مالیات بر سرمایه‌گذاری طلا در ایران",
-      excerpt: "بررسی جنبه‌های مالیاتی سرمایه‌گذاری در طلا و راهکارهای بهینه‌سازی مالیاتی برای سرمایه‌گذاران.",
-      category: "مالی",
-      readTime: 7,
-      image: "https://images.unsplash.com/photo-1586953208448-b95a79798f07?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80",
-      publishedAt: "2023-10-18"
+    
+    if (activeCategory) {
+      filtered = filtered.filter((article) => article.category === activeCategory);
     }
-  ];
-  
-  // Courses data
-  const courses: Course[] = [
-    {
-      id: "gold-fundamentals",
-      title: "اصول سرمایه‌گذاری در طلا",
-      description: "یک دوره جامع برای مبتدیان که می‌خواهند با اصول پایه بازار طلا و نحوه سرمایه‌گذاری در آن آشنا شوند.",
-      level: "beginner",
-      duration: "3 ساعت",
-      lessons: 12,
-      image: "https://images.unsplash.com/photo-1586953208448-b95a79798f07?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80",
-      featured: true
-    },
-    {
-      id: "advanced-gold-trading",
-      title: "تکنیک‌های پیشرفته معاملات طلا",
-      description: "آموزش استراتژی‌های پیشرفته معاملاتی و تحلیل بازار طلا برای معامله‌گران با تجربه.",
-      level: "advanced",
-      duration: "5 ساعت",
-      lessons: 18,
-      image: "https://images.unsplash.com/photo-1526304640581-d334cdbbf45e?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80"
-    },
-    {
-      id: "diversification-strategies",
-      title: "استراتژی‌های متنوع‌سازی سبد سرمایه‌گذاری با طلا",
-      description: "در این دوره یاد می‌گیرید چگونه از طلا برای متنوع‌سازی سبد سرمایه‌گذاری خود استفاده کنید.",
-      level: "intermediate",
-      duration: "2.5 ساعت",
-      lessons: 8,
-      image: "https://images.unsplash.com/photo-1589758438368-0ad531db3366?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80"
-    },
-    {
-      id: "gold-market-analysis",
-      title: "تحلیل بازار طلا و فلزات گرانبها",
-      description: "آموزش روش‌های تحلیل بنیادی و تکنیکال بازار طلا و سایر فلزات گرانبها.",
-      level: "intermediate",
-      duration: "4 ساعت",
-      lessons: 14,
-      image: "https://images.unsplash.com/photo-1582284540020-8acbe03f4924?ixlib=rb-4.0.3&auto=format&fit=crop&w=600&q=80"
-    }
-  ];
-  
-  // Filter content based on search query and active filter
-  const filteredArticles = articles.filter(article => {
-    const matchesSearch = searchQuery.trim() === "" || 
-      article.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      article.excerpt.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      article.category.toLowerCase().includes(searchQuery.toLowerCase());
-      
-    return matchesSearch && (activeFilter === "all" || activeFilter === "articles");
-  });
-  
-  const filteredCourses = courses.filter(course => {
-    const matchesSearch = searchQuery.trim() === "" || 
-      course.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      course.description.toLowerCase().includes(searchQuery.toLowerCase());
-      
-    return matchesSearch && (activeFilter === "all" || activeFilter === "courses");
-  });
+    
+    setFilteredArticles(filtered);
+  }, [searchQuery, activeCategory]);
+
+  // Get popular articles
+  useEffect(() => {
+    setPopularArticles(ARTICLES.filter((article) => article.popular));
+  }, []);
+
+  // Format published date
+  const formatDate = (dateString: string) => {
+    return new Intl.DateTimeFormat('fa-IR', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric'
+    }).format(new Date(dateString));
+  };
+
+  // Clear filters
+  const clearFilters = () => {
+    setSearchQuery('');
+    setActiveCategory(null);
+  };
 
   return (
-    <div className="flex flex-col min-h-screen bg-gray-50">
-      <Navbar />
-      
-      <div className="flex flex-1">
-        <Sidebar />
+    <div className="container mx-auto px-4 py-8 max-w-7xl">
+      <div className="text-center mb-10">
+        <h1 className="text-3xl font-bold mb-4">آکادمی ملی‌گلد</h1>
+        <p className="text-gray-600 max-w-3xl mx-auto">
+          مقالات آموزشی، راهنماها و استراتژی‌های سرمایه‌گذاری در طلا. 
+          با مطالعه این محتوا می‌توانید به سرمایه‌گذار آگاه‌تری تبدیل شوید.
+        </p>
+      </div>
+
+      {/* Search bar */}
+      <div className="relative max-w-2xl mx-auto mb-10">
+        <div className="relative">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="جستجوی محتوای آموزشی..."
+            className="w-full py-3 pr-10 pl-4 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          />
+          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
+        </div>
         
-        <div className="flex-1 p-6">
-          <div className="max-w-6xl mx-auto">
-            <div className="flex items-center justify-between mb-6">
-              <h1 className="text-2xl font-bold text-dark-500">آکادمی ملی گلد</h1>
-              <Link href="/" className="text-primary flex items-center hover:underline">
-                <ArrowLeft className="h-4 w-4 ml-1" />
-                بازگشت به خانه
-              </Link>
-            </div>
-            
-            {/* Hero Section */}
-            <div className="bg-white rounded-2xl shadow-sm overflow-hidden mb-8">
-              <div className="relative h-48 md:h-64 lg:h-80 bg-primary/10">
-                <div className="absolute inset-0 bg-gradient-to-r from-primary/20 to-transparent"></div>
-                <div className="absolute inset-0 flex items-center p-8 md:p-12">
-                  <div className="max-w-2xl">
-                    <h2 className="text-2xl md:text-3xl font-bold text-dark-500 mb-4">
-                      دانش خود را در زمینه طلا و سرمایه‌گذاری افزایش دهید
-                    </h2>
-                    <p className="text-dark-400 leading-relaxed">
-                      آکادمی ملی گلد با ارائه محتوای آموزشی، تحلیل‌های بازار و دوره‌های تخصصی، به شما کمک می‌کند تا در مسیر سرمایه‌گذاری در طلا موفق‌تر باشید.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-            
-            {/* Search and Filter */}
-            <div className="bg-white rounded-2xl shadow-sm p-6 mb-8">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                {/* Search */}
-                <div className="relative flex-1 md:max-w-md">
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="جستجو در محتوای آموزشی..."
-                    className="bg-white w-full border border-gray-300 rounded-xl h-12 px-10 focus:outline-none"
+        {activeCategory && (
+          <div className="mt-2 flex items-center">
+            <span className="text-sm text-gray-600 ml-2">فیلتر فعال:</span>
+            <span className="bg-blue-100 text-blue-800 text-xs font-medium px-2.5 py-0.5 rounded-full">
+              {CATEGORIES.find((cat) => cat.id === activeCategory)?.name}
+            </span>
+            <button
+              onClick={clearFilters}
+              className="text-sm text-red-600 mr-2 hover:text-red-800"
+            >
+              پاک کردن فیلترها
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Featured content */}
+      {!searchQuery && !activeCategory && (
+        <div className="mb-12">
+          <h2 className="text-2xl font-bold mb-6">محتوای ویژه</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {popularArticles.slice(0, 3).map((article) => (
+              <Link
+                key={article.id}
+                href={`/academy/${article.slug}`}
+                className="block group"
+              >
+                <div className="relative h-48 mb-4 overflow-hidden rounded-lg">
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent z-10"></div>
+                  <Image
+                    src={article.coverImage}
+                    alt={article.title}
+                    width={800}
+                    height={450}
+                    className="w-full h-full object-cover transition-transform group-hover:scale-105"
                   />
-                  <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
-                    <Search className="h-5 w-5 text-dark-300" />
+                  <div className="absolute bottom-4 left-4 right-4 z-20">
+                    <div className="bg-primary/90 text-white text-xs px-2 py-1 rounded inline-block mb-2">
+                      {CATEGORIES.find((cat) => cat.id === article.category)?.name}
+                    </div>
+                    <h3 className="text-white font-bold text-lg">{article.title}</h3>
                   </div>
                 </div>
-                
-                {/* Filters */}
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setActiveFilter("all")}
-                    className={`px-4 py-2 rounded-xl whitespace-nowrap ${
-                      activeFilter === "all" 
-                        ? "bg-primary text-white" 
-                        : "bg-gray-100 text-dark-400 hover:bg-gray-200"
-                    }`}
-                  >
-                    همه
-                  </button>
-                  <button
-                    onClick={() => setActiveFilter("articles")}
-                    className={`px-4 py-2 rounded-xl whitespace-nowrap flex items-center ${
-                      activeFilter === "articles" 
-                        ? "bg-primary text-white" 
-                        : "bg-gray-100 text-dark-400 hover:bg-gray-200"
-                    }`}
-                  >
-                    <FileText className="h-4 w-4 ml-1" />
-                    مقالات
-                  </button>
-                  <button
-                    onClick={() => setActiveFilter("courses")}
-                    className={`px-4 py-2 rounded-xl whitespace-nowrap flex items-center ${
-                      activeFilter === "courses" 
-                        ? "bg-primary text-white" 
-                        : "bg-gray-100 text-dark-400 hover:bg-gray-200"
-                    }`}
-                  >
-                    <BookOpen className="h-4 w-4 ml-1" />
-                    دوره‌ها
-                  </button>
-                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Categories */}
+      <div className="mb-10">
+        <div className="flex justify-between items-center mb-4">
+          <h2 className="text-2xl font-bold">دسته‌بندی‌ها</h2>
+          <button
+            onClick={clearFilters}
+            className="text-blue-600 hover:text-blue-800 flex items-center text-sm"
+          >
+            <Filter className="w-4 h-4 ml-1" />
+            مشاهده همه
+          </button>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {CATEGORIES.map((category) => (
+            <button
+              key={category.id}
+              onClick={() => setActiveCategory(category.id === activeCategory ? null : category.id)}
+              className={`
+                flex items-start p-4 rounded-lg transition-colors text-right
+                ${category.id === activeCategory
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-white text-gray-800 hover:bg-gray-100'
+                } border border-gray-200 shadow-sm
+              `}
+            >
+              <div className={`p-2 rounded-full mr-3 ${
+                category.id === activeCategory 
+                  ? 'bg-white/20' 
+                  : 'bg-blue-100'
+              }`}>
+                <span className={category.id === activeCategory ? 'text-white' : 'text-blue-600'}>
+                  {category.icon}
+                </span>
               </div>
-            </div>
-            
-            {/* Featured Resources */}
-            <div className="mb-10">
-              <div className="flex items-center justify-between mb-6">
-                <h2 className="text-xl font-bold text-dark-500">محتوای ویژه</h2>
-                <Link href="/academy/featured" className="text-primary flex items-center hover:underline text-sm">
-                  مشاهده همه
-                  <ChevronRight className="h-4 w-4 mr-1" />
-                </Link>
-              </div>
-              
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {featuredResources.map((resource) => (
-                  <div key={resource.id} className="bg-white rounded-2xl shadow-sm overflow-hidden">
-                    <div className="relative h-48">
-                      {resource.image && (
-                        <div className="absolute inset-0">
-                          <img 
-                            src={resource.image} 
-                            alt={resource.title}
-                            className="w-full h-full object-cover"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent"></div>
-                        </div>
-                      )}
-                      <div className="absolute bottom-0 right-0 p-4">
-                        <span className={`inline-block px-3 py-1 rounded-full text-xs font-medium ${
-                          resource.type === 'course' 
-                            ? 'bg-blue-100 text-blue-600' 
-                            : resource.type === 'webinar' 
-                              ? 'bg-purple-100 text-purple-600' 
-                              : 'bg-green-100 text-green-600'
-                        }`}>
-                          {resource.type === 'course' ? 'دوره آموزشی' : 
-                           resource.type === 'webinar' ? 'وبینار' : 'مقاله'}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="p-4">
-                      <h3 className="font-bold text-dark-500 mb-2 line-clamp-2">{resource.title}</h3>
-                      <p className="text-dark-400 text-sm line-clamp-3 mb-3">{resource.description}</p>
-                      <div className="flex items-center text-dark-300 text-xs">
-                        {'level' in resource && (
-                          <span className="flex items-center">
-                            <Award className="h-4 w-4 ml-1" />
-                            {resource.level === 'beginner' ? 'مبتدی' : 
-                             resource.level === 'intermediate' ? 'متوسط' : 'پیشرفته'}
-                          </span>
-                        )}
-                        {'readTime' in resource && (
-                          <span className="flex items-center">
-                            <Clock className="h-4 w-4 ml-1" />
-                            {resource.readTime} دقیقه مطالعه
-                          </span>
-                        )}
-                        {'duration' in resource && (
-                          <span className="flex items-center">
-                            <Clock className="h-4 w-4 ml-1" />
-                            {resource.duration}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="px-4 pb-4">
-                      <Link
-                        href={`/academy/${resource.type}/${resource.id}`}
-                        className="inline-block text-primary hover:underline text-sm"
-                      >
-                        مشاهده بیشتر
-                        <ChevronRight className="h-4 w-4 mr-1 inline-block" />
-                      </Link>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            
-            {/* Articles Section */}
-            {(activeFilter === "all" || activeFilter === "articles") && filteredArticles.length > 0 && (
-              <div className="mb-10">
-                <div className="flex items-center justify-between mb-6">
-                  <h2 className="text-xl font-bold text-dark-500">مقالات آموزشی</h2>
-                  <Link href="/academy/articles" className="text-primary flex items-center hover:underline text-sm">
-                    مشاهده همه مقالات
-                    <ChevronRight className="h-4 w-4 mr-1" />
-                  </Link>
-                </div>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {filteredArticles.map((article) => (
-                    <div key={article.id} className="bg-white rounded-2xl shadow-sm overflow-hidden">
-                      <div className="relative h-40">
-                        {article.image && (
-                          <div className="absolute inset-0">
-                            <img 
-                              src={article.image} 
-                              alt={article.title}
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
-                        )}
-                        <div className="absolute top-3 right-3">
-                          <span className="bg-white/80 text-primary rounded-full px-3 py-1 text-xs">
-                            {article.category}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="p-4">
-                        <h3 className="font-bold text-dark-500 mb-2 line-clamp-2">{article.title}</h3>
-                        <p className="text-dark-400 text-sm line-clamp-3 mb-3">{article.excerpt}</p>
-                        <div className="flex justify-between items-center">
-                          <span className="text-dark-300 text-xs flex items-center">
-                            <Clock className="h-4 w-4 ml-1" />
-                            {article.readTime} دقیقه مطالعه
-                          </span>
-                          <Link
-                            href={`/academy/article/${article.id}`}
-                            className="text-primary hover:underline text-sm"
-                          >
-                            ادامه مطلب
-                          </Link>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            
-            {/* Courses Section */}
-            {(activeFilter === "all" || activeFilter === "courses") && filteredCourses.length > 0 && (
-              <div className="mb-10">
-                <div className="flex items-center justify-between mb-6">
-                  <h2 className="text-xl font-bold text-dark-500">دوره‌های آموزشی</h2>
-                  <Link href="/academy/courses" className="text-primary flex items-center hover:underline text-sm">
-                    مشاهده همه دوره‌ها
-                    <ChevronRight className="h-4 w-4 mr-1" />
-                  </Link>
-                </div>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {filteredCourses.map((course) => (
-                    <div key={course.id} className="bg-white rounded-2xl shadow-sm overflow-hidden flex flex-col md:flex-row">
-                      <div className="relative h-48 md:h-auto md:w-1/3">
-                        {course.image && (
-                          <div className="absolute inset-0 md:relative md:h-full">
-                            <img 
-                              src={course.image} 
-                              alt={course.title}
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
-                        )}
-                        {course.level && (
-                          <div className="absolute top-3 right-3 md:top-3 md:right-3">
-                            <span className={`inline-block px-3 py-1 rounded-full text-xs font-medium ${
-                              course.level === 'beginner' 
-                                ? 'bg-green-100 text-green-600' 
-                                : course.level === 'intermediate' 
-                                  ? 'bg-yellow-100 text-yellow-600' 
-                                  : 'bg-red-100 text-red-600'
-                            }`}>
-                              {course.level === 'beginner' ? 'مبتدی' : 
-                               course.level === 'intermediate' ? 'متوسط' : 'پیشرفته'}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                      <div className="p-4 md:w-2/3 flex flex-col">
-                        <h3 className="font-bold text-dark-500 mb-2">{course.title}</h3>
-                        <p className="text-dark-400 text-sm mb-3 line-clamp-2 flex-grow">{course.description}</p>
-                        <div className="flex flex-wrap items-center gap-3 mb-3">
-                          <span className="text-dark-300 text-xs flex items-center">
-                            <Clock className="h-4 w-4 ml-1" />
-                            {course.duration}
-                          </span>
-                          <span className="text-dark-300 text-xs flex items-center">
-                            <BookOpen className="h-4 w-4 ml-1" />
-                            {course.lessons} درس
-                          </span>
-                        </div>
-                        <Link
-                          href={`/academy/course/${course.id}`}
-                          className="inline-block bg-primary text-white rounded-xl py-2 px-4 text-sm text-center"
-                        >
-                          مشاهده دوره
-                        </Link>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            
-            {/* No Results */}
-            {filteredArticles.length === 0 && filteredCourses.length === 0 && (
-              <div className="bg-white rounded-2xl shadow-sm p-8 text-center">
-                <SearchIcon className="w-12 h-12 mx-auto mb-4 text-gray-300" />
-                <h2 className="text-lg font-bold text-dark-500 mb-2">نتیجه‌ای یافت نشد</h2>
-                <p className="text-dark-400 mb-4">
-                  با کلمات کلیدی دیگری جستجو کنید یا فیلترها را تغییر دهید.
+              <div>
+                <h3 className="font-medium mb-1">{category.name}</h3>
+                <p className={`text-sm ${
+                  category.id === activeCategory ? 'text-white/80' : 'text-gray-600'
+                }`}>
+                  {category.description}
                 </p>
-                <button
-                  onClick={() => {
-                    setSearchQuery("");
-                    setActiveFilter("all");
-                  }}
-                  className="text-primary hover:underline"
-                >
-                  پاک کردن فیلترها
-                </button>
+                <span className={`text-xs mt-2 inline-block ${
+                  category.id === activeCategory ? 'text-white/70' : 'text-gray-500'
+                }`}>
+                  {category.count} مقاله
+                </span>
               </div>
-            )}
-            
-            {/* Learning Paths */}
-            <div className="bg-primary/5 rounded-2xl p-6 mb-10">
-              <h2 className="text-xl font-bold text-dark-500 mb-6">مسیرهای یادگیری</h2>
-              
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="bg-white rounded-xl p-5 border border-primary/10">
-                  <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center mb-4">
-                    <BookOpen className="h-6 w-6 text-primary" />
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Articles listing */}
+      <div className="mb-10">
+        <h2 className="text-2xl font-bold mb-6">
+          {activeCategory 
+            ? `${CATEGORIES.find((cat) => cat.id === activeCategory)?.name} (${filteredArticles.length})`
+            : `همه مقالات (${filteredArticles.length})`}
+        </h2>
+        
+        {filteredArticles.length === 0 ? (
+          <div className="text-center py-12 bg-gray-50 rounded-lg">
+            <Search className="w-12 h-12 mx-auto text-gray-400 mb-4" />
+            <h3 className="text-lg font-medium mb-2">نتیجه‌ای یافت نشد</h3>
+            <p className="text-gray-600">
+              برای جستجوی "{searchQuery}" نتیجه‌ای یافت نشد. لطفاً جستجوی دیگری را امتحان کنید.
+            </p>
+            <button 
+              onClick={clearFilters}
+              className="mt-4 text-blue-600 hover:text-blue-800"
+            >
+              پاک کردن جستجو
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredArticles.map((article) => (
+              <Link
+                key={article.id}
+                href={`/academy/${article.slug}`}
+                className="block bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm hover:shadow-md transition-shadow"
+              >
+                <div className="relative h-48">
+                  <Image
+                    src={article.coverImage}
+                    alt={article.title}
+                    width={800}
+                    height={450}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute top-2 right-2 bg-white text-xs px-2 py-1 rounded-full text-gray-700">
+                    {CATEGORIES.find((cat) => cat.id === article.category)?.name}
                   </div>
-                  <h3 className="font-bold text-dark-500 mb-2">مبانی سرمایه‌گذاری در طلا</h3>
-                  <p className="text-dark-400 text-sm mb-4">یادگیری مفاهیم پایه و اصول سرمایه‌گذاری در بازار طلا برای تازه‌واردان.</p>
-                  <Link href="/academy/paths/basics" className="text-primary hover:underline text-sm flex items-center">
-                    شروع مسیر
-                    <ChevronRight className="h-4 w-4 mr-1" />
-                  </Link>
                 </div>
-                
-                <div className="bg-white rounded-xl p-5 border border-primary/10">
-                  <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center mb-4">
-                    <BarChart2 className="h-6 w-6 text-primary" />
+                <div className="p-4">
+                  <h3 className="font-bold text-lg mb-2 line-clamp-2">{article.title}</h3>
+                  <p className="text-gray-600 text-sm mb-4 line-clamp-3">{article.excerpt}</p>
+                  <div className="flex justify-between items-center text-xs text-gray-500">
+                    <div className="flex items-center">
+                      <Clock className="w-4 h-4 ml-1" />
+                      {article.readTime} دقیقه مطالعه
+                    </div>
+                    <div>{formatDate(article.publishedAt)}</div>
                   </div>
-                  <h3 className="font-bold text-dark-500 mb-2">تحلیل بازار طلا</h3>
-                  <p className="text-dark-400 text-sm mb-4">آموزش روش‌های تحلیل تکنیکال و بنیادی بازار طلا برای تصمیم‌گیری بهتر.</p>
-                  <Link href="/academy/paths/analysis" className="text-primary hover:underline text-sm flex items-center">
-                    شروع مسیر
-                    <ChevronRight className="h-4 w-4 mr-1" />
-                  </Link>
                 </div>
-                
-                <div className="bg-white rounded-xl p-5 border border-primary/10">
-                  <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center mb-4">
-                    <Shield className="h-6 w-6 text-primary" />
-                  </div>
-                  <h3 className="font-bold text-dark-500 mb-2">محافظت از سرمایه</h3>
-                  <p className="text-dark-400 text-sm mb-4">استراتژی‌های استفاده از طلا برای محافظت از سرمایه در برابر تورم و نوسانات ارزی.</p>
-                  <Link href="/academy/paths/protection" className="text-primary hover:underline text-sm flex items-center">
-                    شروع مسیر
-                    <ChevronRight className="h-4 w-4 mr-1" />
-                  </Link>
-                </div>
-              </div>
-            </div>
-            
-            {/* Market Updates */}
-            <div className="bg-white rounded-2xl shadow-sm p-6 mb-8">
-              <div className="flex items-center justify-between mb-6">
-                <h2 className="text-xl font-bold text-dark-500">به‌روزرسانی‌های بازار</h2>
-                <Link href="/academy/market-updates" className="text-primary flex items-center hover:underline text-sm">
-                  مشاهده همه
-                  <ChevronRight className="h-4 w-4 mr-1" />
-                </Link>
-              </div>
-              
-              <div className="space-y-4">
-                <div className="flex items-center gap-4 p-3 rounded-xl hover:bg-gray-50">
-                  <div className="rounded-full bg-blue-50 p-2">
-                    <TrendingUp className="h-6 w-6 text-blue-500" />
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="font-medium text-dark-500">رشد قیمت طلا در بازارهای جهانی</h3>
-                    <p className="text-dark-400 text-sm">
-                      قیمت طلا در بازارهای جهانی با رشد 2.3 درصدی به بالاترین سطح در 6 ماه اخیر رسید.
-                    </p>
-                  </div>
-                  <span className="text-dark-300 text-xs">3 ساعت پیش</span>
-                </div>
-                
-                <div className="flex items-center gap-4 p-3 rounded-xl hover:bg-gray-50">
-                  <div className="rounded-full bg-red-50 p-2">
-                    <DollarSign className="h-6 w-6 text-red-500" />
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="font-medium text-dark-500">تاثیر سیاست‌های فدرال رزرو بر بازار طلا</h3>
-                    <p className="text-dark-400 text-sm">
-                      تصمیم فدرال رزرو برای کاهش نرخ بهره تاثیر مثبتی بر قیمت طلا داشته است.
-                    </p>
-                  </div>
-                  <span className="text-dark-300 text-xs">دیروز</span>
-                </div>
-                
-                <div className="flex items-center gap-4 p-3 rounded-xl hover:bg-gray-50">
-                  <div className="rounded-full bg-green-50 p-2">
-                    <BarChart2 className="h-6 w-6 text-green-500" />
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="font-medium text-dark-500">گزارش تحلیلی بازار طلا - ماه جاری</h3>
-                    <p className="text-dark-400 text-sm">
-                      تحلیل جامع بازار طلا و عوامل موثر بر قیمت‌ها در ماه جاری منتشر شد.
-                    </p>
-                  </div>
-                  <span className="text-dark-300 text-xs">3 روز پیش</span>
-                </div>
-              </div>
-            </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Newsletter subscription */}
+      <div className="bg-blue-50 rounded-lg p-6 md:p-8 border border-blue-100 mb-10">
+        <div className="max-w-3xl mx-auto text-center">
+          <h2 className="text-xl md:text-2xl font-bold mb-3 text-blue-800">عضویت در خبرنامه آکادمی ملی‌گلد</h2>
+          <p className="text-blue-700 mb-6">
+            با عضویت در خبرنامه ما، جدیدترین مقالات آموزشی و تحلیل‌های بازار طلا را دریافت کنید.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="email"
+              placeholder="ایمیل خود را وارد کنید..."
+              className="flex-1 px-4 py-3 rounded-lg border border-blue-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <button className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
+              عضویت در خبرنامه
+            </button>
           </div>
         </div>
       </div>
-    </div>
-  );
-}
 
-// Custom search icon for no results
-function SearchIcon(props: any) {
-  return (
-    <svg
-      {...props}
-      xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <circle cx="11" cy="11" r="8" />
-      <path d="m21 21-4.3-4.3" />
-    </svg>
+      {/* Popular tags */}
+      <div className="mb-10">
+        <h2 className="text-2xl font-bold mb-4">برچسب‌های محبوب</h2>
+        <div className="flex flex-wrap gap-2">
+          {Array.from(new Set(ARTICLES.flatMap(article => article.tags))).map(tag => (
+            <button
+              key={tag}
+              onClick={() => setSearchQuery(tag)}
+              className="bg-gray-100 hover:bg-gray-200 text-gray-800 px-3 py-1 rounded-full text-sm transition-colors"
+            >
+              #{tag}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Call to action */}
+      <div className="text-center">
+        <h2 className="text-xl font-bold mb-4">نیاز به راهنمایی بیشتر دارید؟</h2>
+        <p className="text-gray-600 mb-6 max-w-2xl mx-auto">
+          کارشناسان ما آماده پاسخگویی به سوالات شما هستند. همچنین می‌توانید در وبینارهای رایگان ما شرکت کنید.
+        </p>
+        <div className="flex flex-col sm:flex-row gap-4 justify-center">
+          <Link
+            href="/contact"
+            className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+          >
+            تماس با کارشناسان
+          </Link>
+          <Link
+            href="/academy/webinars"
+            className="px-6 py-3 bg-gray-100 text-gray-800 rounded-lg hover:bg-gray-200 transition-colors"
+          >
+            مشاهده وبینارها
+          </Link>
+        </div>
+      </div>
+    </div>
   );
 }

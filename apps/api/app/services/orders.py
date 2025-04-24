@@ -1,7 +1,7 @@
 """
 Orders service for handling buy/sell operations and trade history
 """
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query, Path
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query, Path, Header
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, validator, condecimal
 from typing import List, Dict, Any, Optional, Literal
@@ -166,14 +166,39 @@ async def create_order(
     request: OrderCreate,
     background_tasks: BackgroundTasks,
     credentials: HTTPAuthorizationCredentials = Depends(security),
+    hmac_signature: Optional[str] = Header(None, alias="X-MelliGold-Signature"),
     _: None = Depends(rate_limit(max_requests=10, period=60))
 ):
     """
     Create a new buy or sell order.
-    For buy orders, this creates a new order and deducts funds from the wallet.
-    For sell orders, this creates a new order and credits funds to the wallet.
+    This endpoint:
+    1. Validates the request body using Pydantic
+    2. Verifies HMAC signature for secure order placement
+    3. Creates the order record
+    4. Publishes the order to Redis queue for async processing
+    5. Returns order details
+    
+    For buy orders, funds are deducted from the wallet.
+    For sell orders, gold is credited after processing.
     """
     user_id = await get_user_id_from_token(credentials.credentials)
+    
+    # Verify HMAC signature
+    if settings.VERIFY_ORDER_SIGNATURES:
+        from app.utils.security import verify_hmac_signature
+        
+        # Get the raw request body that was used to generate the signature
+        request_body_json = json.dumps(request.dict(), sort_keys=True)
+        
+        # The signature should be a combination of user_id + timestamp + request body
+        timestamp = datetime.now().timestamp()
+        payload = f"{user_id}-{timestamp}-{request_body_json}"
+        
+        if not hmac_signature or not await verify_hmac_signature(payload, hmac_signature):
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid HMAC signature"
+            )
     
     # Get current price if not provided
     price = request.price
@@ -195,53 +220,99 @@ async def create_order(
     # Create order record
     order_id = uuid.uuid4()
     
-    # In a real implementation, would handle actual payment/funds transfer
-    order, transaction = await process_buy_order(
-        user_id=user_id,
-        asset=request.asset,
-        quantity=request.quantity,
-        price=price,
-        payment_method_id=request.payment_method
-    ) if request.order_type == "buy" else await process_sell_order(
-        user_id=user_id,
-        asset=request.asset,
-        quantity=request.quantity,
-        price=price,
-        wallet_address=request.wallet_address
-    )
+    # Prepare order data
+    order_data = {
+        "id": str(order_id),
+        "user_id": user_id,
+        "order_type": request.order_type,
+        "asset": request.asset,
+        "quantity": float(request.quantity),
+        "price": float(price),
+        "total_amount": float(total_amount),
+        "status": "pending",
+        "created_at": datetime.now().isoformat(),
+        "payment_method_id": request.payment_method,
+        "wallet_address": request.wallet_address,
+    }
     
-    # Send notification (in background)
-    async def send_notification():
-        operation = "خرید" if request.order_type == "buy" else "فروش"
-        asset_name = "طلا" if request.asset == "XAU" else "نقره"
+    # Create order in database
+    try:
+        # In a real implementation, this would use asyncpg to create the order record
+        from app.core.database import get_db_connection
+        conn = await get_db_connection()
         
-        notification = await Notification.create(
-            id=uuid.uuid4(),
-            user_id=user_id,
-            title=f"{operation} موفق",
-            message=f"{operation} {request.quantity} گرم {asset_name} با قیمت {price} ریال با موفقیت انجام شد.",
-            type="success",
-            read=False,
-            action_url=f"/trading/{order_id}"
+        query = """
+        INSERT INTO orders (
+            id, user_id, order_type, asset, quantity, price, 
+            total_amount, status, payment_method_id, wallet_address
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        RETURNING id
+        """
+        
+        await conn.execute(
+            query,
+            str(order_id),
+            user_id,
+            request.order_type,
+            request.asset,
+            float(request.quantity),
+            float(price),
+            float(total_amount),
+            "pending",
+            request.payment_method,
+            request.wallet_address
         )
+    except Exception as e:
+        logger.error(f"Error creating order: {str(e)}")
+        raise HTTPException(
+            status_code=500,
+            detail="An error occurred while creating the order"
+        )
+    
+    # Publish to Redis queue for async processing
+    try:
+        # Get Redis client
+        from app.core.redis import get_redis_client
+        redis_client = await get_redis_client()
         
-        # Publish to Redis stream
-        redis_conn = await get_redis_conn()
-        stream_key = f"notifications:{user_id}"
-        notification_data = {
-            "id": str(notification.id),
-            "title": notification.title,
-            "message": notification.message,
-            "type": notification.type,
-            "created_at": datetime.now().isoformat(),
-            "action_url": notification.action_url
+        # Publish order to the appropriate queue
+        queue_key = f"queue:orders:{request.order_type}"
+        await redis_client.lpush(queue_key, json.dumps(order_data))
+        
+        # Also publish an event for real-time updates
+        event_channel = "events:orders"
+        event_data = {
+            "type": "order_created",
+            "order": order_data
         }
+        await redis_client.publish(event_channel, json.dumps(event_data))
         
-        await redis_conn.xadd(
-            stream_key,
-            {"data": json.dumps(notification_data)},
-            maxlen=100
-        )
+        logger.info(f"Order {order_id} published to Redis queue: {queue_key}")
+    except Exception as e:
+        logger.error(f"Error publishing order to Redis: {str(e)}")
+        # Don't fail the request, just log the error
+        # The order processor will periodically check for new orders in the database
+    
+    # Send notification to user (async)
+    async def send_notification():
+        try:
+            # Create notification
+            notification_id = uuid.uuid4()
+            notification_title = "سفارش جدید" if request.order_type == "buy" else "فروش جدید"
+            notification_message = f"""
+            {'خرید' if request.order_type == 'buy' else 'فروش'} به مقدار {request.quantity} گرم طلا با قیمت {price} ثبت شد.
+            """
+            
+            # Create notification in database
+            await create_notification(
+                user_id=user_id,
+                title=notification_title,
+                message=notification_message,
+                type="order",
+                action_url=f"/customer/orders/{order_id}"
+            )
+        except Exception as e:
+            logger.error(f"Error sending notification: {str(e)}")
     
     background_tasks.add_task(send_notification)
     
@@ -253,10 +324,8 @@ async def create_order(
         quantity=request.quantity,
         price=price,
         total_amount=total_amount,
-        status=order.status,
-        created_at=order.created_at.isoformat(),
-        completed_at=order.completed_at.isoformat() if order.completed_at else None,
-        transaction_id=str(transaction.id) if transaction else None,
+        status="pending",
+        created_at=datetime.now().isoformat(),
         payment_method_id=request.payment_method,
         wallet_address=request.wallet_address
     )

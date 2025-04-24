@@ -1,84 +1,142 @@
-# Turborepo starter
+# MelliGold NextGen Platform
 
-This Turborepo starter is maintained by the Turborepo core team.
+MelliGold NextGen is a modern gold trading platform built with Next.js, React, and TypeScript. It allows users to securely buy, sell, and manage gold assets with a focus on security, transparency, and ease of use.
 
-## Using this example
+## Features
 
-Run the following command:
+- **User Authentication**: Secure login and registration with Auth0 and MFA support
+- **Gold Wallet**: Manage gold balance, view transaction history
+- **Price Tracking**: Real-time gold price updates and historical price charts
+- **Bank Cards Management**: Add and manage bank cards for deposits and withdrawals
+- **Automatic Buy/Sell**: Set up rules for automatic gold purchases or sales
+- **Security**: Advanced security features including 2FA, rate limiting, and blockchain verification
 
-```sh
-npx create-turbo@latest
-```
+## Recently Added Components
 
-## What's inside?
+The platform now includes the following reusable UI components:
 
-This Turborepo includes the following packages/apps:
+- **LineChart**: A lightweight charting component built with Canvas for performance
+- **DatePicker**: A customizable date picker with RTL support and localization
+- **DateRangePicker**: A date range selector built on top of the DatePicker
+- **MapboxPicker**: A location selector with search functionality and fallback for when Mapbox API is unavailable
+- **Stepper**: A component for multi-step forms and processes
 
-### Apps and Packages
+## Project Structure
 
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `eslint-config-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
-
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
-
-### Utilities
-
-This Turborepo has some additional tools already setup for you:
-
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-
-### Build
-
-To build all apps and packages, run the following command:
+This is a monorepo using Turborepo with the following structure:
 
 ```
-cd my-turborepo
-pnpm build
+melligold-nextgen/
+├── apps/
+│   ├── web/         # Main web application (Next.js)
+│   ├── api/         # Backend API (Node.js/Express)
+│   └── docs/        # Documentation site
+├── packages/
+│   ├── ui/          # Shared UI components
+│   ├── eslint-config/ # Shared ESLint configuration
+│   └── typescript-config/ # Shared TypeScript configuration
 ```
 
-### Develop
+## Getting Started
 
-To develop all apps and packages, run the following command:
+### Prerequisites
+
+- Node.js 18+
+- pnpm
+
+### Installation
+
+1. Clone the repository:
+   ```
+   git clone https://github.com/yourusername/melligold-nextgen.git
+   cd melligold-nextgen
+   ```
+
+2. Install dependencies:
+   ```
+   pnpm install
+   ```
+
+3. Set up environment variables:
+   ```
+   cp apps/web/.env.example apps/web/.env.local
+   cp apps/api/.env.example apps/api/.env
+   ```
+
+4. Start the development server:
+   ```
+   pnpm dev
+   ```
+
+5. Open your browser and navigate to `http://localhost:3000`
+
+## Technical Stack
+
+- **Frontend**: Next.js 14+, React 18+, TailwindCSS
+- **State Management**: React Context API & React Query
+- **Authentication**: Auth0
+- **Backend**: Node.js, Express
+- **Database**: PostgreSQL, Prisma
+- **Deployment**: Vercel (frontend), Docker (backend)
+
+## Development Workflow
+
+1. Create a new branch for your feature or bug fix:
+   ```
+   git checkout -b feature/your-feature-name
+   ```
+
+2. Make your changes and commit them:
+   ```
+   git commit -m "Add your feature"
+   ```
+
+3. Push your branch to the remote repository:
+   ```
+   git push origin feature/your-feature-name
+   ```
+
+4. Create a pull request on GitHub.
+
+## Deployment
+
+### Frontend (Web)
+
+The frontend is automatically deployed to Vercel when changes are pushed to the main branch.
+
+### Backend (API)
+
+The backend API can be deployed using Docker:
 
 ```
-cd my-turborepo
-pnpm dev
+cd apps/api
+docker build -t melligold-api .
+docker run -p 3001:3001 melligold-api
 ```
 
-### Remote Caching
+## Testing
 
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turbo.build/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
+Run tests across all packages and applications:
 
 ```
-cd my-turborepo
-npx turbo login
+pnpm test
 ```
 
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
-
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
+Run tests for a specific app or package:
 
 ```
-npx turbo link
+pnpm --filter web test
 ```
 
-## Useful Links
+## Contributing
 
-Learn more about the power of Turborepo:
+Contributions are welcome! Please read the [CONTRIBUTING.md](CONTRIBUTING.md) file for details on our code of conduct and the process for submitting pull requests.
 
-- [Tasks](https://turbo.build/docs/core-concepts/monorepos/running-tasks)
-- [Caching](https://turbo.build/docs/core-concepts/caching)
-- [Remote Caching](https://turbo.build/docs/core-concepts/remote-caching)
-- [Filtering](https://turbo.build/docs/core-concepts/monorepos/filtering)
-- [Configuration Options](https://turbo.build/docs/reference/configuration)
-- [CLI Usage](https://turbo.build/docs/reference/command-line-reference)
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+## Acknowledgements
+
+- The MelliGold team
+- All contributors who have helped with the development of this platform

@@ -18,7 +18,7 @@ project_dir = Path(__file__).resolve().parents[3]
 sys.path.append(str(project_dir))
 
 from app.core.config import settings
-from app.models import Page, OriginalPage
+from app.models.page import Page, OriginalPage
 
 # Path to the output directory containing scraped JSON files
 OUTPUT_DIR = project_dir.parent.parent / "output"
@@ -31,8 +31,13 @@ async def ingest_pages():
         print(f"Error: Output directory does not exist: {OUTPUT_DIR}")
         return
     
+    # Use a raw database URL string
+    # This replaces the PostgresDsn object with a plain string
+    db_url = "postgresql+asyncpg://postgres:102030@localhost:5432/gold-nextgen"
+    print(f"Using database: {db_url}")
+    
     # Create async database engine
-    engine = create_async_engine(settings.DATABASE_URI)
+    engine = create_async_engine(db_url)
     async_session = sessionmaker(
         engine, class_=AsyncSession, expire_on_commit=False
     )

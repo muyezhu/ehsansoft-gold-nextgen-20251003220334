@@ -1,198 +1,352 @@
 """
-WebSocket service for streaming gold price updates.
-Uses Redis Pub/Sub for real-time price distribution.
+Price service for real-time gold price data.
+Handles fetching, caching, and publishing price updates.
 """
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends
-from asyncio import sleep, create_task, CancelledError
-from random import uniform
+import asyncio
 import json
 import logging
-from datetime import datetime
-import redis.asyncio as redis
-from typing import Dict, List, Optional, Any
-import jwt
+import random
+import time
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import Dict, List, Optional, Any, Union
+
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query, Path, status
+from pydantic import BaseModel, Field
 
 from app.core.config import settings
-from app.core.auth import get_current_user_from_token
+from app.core.redis import get_redis_client, RedisChannel, publish_message
+from app.services.auth import get_current_user, User
 
-# Setup logging
+# Configure logger
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["prices"])
+# Create router
+router = APIRouter(prefix="/prices", tags=["Prices"])
 
-# In-memory connection store (would use Redis in production for distributed system)
-active_connections: Dict[str, List[WebSocket]] = {}
 
-# Redis connection pool
-redis_pool = None
+# Data models
+class PricePoint(BaseModel):
+    """A single gold price data point."""
+    timestamp: float = Field(..., description="Unix timestamp of the price point")
+    price: Decimal = Field(..., description="Gold price in USD per gram")
+    volume: Decimal = Field(..., description="Trading volume in USD")
+    
+    class Config:
+        json_encoders = {
+            Decimal: lambda v: float(v)
+        }
 
-async def get_redis_pool():
-    """Get or create Redis connection pool."""
-    global redis_pool
-    if redis_pool is None:
-        redis_pool = redis.ConnectionPool.from_url(
-            f"redis://{settings.REDIS_HOST}:{settings.REDIS_PORT}/{settings.REDIS_DB}",
-            encoding="utf-8", 
-            decode_responses=True
-        )
-    return redis_pool
 
-async def get_redis_conn():
-    """Get Redis connection from pool."""
-    pool = await get_redis_pool()
-    return redis.Redis(connection_pool=pool)
+class CurrentPrice(BaseModel):
+    """Current gold price data."""
+    buy_price: Decimal = Field(..., description="Buy price in USD per gram")
+    sell_price: Decimal(..., description="Sell price in USD per gram")
+    last_updated: float = Field(..., description="Unix timestamp of last update")
+    daily_change: Decimal = Field(..., description="24h change percentage")
+    daily_high: Decimal = Field(..., description="24h highest price")
+    daily_low: Decimal = Field(..., description="24h lowest price")
+    
+    class Config:
+        json_encoders = {
+            Decimal: lambda v: float(v)
+        }
 
-async def verify_token(token: str) -> Optional[Dict[str, Any]]:
-    """Verify JWT token and return payload."""
-    try:
-        payload = jwt.decode(
-            token, 
-            settings.JWT_SECRET_KEY, 
-            algorithms=[settings.JWT_ALGORITHM]
-        )
-        return payload
-    except jwt.PyJWTError:
-        return None
 
-@router.websocket("/ws/prices")
-async def prices_socket(ws: WebSocket):
+class PriceHistory(BaseModel):
+    """Historical price data."""
+    interval: str = Field(..., description="Time interval between data points")
+    start_time: float = Field(..., description="Start timestamp")
+    end_time: float = Field(..., description="End timestamp")
+    data: List[PricePoint] = Field(..., description="Price data points")
+
+
+# Cache keys
+CACHE_KEY_CURRENT_PRICE = "prices:current"
+CACHE_KEY_DAILY_STATS = "prices:daily_stats"
+CACHE_KEY_HISTORY_PREFIX = "prices:history:"
+
+
+# Price updater background task
+async def fetch_gold_price() -> Dict[str, Any]:
     """
-    WebSocket endpoint that streams real-time gold prices.
-    Uses Redis Pub/Sub for price distribution.
+    Fetch the current gold price from external sources.
+    
+    In a production environment, this would call an external API
+    or use a websocket connection to a market data provider.
+    
+    For demonstration, we're generating simulated price data.
     """
-    await ws.accept()
+    # In a real implementation, this would make API calls to price providers
+    # For demo purposes, generate a simulated price
     
-    # Add connection to the appropriate channel
-    channel = "prices"
-    if channel not in active_connections:
-        active_connections[channel] = []
-    active_connections[channel].append(ws)
+    # Base price (~$65 per gram)
+    base_price = Decimal('65.00')
     
-    # Start Redis pubsub connection
-    redis_conn = await get_redis_conn()
-    pubsub = redis_conn.pubsub()
+    # Add some random variation
+    variation = Decimal(random.uniform(-0.5, 0.5))
+    price = base_price + variation
     
-    # Task to simulate price updates (in production this would be from a real data source)
-    async def simulate_prices():
-        """Simulate price updates and publish to Redis."""
-        try:
-            while True:
-                # Simulate gold price data
-                price_data = {
-                    "xau_usd": round(uniform(2300, 2450), 2),
-                    "timestamp": datetime.now().isoformat(),
-                    "change_24h": round(uniform(-25, 25), 2),
-                    "24h_high": round(uniform(2400, 2500), 2),
-                    "24h_low": round(uniform(2200, 2300), 2),
-                    "volume": round(uniform(10000, 50000), 2)
-                }
-                
-                # Publish to Redis
-                await redis_conn.publish(channel, json.dumps(price_data))
-                
-                # Wait before next update
-                await sleep(2)
-                
-        except CancelledError:
-            # Task was cancelled, clean up
-            logger.info("Price simulation task cancelled")
-        except Exception as e:
-            logger.error(f"Error in price simulation: {str(e)}")
+    # Calculate buy and sell prices with spread
+    spread = Decimal('0.25')  # 25 cents spread
+    buy_price = price + (spread / 2)
+    sell_price = price - (spread / 2)
     
-    # Start the simulation task
-    sim_task = create_task(simulate_prices())
+    # Calculate daily stats
+    # In a real implementation, these would be calculated from actual data
+    daily_change = Decimal(random.uniform(-1.5, 1.5))
+    daily_high = price + Decimal(random.uniform(0.5, 1.0))
+    daily_low = price - Decimal(random.uniform(0.5, 1.0))
+    
+    # Ensure daily high and low make sense
+    if daily_low > price:
+        daily_low = price - Decimal('0.1')
+    if daily_high < price:
+        daily_high = price + Decimal('0.1')
+    
+    # Create current price object
+    current_price = {
+        "buy_price": buy_price,
+        "sell_price": sell_price,
+        "last_updated": time.time(),
+        "daily_change": daily_change,
+        "daily_high": daily_high,
+        "daily_low": daily_low
+    }
+    
+    return current_price
+
+
+async def update_price_task():
+    """
+    Background task to regularly update the gold price.
+    
+    This task runs continuously, fetching new price data,
+    updating the cache, and publishing updates to Redis.
+    """
+    logger.info("Starting price update task")
     
     try:
-        # Subscribe to Redis channel
-        await pubsub.subscribe(channel)
-        
-        # Listen for messages
         while True:
-            message = await pubsub.get_message(ignore_subscribe_messages=True)
-            if message and message["type"] == "message":
-                # Forward the message to the WebSocket
-                data = json.loads(message["data"])
-                await ws.send_json(data)
-            
-            # Short wait to avoid CPU spinning
-            await sleep(0.01)
-            
-    except WebSocketDisconnect:
-        logger.info("WebSocket client disconnected")
-    except Exception as e:
-        logger.error(f"WebSocket error: {str(e)}")
-    finally:
-        # Clean up
-        if channel in active_connections and ws in active_connections[channel]:
-            active_connections[channel].remove(ws)
-        
-        # Unsubscribe and close Redis connection
-        await pubsub.unsubscribe(channel)
-        await redis_conn.close()
-        
-        # Cancel simulation task
-        sim_task.cancel()
-
-
-@router.websocket("/ws/prices/auth")
-async def authenticated_prices_socket(ws: WebSocket):
-    """
-    Authenticated WebSocket endpoint for premium users.
-    Requires a valid JWT token and uses Redis Pub/Sub.
-    """
-    # Wait for connection parameters (including token)
-    await ws.accept()
-    
-    try:
-        # Get authentication token from query parameters
-        token = ws.query_params.get("token")
-        if not token:
-            # Try to get token from first message
-            auth_message = await ws.receive_text()
             try:
-                auth_data = json.loads(auth_message)
-                token = auth_data.get("token")
-            except json.JSONDecodeError:
-                token = auth_message
-        
-        # Verify the token
-        if not token or not await verify_token(token):
-            await ws.close(code=4001, reason="Unauthorized")
-            return
-        
-        # Add connection to the authenticated prices channel
-        channel = "prices:premium"
-        if channel not in active_connections:
-            active_connections[channel] = []
-        active_connections[channel].append(ws)
-        
-        # Connect to Redis
-        redis_conn = await get_redis_conn()
-        pubsub = redis_conn.pubsub()
-        
-        # Subscribe to the channel
-        await pubsub.subscribe(channel)
-        
-        # Listen for messages
-        while True:
-            message = await pubsub.get_message(ignore_subscribe_messages=True)
-            if message and message["type"] == "message":
-                # Forward message to WebSocket
-                data = json.loads(message["data"])
-                await ws.send_json(data)
+                # Get Redis client
+                redis_client = await get_redis_client()
+                
+                # Fetch new price data
+                current_price = await fetch_gold_price()
+                
+                # Cache the current price in Redis
+                await redis_client.set(
+                    CACHE_KEY_CURRENT_PRICE,
+                    json.dumps({
+                        **current_price,
+                        "buy_price": float(current_price["buy_price"]),
+                        "sell_price": float(current_price["sell_price"]),
+                        "daily_change": float(current_price["daily_change"]),
+                        "daily_high": float(current_price["daily_high"]),
+                        "daily_low": float(current_price["daily_low"]),
+                    }),
+                    ex=60  # Expire after 60 seconds
+                )
+                
+                # Publish price update to Redis for WebSocket clients
+                message = {
+                    "type": "price_update",
+                    "data": {
+                        **current_price,
+                        "buy_price": float(current_price["buy_price"]),
+                        "sell_price": float(current_price["sell_price"]),
+                        "daily_change": float(current_price["daily_change"]),
+                        "daily_high": float(current_price["daily_high"]),
+                        "daily_low": float(current_price["daily_low"]),
+                    }
+                }
+                await publish_message(RedisChannel.PRICE_UPDATES, json.dumps(message))
+                
+                # Store in price history
+                # In a production environment, we would store this in a time-series database
+                # For demo, we'll just log it
+                logger.debug(f"Updated price: buy={current_price['buy_price']}, sell={current_price['sell_price']}")
+                
+                # Wait for the next update interval
+                # In production, this would be more frequent (e.g., every second)
+                await asyncio.sleep(5)  # Update every 5 seconds
             
-            # Short wait to avoid CPU spinning
-            await sleep(0.01)
-            
-    except WebSocketDisconnect:
-        logger.info("Authenticated WebSocket client disconnected")
-    except Exception as e:
-        logger.error(f"Authenticated WebSocket error: {str(e)}")
-    finally:
-        # Clean up
-        if channel in active_connections and ws in active_connections[channel]:
-            active_connections[channel].remove(ws)
+            except Exception as e:
+                logger.error(f"Error in price update task: {str(e)}")
+                await asyncio.sleep(10)  # Wait before retry
+    
+    except asyncio.CancelledError:
+        logger.info("Price update task cancelled")
+
+
+# Start the price update task on application startup
+async def start_price_updater():
+    """Start the price updater background task."""
+    asyncio.create_task(update_price_task())
+
+
+# API Endpoints
+@router.get("/current", response_model=CurrentPrice, status_code=status.HTTP_200_OK)
+async def get_current_price():
+    """
+    Get the current gold price.
+    
+    Returns:
+        Current buy and sell prices, along with daily statistics.
+    """
+    # Try to get from Redis cache
+    redis_client = await get_redis_client()
+    cached_price = await redis_client.get(CACHE_KEY_CURRENT_PRICE)
+    
+    if cached_price:
+        # Parse cached JSON data
+        price_data = json.loads(cached_price)
+        return CurrentPrice(
+            buy_price=Decimal(str(price_data["buy_price"])),
+            sell_price=Decimal(str(price_data["sell_price"])),
+            last_updated=price_data["last_updated"],
+            daily_change=Decimal(str(price_data["daily_change"])),
+            daily_high=Decimal(str(price_data["daily_high"])),
+            daily_low=Decimal(str(price_data["daily_low"]))
+        )
+    
+    # If not in cache, fetch new data
+    current_price = await fetch_gold_price()
+    
+    # Return the price
+    return CurrentPrice(
+        buy_price=current_price["buy_price"],
+        sell_price=current_price["sell_price"],
+        last_updated=current_price["last_updated"],
+        daily_change=current_price["daily_change"],
+        daily_high=current_price["daily_high"],
+        daily_low=current_price["daily_low"]
+    )
+
+
+@router.get("/history", response_model=PriceHistory, status_code=status.HTTP_200_OK)
+async def get_price_history(
+    interval: str = Query("1h", description="Time interval (1m, 5m, 15m, 1h, 4h, 1d)"),
+    start_time: Optional[float] = Query(None, description="Start timestamp (default: 24h ago)"),
+    end_time: Optional[float] = Query(None, description="End timestamp (default: now)")
+):
+    """
+    Get historical gold price data.
+    
+    Args:
+        interval: Time interval between data points (1m, 5m, 15m, 1h, 4h, 1d)
+        start_time: Start timestamp (default: 24h ago)
+        end_time: End timestamp (default: now)
+    
+    Returns:
+        Historical price data for the specified time range.
+    """
+    # Set default time range if not provided
+    if end_time is None:
+        end_time = time.time()
+    if start_time is None:
+        # Default to 24 hours ago
+        start_time = end_time - (24 * 60 * 60)
+    
+    # Validate interval
+    valid_intervals = ["1m", "5m", "15m", "1h", "4h", "1d"]
+    if interval not in valid_intervals:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid interval. Must be one of: {', '.join(valid_intervals)}"
+        )
+    
+    # Try to get from Redis cache
+    cache_key = f"{CACHE_KEY_HISTORY_PREFIX}{interval}:{int(start_time)}:{int(end_time)}"
+    redis_client = await get_redis_client()
+    cached_data = await redis_client.get(cache_key)
+    
+    if cached_data:
+        # Parse cached JSON data
+        history_data = json.loads(cached_data)
         
-        # Unsubscribe and close Redis
-        await pubsub.unsubscribe(channel)
-        await redis_conn.close() 
+        # Convert price points
+        price_points = []
+        for point in history_data["data"]:
+            price_points.append(PricePoint(
+                timestamp=point["timestamp"],
+                price=Decimal(str(point["price"])),
+                volume=Decimal(str(point["volume"]))
+            ))
+        
+        return PriceHistory(
+            interval=history_data["interval"],
+            start_time=history_data["start_time"],
+            end_time=history_data["end_time"],
+            data=price_points
+        )
+    
+    # If not in cache, generate historical data
+    # In a production environment, this would fetch from a database or external API
+    
+    # Generate simulated historical data
+    current_price = await get_current_price()
+    base_price = float(current_price.buy_price)
+    
+    # Determine number of data points based on interval
+    interval_seconds = {
+        "1m": 60,
+        "5m": 300,
+        "15m": 900,
+        "1h": 3600,
+        "4h": 14400,
+        "1d": 86400
+    }[interval]
+    
+    duration = end_time - start_time
+    num_points = min(500, int(duration / interval_seconds))
+    
+    # Generate price points
+    price_points = []
+    for i in range(num_points):
+        point_time = start_time + (i * interval_seconds)
+        
+        # Generate price with some random variation around a trend
+        time_factor = i / num_points
+        trend = 0.05 * time_factor  # 5% trend up over the period
+        random_factor = random.uniform(-0.01, 0.01)  # ±1% random noise
+        price_factor = 1 + trend + random_factor
+        
+        price = Decimal(str(base_price * price_factor)).quantize(Decimal('0.01'))
+        volume = Decimal(str(random.uniform(10000, 100000))).quantize(Decimal('0.01'))
+        
+        price_points.append(PricePoint(
+            timestamp=point_time,
+            price=price,
+            volume=volume
+        ))
+    
+    # Create history response
+    history = PriceHistory(
+        interval=interval,
+        start_time=start_time,
+        end_time=end_time,
+        data=price_points
+    )
+    
+    # Cache the result
+    await redis_client.set(
+        cache_key,
+        json.dumps({
+            "interval": interval,
+            "start_time": start_time,
+            "end_time": end_time,
+            "data": [
+                {
+                    "timestamp": point.timestamp,
+                    "price": float(point.price),
+                    "volume": float(point.volume)
+                }
+                for point in price_points
+            ]
+        }),
+        ex=300  # Cache for 5 minutes
+    )
+    
+    return history 

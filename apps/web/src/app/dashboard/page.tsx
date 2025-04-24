@@ -1,180 +1,266 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Navbar } from "../../components/Navbar";
-import { Sidebar } from "../../components/Sidebar";
-import { ArrowUp, ArrowDown, TrendingUp, Wallet, Clock, ShoppingCart, CreditCard, PieChart, DollarSign, Package, Gift } from "lucide-react";
-import { useSupabase } from "../../hooks/useSupabase";
-import Link from "next/link";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+// import { useAuth } from "../../hooks/useAuth";
+import Navbar from "../../components/Navbar";
+import Sidebar from "../../components/Sidebar";
+import { 
+  CreditCard, 
+  BarChart4, 
+  Clock, 
+  Users, 
+  Wallet, 
+  LineChart, 
+  ShieldCheck, 
+  BanknoteIcon, 
+  TrendingUp,
+  ArrowRight
+} from "lucide-react";
 
-export default function DashboardPage() {
-  const { getWallet, getCurrentGoldPrice } = useSupabase();
-  const [walletData, setWalletData] = useState<any>(null);
-  const [goldPrice, setGoldPrice] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
+// Mock auth hook while we wait for the Auth0 integration
+const useAuth = () => {
+  return {
+    user: { name: 'کاربر نمونه', email: 'user@example.com' },
+    isLoading: false,
+    isAuthenticated: true
+  };
+};
 
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const wallet = await getWallet();
-        const price = await getCurrentGoldPrice();
-        
-        setWalletData(wallet);
-        setGoldPrice(price);
-      } catch (error) {
-        console.error("Error fetching dashboard data:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchData();
-  }, [getWallet, getCurrentGoldPrice]);
-
-  // Mock recent transactions data
-  const recentTransactions = [
-    { id: 1, type: "buy", amount: 0.5, price: 25800000, date: "1402/02/15" },
-    { id: 2, type: "deposit", amount: 50000000, price: null, date: "1402/02/10" },
-    { id: 3, type: "withdraw", amount: 20000000, price: null, date: "1402/02/05" },
-  ];
-
-  // Calculate gold value in Toman (IRT)
-  const goldValueInIRT = walletData?.gold_balance && goldPrice 
-    ? Math.round(walletData.gold_balance * goldPrice) 
-    : 0;
-
+// Module status component
+const ModuleStatus = ({ 
+  title, 
+  icon: Icon, 
+  href, 
+  status = "active", 
+  description 
+}: { 
+  title: string; 
+  icon: any; 
+  href: string; 
+  status?: "active" | "coming-soon" | "beta"; 
+  description: string;
+}) => {
+  const router = useRouter();
+  
   return (
-    <div className="flex flex-col min-h-screen bg-gray-100">
-      <Navbar />
-      
-      <div className="flex flex-1">
-        <Sidebar />
-        
-        <div className="flex-1 p-6">
-          <div className="max-w-6xl mx-auto">
-            <h1 className="text-3xl font-bold text-dark-500 mb-6">داشبورد</h1>
-            
-            {loading ? (
-              <div className="grid place-items-center h-64">
-                <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary"></div>
+    <div 
+      className={`
+        bg-white rounded-lg shadow-sm p-6 border-r-4
+        ${status === "active" ? "border-primary" : 
+          status === "beta" ? "border-amber-500" : "border-gray-300"}
+        ${status === "active" ? "cursor-pointer hover:shadow-md" : "opacity-80"}
+        transition-all
+      `}
+      onClick={() => status === "active" && router.push(href)}
+    >
+      <div className="flex items-center mb-4">
+        <div className={`
+          w-12 h-12 rounded-full flex items-center justify-center
+          ${status === "active" ? "bg-primary-50 text-primary" : 
+            status === "beta" ? "bg-amber-50 text-amber-500" : "bg-gray-100 text-gray-400"}
+        `}>
+          <Icon size={24} />
+        </div>
+        <div className="mr-4">
+          <h3 className="text-lg font-semibold">{title}</h3>
+          <div className="flex items-center">
+            {status === "active" ? (
+              <div className="flex items-center text-xs text-green-600">
+                <span className="w-2 h-2 bg-green-600 rounded-full ml-1"></span>
+                فعال
+              </div>
+            ) : status === "beta" ? (
+              <div className="flex items-center text-xs text-amber-600">
+                <span className="w-2 h-2 bg-amber-500 rounded-full ml-1"></span>
+                بتا
               </div>
             ) : (
-              <>
-                {/* Overview Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                  {/* IRT Wallet Card */}
-                  <div className="bg-white rounded-lg shadow p-6">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-sm text-gray-600">موجودی ریالی</p>
-                        <p className="text-2xl font-semibold mt-1">۱۲,۵۰۰,۰۰۰ ریال</p>
-                      </div>
-                      <div className="h-12 w-12 bg-blue-100 rounded-full flex items-center justify-center">
-                        <Wallet className="h-6 w-6 text-blue-600" />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Gold Wallet Card */}
-                  <div className="bg-white rounded-lg shadow p-6">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-sm text-gray-600">موجودی طلا</p>
-                        <p className="text-2xl font-semibold mt-1">۲.۵۴۵ گرم</p>
-                      </div>
-                      <div className="h-12 w-12 bg-yellow-100 rounded-full flex items-center justify-center">
-                        <TrendingUp className="h-6 w-6 text-yellow-600" />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Active Orders Card */}
-                  <div className="bg-white rounded-lg shadow p-6">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-sm text-gray-600">سفارشات فعال</p>
-                        <p className="text-2xl font-semibold mt-1">۳ سفارش</p>
-                      </div>
-                      <div className="h-12 w-12 bg-green-100 rounded-full flex items-center justify-center">
-                        <Package className="h-6 w-6 text-green-600" />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Rewards Card */}
-                  <div className="bg-white rounded-lg shadow p-6">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-sm text-gray-600">امتیازات</p>
-                        <p className="text-2xl font-semibold mt-1">۱,۲۳۴</p>
-                      </div>
-                      <div className="h-12 w-12 bg-purple-100 rounded-full flex items-center justify-center">
-                        <Gift className="h-6 w-6 text-purple-600" />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                
-                {/* Quick Actions */}
-                <div className="bg-white rounded-lg shadow p-6">
-                  <h2 className="text-lg font-semibold mb-4">دسترسی سریع</h2>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    <button className="p-4 text-center border rounded-lg hover:bg-gray-50">
-                      <Package className="h-6 w-6 mx-auto text-blue-600" />
-                      <span className="block mt-2 text-sm">خرید سریع</span>
-                    </button>
-                    <button className="p-4 text-center border rounded-lg hover:bg-gray-50">
-                      <Wallet className="h-6 w-6 mx-auto text-green-600" />
-                      <span className="block mt-2 text-sm">افزایش موجودی</span>
-                    </button>
-                    <button className="p-4 text-center border rounded-lg hover:bg-gray-50">
-                      <Gift className="h-6 w-6 mx-auto text-purple-600" />
-                      <span className="block mt-2 text-sm">کارت هدیه</span>
-                    </button>
-                    <button className="p-4 text-center border rounded-lg hover:bg-gray-50">
-                      <TrendingUp className="h-6 w-6 mx-auto text-yellow-600" />
-                      <span className="block mt-2 text-sm">نمودار قیمت</span>
-                    </button>
-                  </div>
-                </div>
-                
-                {/* Recent Transactions */}
-                <div className="bg-white rounded-lg shadow overflow-hidden">
-                  <div className="p-6">
-                    <h2 className="text-lg font-semibold">تراکنش‌های اخیر</h2>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="min-w-full divide-y divide-gray-200">
-                      <thead className="bg-gray-50">
-                        <tr>
-                          <th className="px-6 py-3 text-right text-xs font-medium text-gray-500">تاریخ</th>
-                          <th className="px-6 py-3 text-right text-xs font-medium text-gray-500">نوع</th>
-                          <th className="px-6 py-3 text-right text-xs font-medium text-gray-500">مقدار</th>
-                          <th className="px-6 py-3 text-right text-xs font-medium text-gray-500">وضعیت</th>
-                        </tr>
-                      </thead>
-                      <tbody className="bg-white divide-y divide-gray-200">
-                        {recentTransactions.map((tx) => (
-                          <tr key={tx.id}>
-                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{tx.date}</td>
-                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{tx.type === 'buy' ? 'خرید طلا' : tx.type === 'deposit' ? 'افزایش موجودی' : 'برداشت وجه'}</td>
-                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{tx.type === 'buy' ? `${tx.amount} گرم` : `${tx.amount.toLocaleString()} تومان`}</td>
-                            <td className="px-6 py-4 whitespace-nowrap">
-                              <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-success/10 text-success">
-                                تکمیل شده
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </>
+              <div className="flex items-center text-xs text-gray-500">
+                <span className="w-2 h-2 bg-gray-400 rounded-full ml-1"></span>
+                به زودی
+              </div>
             )}
           </div>
         </div>
       </div>
+      <p className="text-sm text-gray-600 mb-4">{description}</p>
+      {status === "active" && (
+        <div className="flex justify-end">
+          <div className="text-primary text-sm flex items-center">
+            مشاهده
+            <ArrowRight size={16} className="mr-1" />
+          </div>
+        </div>
+      )}
     </div>
+  );
+};
+
+export default function DashboardPage() {
+  const { user, isLoading } = useAuth();
+  
+  // Modules configuration
+  const modules = [
+    {
+      title: "کیف طلا",
+      icon: Wallet,
+      href: "/customer/wallet/gold",
+      status: "active" as const,
+      description: "مدیریت دارایی طلا، مشاهده موجودی و تاریخچه معاملات"
+    },
+    {
+      title: "کارت‌های بانکی",
+      icon: CreditCard,
+      href: "/customer/cards",
+      status: "active" as const,
+      description: "مدیریت کارت‌های بانکی برای برداشت و واریز وجه"
+    },
+    {
+      title: "خرید و فروش خودکار",
+      icon: Clock,
+      href: "/automatic-buysell",
+      status: "active" as const,
+      description: "تنظیم قوانین خرید و فروش خودکار بر اساس قیمت یا زمان"
+    },
+    {
+      title: "احراز هویت دو مرحله‌ای",
+      icon: ShieldCheck,
+      href: "/security/mfa",
+      status: "active" as const,
+      description: "افزایش امنیت حساب با استفاده از تایید دو مرحله‌ای"
+    },
+    {
+      title: "آمار و گزارشات",
+      icon: BarChart4,
+      href: "/analytics",
+      status: "beta" as const,
+      description: "مشاهده آمار مالی و گزارشات عملکرد پورتفولیو"
+    },
+    {
+      title: "تاریخچه معاملات",
+      icon: LineChart,
+      href: "/activity",
+      status: "beta" as const,
+      description: "مشاهده تاریخچه کامل معاملات و تراکنش‌های مالی"
+    },
+    {
+      title: "کیف پول ریالی",
+      icon: BanknoteIcon,
+      href: "/customer/wallet/rial",
+      status: "coming-soon" as const,
+      description: "مدیریت موجودی ریالی و انجام پرداخت‌های آنلاین"
+    },
+    {
+      title: "معاملات ویژه",
+      icon: TrendingUp,
+      href: "/trading/special",
+      status: "coming-soon" as const,
+      description: "دسترسی به ابزارهای معاملاتی پیشرفته و تخفیف‌های ویژه"
+    }
+  ];
+  
+  return (
+    <>
+      <div className="flex flex-col min-h-screen bg-gray-100">
+        <Navbar />
+        
+        <div className="flex flex-1">
+          <Sidebar />
+          
+          <main className="flex-1 p-6">
+            <div className="max-w-6xl mx-auto">
+              <div className="mb-8">
+                <h1 className="text-2xl font-bold mb-2">داشبورد</h1>
+                <p className="text-gray-600">
+                  {isLoading ? "در حال بارگذاری..." : user 
+                    ? `خوش آمدید ${user.name || user.email}` 
+                    : "به پلتفرم مبتنی بر بلاکچین خرید و فروش طلا خوش آمدید"
+                  }
+                </p>
+              </div>
+              
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {modules.map((module) => (
+                  <ModuleStatus
+                    key={module.href}
+                    title={module.title}
+                    icon={module.icon}
+                    href={module.href}
+                    status={module.status}
+                    description={module.description}
+                  />
+                ))}
+              </div>
+              
+              <div className="mt-10 bg-white rounded-lg shadow-sm p-6">
+                <h2 className="text-xl font-semibold mb-4">پیشرفت پروژه</h2>
+                <div className="h-4 w-full bg-gray-200 rounded-full overflow-hidden mb-2">
+                  <div className="h-full bg-primary rounded-full" style={{ width: '45%' }}></div>
+                </div>
+                <div className="flex justify-between text-sm text-gray-600">
+                  <span>45% تکمیل شده</span>
+                  <span>11 ماژول از 24 ماژول</span>
+                </div>
+                
+                <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="border border-gray-200 rounded-lg p-4">
+                    <h3 className="font-medium mb-3">ماژول‌های تکمیل شده</h3>
+                    <ul className="space-y-2 text-sm">
+                      <li className="flex items-center text-green-700">
+                        <span className="w-2 h-2 bg-green-600 rounded-full ml-2"></span>
+                        احراز هویت با استفاده از Auth0
+                      </li>
+                      <li className="flex items-center text-green-700">
+                        <span className="w-2 h-2 bg-green-600 rounded-full ml-2"></span>
+                        احراز هویت دو مرحله‌ای
+                      </li>
+                      <li className="flex items-center text-green-700">
+                        <span className="w-2 h-2 bg-green-600 rounded-full ml-2"></span>
+                        مدیریت کارت‌های بانکی
+                      </li>
+                      <li className="flex items-center text-green-700">
+                        <span className="w-2 h-2 bg-green-600 rounded-full ml-2"></span>
+                        کیف طلا و نمایش موجودی
+                      </li>
+                      <li className="flex items-center text-green-700">
+                        <span className="w-2 h-2 bg-green-600 rounded-full ml-2"></span>
+                        نمودار قیمت طلا
+                      </li>
+                    </ul>
+                  </div>
+                  
+                  <div className="border border-gray-200 rounded-lg p-4">
+                    <h3 className="font-medium mb-3">ماژول‌های در دست توسعه</h3>
+                    <ul className="space-y-2 text-sm">
+                      <li className="flex items-center text-amber-700">
+                        <span className="w-2 h-2 bg-amber-500 rounded-full ml-2"></span>
+                        پنل مدیریت ادمین
+                      </li>
+                      <li className="flex items-center text-amber-700">
+                        <span className="w-2 h-2 bg-amber-500 rounded-full ml-2"></span>
+                        سیستم انتقال وجه
+                      </li>
+                      <li className="flex items-center text-amber-700">
+                        <span className="w-2 h-2 bg-amber-500 rounded-full ml-2"></span>
+                        تاییدیه‌های تراکنش با بلاکچین
+                      </li>
+                      <li className="flex items-center text-amber-700">
+                        <span className="w-2 h-2 bg-amber-500 rounded-full ml-2"></span>
+                        کیف پول ریالی
+                      </li>
+                      <li className="flex items-center text-amber-700">
+                        <span className="w-2 h-2 bg-amber-500 rounded-full ml-2"></span>
+                        محدودیت نرخ درخواست‌ها (Rate Limiting)
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </main>
+        </div>
+      </div>
+    </>
   );
 } 

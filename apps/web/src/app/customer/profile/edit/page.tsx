@@ -7,6 +7,47 @@ import { useSupabase } from "../../../../hooks/useSupabase";
 import Navbar from "../../../../components/Navbar";
 import Sidebar from "../../../../components/Sidebar";
 import { User, Shield, Settings, CreditCard, Bell, ArrowLeft, Loader2, Camera, Check, Plus } from "lucide-react";
+import { z } from "zod";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+
+// Shadcn UI Tabs implementation
+const Tabs = {
+  Root: ({ value, onValueChange, children }: { value: string, onValueChange: (value: string) => void, children: React.ReactNode }) => {
+    return <div>{children}</div>;
+  },
+  List: ({ children }: { children: React.ReactNode }) => {
+    return <div className="flex overflow-x-auto scrollbar-hide border-b border-gray-200">{children}</div>;
+  },
+  Trigger: ({ value, currentValue, onClick, children }: { value: string, currentValue: string, onClick: () => void, children: React.ReactNode }) => {
+    return (
+      <button
+        className={`flex items-center px-6 py-4 font-medium whitespace-nowrap border-b-2 ${
+          currentValue === value 
+            ? 'border-primary text-primary'
+            : 'border-transparent text-dark-300 hover:text-dark-500'
+        }`}
+        onClick={onClick}
+      >
+        {children}
+      </button>
+    );
+  },
+  Content: ({ value, currentValue, children }: { value: string, currentValue: string, children: React.ReactNode }) => {
+    return currentValue === value ? <div className="p-6">{children}</div> : null;
+  }
+};
+
+// Zod validation schemas
+const personalInfoSchema = z.object({
+  full_name: z.string().min(3, "نام و نام خانوادگی باید حداقل 3 کاراکتر باشد"),
+  email: z.string().email("ایمیل وارد شده صحیح نیست"),
+  national_id: z.string().regex(/^\d{10}$/, "کد ملی باید 10 رقم باشد"),
+  address: z.string().min(5, "آدرس باید حداقل 5 کاراکتر باشد"),
+  postal_code: z.string().regex(/^\d{10}$/, "کد پستی باید 10 رقم باشد")
+});
+
+type PersonalInfoFormData = z.infer<typeof personalInfoSchema>;
 
 export default function CustomerProfileEdit() {
   const router = useRouter();
@@ -26,6 +67,23 @@ export default function CustomerProfileEdit() {
     address: "",
     postal_code: "",
     avatar_url: ""
+  });
+  
+  // React Hook Form with zod validation
+  const { 
+    register, 
+    handleSubmit, 
+    formState: { errors }, 
+    reset 
+  } = useForm<PersonalInfoFormData>({
+    resolver: zodResolver(personalInfoSchema),
+    defaultValues: {
+      full_name: "",
+      email: "",
+      national_id: "",
+      address: "",
+      postal_code: ""
+    }
   });
   
   // Load user profile data
@@ -50,7 +108,7 @@ export default function CustomerProfileEdit() {
         if (error) throw error;
         
         if (data) {
-          setProfile({
+          const profileData = {
             full_name: data.full_name || "",
             email: data.email || "",
             phone: data.phone || "",
@@ -58,6 +116,17 @@ export default function CustomerProfileEdit() {
             address: data.address || "",
             postal_code: data.postal_code || "",
             avatar_url: data.avatar_url || ""
+          };
+          
+          setProfile(profileData);
+          
+          // Reset form with new data
+          reset({
+            full_name: profileData.full_name,
+            email: profileData.email,
+            national_id: profileData.national_id,
+            address: profileData.address,
+            postal_code: profileData.postal_code
           });
         }
       } catch (err) {
@@ -69,15 +138,10 @@ export default function CustomerProfileEdit() {
     }
     
     loadProfile();
-  }, [supabase, router]);
+  }, [supabase, router, reset]);
   
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { name, value } = e.target;
-    setProfile(prev => ({ ...prev, [name]: value }));
-  };
-  
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Handle form submission with validation
+  const onSubmit = async (data: PersonalInfoFormData) => {
     setIsSaving(true);
     setError(null);
     setSuccess(null);
@@ -93,16 +157,19 @@ export default function CustomerProfileEdit() {
       const { error } = await supabase
         .from('profiles')
         .update({
-          full_name: profile.full_name,
-          email: profile.email,
-          national_id: profile.national_id,
-          address: profile.address,
-          postal_code: profile.postal_code,
+          full_name: data.full_name,
+          email: data.email,
+          national_id: data.national_id,
+          address: data.address,
+          postal_code: data.postal_code,
           updated_at: new Date().toISOString()
         })
         .eq('id', session.user.id);
       
       if (error) throw error;
+      
+      // Update local state with new data
+      setProfile(prev => ({ ...prev, ...data }));
       
       setSuccess('اطلاعات پروفایل با موفقیت بروزرسانی شد');
       
@@ -143,27 +210,24 @@ export default function CustomerProfileEdit() {
               </Link>
             </div>
             
-            {/* Tabs */}
+            {/* Shadcn Tabs */}
             <div className="bg-white rounded-2xl shadow-sm overflow-hidden mb-6">
-              <div className="flex overflow-x-auto scrollbar-hide border-b border-gray-200">
-                {profileTabs.map((tab) => (
-                  <button
-                    key={tab.id}
-                    className={`flex items-center px-6 py-4 font-medium whitespace-nowrap border-b-2 ${
-                      activeTab === tab.id 
-                        ? 'border-primary text-primary'
-                        : 'border-transparent text-dark-300 hover:text-dark-500'
-                    }`}
-                    onClick={() => setActiveTab(tab.id)}
-                  >
-                    {tab.icon}
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-              
-              {/* Tab Content */}
-              <div className="p-6">
+              <Tabs.Root value={activeTab} onValueChange={setActiveTab}>
+                <Tabs.List>
+                  {profileTabs.map((tab) => (
+                    <Tabs.Trigger
+                      key={tab.id}
+                      value={tab.id}
+                      currentValue={activeTab}
+                      onClick={() => setActiveTab(tab.id)}
+                    >
+                      {tab.icon}
+                      {tab.label}
+                    </Tabs.Trigger>
+                  ))}
+                </Tabs.List>
+                
+                {/* Tab Content */}
                 {isLoading ? (
                   <div className="flex items-center justify-center p-12">
                     <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -171,21 +235,21 @@ export default function CustomerProfileEdit() {
                 ) : (
                   <>
                     {error && (
-                      <div className="bg-red-50 text-red-600 p-4 rounded-lg mb-6">
+                      <div className="bg-red-50 text-red-600 p-4 rounded-lg m-6">
                         {error}
                       </div>
                     )}
                     
                     {success && (
-                      <div className="bg-green-50 text-green-600 p-4 rounded-lg mb-6 flex items-center">
+                      <div className="bg-green-50 text-green-600 p-4 rounded-lg m-6 flex items-center">
                         <Check className="h-5 w-5 ml-2" />
                         {success}
                       </div>
                     )}
                     
                     {/* Personal Information Tab */}
-                    {activeTab === "personal" && (
-                      <form onSubmit={handleSaveProfile}>
+                    <Tabs.Content value="personal" currentValue={activeTab}>
+                      <form onSubmit={handleSubmit(onSubmit)}>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                           {/* Avatar Upload */}
                           <div className="md:col-span-2 flex flex-col items-center mb-6">
@@ -218,12 +282,13 @@ export default function CustomerProfileEdit() {
                             </label>
                             <input
                               id="full_name"
-                              name="full_name"
+                              {...register("full_name")}
                               type="text"
-                              value={profile.full_name}
-                              onChange={handleInputChange}
-                              className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none text-dark-400"
+                              className={`bg-white w-full border ${errors.full_name ? 'border-red-500' : 'border-gray-300'} rounded-xl h-12 px-4 focus:outline-none text-dark-400`}
                             />
+                            {errors.full_name && (
+                              <p className="text-red-500 text-sm mt-1">{errors.full_name.message}</p>
+                            )}
                           </div>
                           
                           {/* Phone (Read-only) */}
@@ -233,7 +298,6 @@ export default function CustomerProfileEdit() {
                             </label>
                             <input
                               id="phone"
-                              name="phone"
                               type="text"
                               value={profile.phone}
                               readOnly
@@ -249,12 +313,13 @@ export default function CustomerProfileEdit() {
                             </label>
                             <input
                               id="email"
-                              name="email"
+                              {...register("email")}
                               type="email"
-                              value={profile.email}
-                              onChange={handleInputChange}
-                              className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none text-dark-400"
+                              className={`bg-white w-full border ${errors.email ? 'border-red-500' : 'border-gray-300'} rounded-xl h-12 px-4 focus:outline-none text-dark-400`}
                             />
+                            {errors.email && (
+                              <p className="text-red-500 text-sm mt-1">{errors.email.message}</p>
+                            )}
                           </div>
                           
                           {/* National ID */}
@@ -264,12 +329,13 @@ export default function CustomerProfileEdit() {
                             </label>
                             <input
                               id="national_id"
-                              name="national_id"
+                              {...register("national_id")}
                               type="text"
-                              value={profile.national_id}
-                              onChange={handleInputChange}
-                              className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none text-dark-400"
+                              className={`bg-white w-full border ${errors.national_id ? 'border-red-500' : 'border-gray-300'} rounded-xl h-12 px-4 focus:outline-none text-dark-400`}
                             />
+                            {errors.national_id && (
+                              <p className="text-red-500 text-sm mt-1">{errors.national_id.message}</p>
+                            )}
                           </div>
                           
                           {/* Address */}
@@ -279,12 +345,13 @@ export default function CustomerProfileEdit() {
                             </label>
                             <input
                               id="address"
-                              name="address"
+                              {...register("address")}
                               type="text"
-                              value={profile.address}
-                              onChange={handleInputChange}
-                              className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none text-dark-400"
+                              className={`bg-white w-full border ${errors.address ? 'border-red-500' : 'border-gray-300'} rounded-xl h-12 px-4 focus:outline-none text-dark-400`}
                             />
+                            {errors.address && (
+                              <p className="text-red-500 text-sm mt-1">{errors.address.message}</p>
+                            )}
                           </div>
                           
                           {/* Postal Code */}
@@ -294,12 +361,13 @@ export default function CustomerProfileEdit() {
                             </label>
                             <input
                               id="postal_code"
-                              name="postal_code"
+                              {...register("postal_code")}
                               type="text"
-                              value={profile.postal_code}
-                              onChange={handleInputChange}
-                              className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none text-dark-400"
+                              className={`bg-white w-full border ${errors.postal_code ? 'border-red-500' : 'border-gray-300'} rounded-xl h-12 px-4 focus:outline-none text-dark-400`}
                             />
+                            {errors.postal_code && (
+                              <p className="text-red-500 text-sm mt-1">{errors.postal_code.message}</p>
+                            )}
                           </div>
                         </div>
                         
@@ -320,238 +388,189 @@ export default function CustomerProfileEdit() {
                           </button>
                         </div>
                       </form>
-                    )}
+                    </Tabs.Content>
                     
                     {/* Security Tab */}
-                    {activeTab === "security" && (
-                      <div>
-                        <h2 className="text-lg font-bold mb-6">امنیت حساب کاربری</h2>
+                    <Tabs.Content value="security" currentValue={activeTab}>
+                      <h2 className="text-lg font-bold mb-6">امنیت حساب کاربری</h2>
+                      
+                      <div className="space-y-4 mb-8">
+                        <div className="p-4 border border-gray-200 rounded-xl">
+                          <h3 className="font-medium mb-2">تغییر رمز عبور</h3>
+                          <p className="text-dark-300 text-sm mb-4">رمز عبور خود را به صورت دوره‌ای تغییر دهید تا امنیت حساب شما حفظ شود.</p>
+                          <Link href="/forget/password" className="text-primary hover:underline">
+                            تغییر رمز عبور
+                          </Link>
+                        </div>
                         
-                        <div className="space-y-4 mb-8">
-                          <div className="p-4 border border-gray-200 rounded-xl">
-                            <h3 className="font-medium mb-2">تغییر رمز عبور</h3>
-                            <p className="text-dark-300 text-sm mb-4">رمز عبور خود را به صورت دوره‌ای تغییر دهید تا امنیت حساب شما حفظ شود.</p>
-                            <Link href="/forget/password" className="text-primary hover:underline">
-                              تغییر رمز عبور
-                            </Link>
-                          </div>
-                          
-                          <div className="p-4 border border-gray-200 rounded-xl">
-                            <h3 className="font-medium mb-2">احراز هویت دو مرحله‌ای</h3>
-                            <p className="text-dark-300 text-sm mb-4">با فعال‌سازی این قابلیت، برای ورود به حساب خود نیاز به وارد کردن کد یکبار مصرف خواهید داشت.</p>
-                            <button className="bg-white border border-primary text-primary rounded-lg px-4 py-2">
-                              فعال‌سازی
-                            </button>
-                          </div>
-                          
-                          <div className="p-4 border border-gray-200 rounded-xl">
-                            <h3 className="font-medium mb-2">دستگاه‌های متصل</h3>
-                            <p className="text-dark-300 text-sm mb-4">لیست دستگاه‌هایی که با حساب کاربری شما فعال هستند.</p>
-                            <button className="text-primary hover:underline">
-                              مشاهده دستگاه‌ها
-                            </button>
-                          </div>
+                        <div className="p-4 border border-gray-200 rounded-xl">
+                          <h3 className="font-medium mb-2">احراز هویت دو مرحله‌ای</h3>
+                          <p className="text-dark-300 text-sm mb-4">با فعال‌سازی این قابلیت، برای ورود به حساب خود نیاز به وارد کردن کد یکبار مصرف خواهید داشت.</p>
+                          <button className="bg-white border border-primary text-primary rounded-lg px-4 py-2">
+                            فعال‌سازی
+                          </button>
+                        </div>
+                        
+                        <div className="p-4 border border-gray-200 rounded-xl">
+                          <h3 className="font-medium mb-2">دستگاه‌های متصل</h3>
+                          <p className="text-dark-300 text-sm mb-4">لیست دستگاه‌هایی که با حساب کاربری شما فعال هستند.</p>
+                          <button className="text-primary hover:underline">
+                            مشاهده دستگاه‌ها
+                          </button>
                         </div>
                       </div>
-                    )}
+                    </Tabs.Content>
                     
                     {/* Preferences Tab */}
-                    {activeTab === "preferences" && (
-                      <div>
-                        <h2 className="text-lg font-bold mb-6">تنظیمات و ترجیحات</h2>
+                    <Tabs.Content value="preferences" currentValue={activeTab}>
+                      <h2 className="text-lg font-bold mb-6">تنظیمات و ترجیحات</h2>
+                      
+                      <div className="space-y-6">
+                        <div>
+                          <h3 className="font-medium mb-4">تنظیمات زبان</h3>
+                          <div className="flex items-center space-x-4 space-x-reverse">
+                            <button className="bg-primary text-white px-4 py-2 rounded-lg">فارسی</button>
+                            <button className="bg-white border border-gray-300 px-4 py-2 rounded-lg">English</button>
+                          </div>
+                        </div>
                         
-                        <div className="space-y-6">
-                          <div>
-                            <h3 className="font-medium mb-4">تنظیمات زبان</h3>
-                            <div className="flex items-center space-x-4 space-x-reverse">
-                              <button className="bg-primary text-white px-4 py-2 rounded-lg">فارسی</button>
-                              <button className="bg-white border border-gray-300 px-4 py-2 rounded-lg">English</button>
-                            </div>
+                        <div>
+                          <h3 className="font-medium mb-4">حالت نمایش</h3>
+                          <div className="flex items-center space-x-4 space-x-reverse">
+                            <button className="bg-primary text-white px-4 py-2 rounded-lg">روشن</button>
+                            <button className="bg-white border border-gray-300 px-4 py-2 rounded-lg">تیره</button>
+                            <button className="bg-white border border-gray-300 px-4 py-2 rounded-lg">سیستم</button>
                           </div>
+                        </div>
+                        
+                        <div className="pt-6 border-t border-gray-200">
+                          <h3 className="font-medium mb-4">تنظیمات پیش‌فرض</h3>
                           
-                          <div>
-                            <h3 className="font-medium mb-4">حالت نمایش</h3>
-                            <div className="flex items-center space-x-4 space-x-reverse">
-                              <button className="bg-primary text-white px-4 py-2 rounded-lg">روشن</button>
-                              <button className="bg-white border border-gray-300 px-4 py-2 rounded-lg">تیره</button>
-                              <button className="bg-white border border-gray-300 px-4 py-2 rounded-lg">سیستم</button>
+                          <div className="space-y-4">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <p className="font-medium">واحد پول پیش‌فرض</p>
+                                <p className="text-dark-300 text-sm">واحد پولی که برای نمایش قیمت‌ها استفاده می‌شود</p>
+                              </div>
+                              <select className="bg-white border border-gray-300 rounded-lg px-3 py-2">
+                                <option>تومان</option>
+                                <option>دلار</option>
+                                <option>یورو</option>
+                              </select>
                             </div>
-                          </div>
-                          
-                          <div className="pt-6 border-t border-gray-200">
-                            <h3 className="font-medium mb-4">تنظیمات پیش‌فرض</h3>
                             
-                            <div className="space-y-4">
-                              <div className="flex items-center justify-between">
-                                <div>
-                                  <p className="font-medium">واحد پول پیش‌فرض</p>
-                                  <p className="text-dark-300 text-sm">واحد پولی که برای نمایش قیمت‌ها استفاده می‌شود</p>
-                                </div>
-                                <select className="bg-white border border-gray-300 rounded-lg px-3 py-2">
-                                  <option>تومان</option>
-                                  <option>دلار</option>
-                                  <option>یورو</option>
-                                </select>
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <p className="font-medium">نمایش مقادیر طلا</p>
+                                <p className="text-dark-300 text-sm">واحد نمایش مقادیر طلا</p>
                               </div>
-                              
-                              <div className="flex items-center justify-between">
-                                <div>
-                                  <p className="font-medium">نمایش مقادیر طلا</p>
-                                  <p className="text-dark-300 text-sm">واحد نمایش مقادیر طلا</p>
-                                </div>
-                                <select className="bg-white border border-gray-300 rounded-lg px-3 py-2">
-                                  <option>گرم</option>
-                                  <option>مثقال</option>
-                                </select>
-                              </div>
+                              <select className="bg-white border border-gray-300 rounded-lg px-3 py-2">
+                                <option>گرم</option>
+                                <option>مثقال</option>
+                              </select>
                             </div>
                           </div>
                         </div>
                       </div>
-                    )}
+                    </Tabs.Content>
                     
                     {/* Payment Methods Tab */}
-                    {activeTab === "payment" && (
-                      <div>
-                        <h2 className="text-lg font-bold mb-6">روش‌های پرداخت</h2>
-                        
-                        <div className="space-y-6">
-                          <div>
-                            <div className="flex justify-between items-center mb-4">
-                              <h3 className="font-medium">کارت‌های بانکی</h3>
-                              <button className="text-primary hover:underline flex items-center">
-                                <Plus className="h-4 w-4 ml-1" />
-                                افزودن کارت جدید
-                              </button>
-                            </div>
-                            
-                            <div className="space-y-3">
-                              <div className="border border-gray-200 rounded-xl p-4 flex justify-between items-center">
-                                <div className="flex items-center">
-                                  <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center ml-3">
-                                    <CreditCard className="h-5 w-5 text-blue-600" />
-                                  </div>
-                                  <div>
-                                    <p className="font-medium">بانک ملت</p>
-                                    <p className="text-dark-300 text-sm">۶۱۰۴-۳۳۷۸-۴۴۱۲-۸۸۷۶</p>
-                                  </div>
-                                </div>
-                                <div className="flex space-x-2 space-x-reverse">
-                                  <button className="text-dark-300 hover:text-primary p-2">
-                                    <Settings className="h-5 w-5" />
-                                  </button>
-                                </div>
-                              </div>
-                              
-                              <div className="border border-gray-200 rounded-xl p-4 flex justify-between items-center">
-                                <div className="flex items-center">
-                                  <div className="w-10 h-10 bg-purple-100 rounded-lg flex items-center justify-center ml-3">
-                                    <CreditCard className="h-5 w-5 text-purple-600" />
-                                  </div>
-                                  <div>
-                                    <p className="font-medium">بانک سامان</p>
-                                    <p className="text-dark-300 text-sm">۶۲۱۹-۸۶۱۰-۳۴۵۲-۵۵۹۰</p>
-                                  </div>
-                                </div>
-                                <div className="flex space-x-2 space-x-reverse">
-                                  <button className="text-dark-300 hover:text-primary p-2">
-                                    <Settings className="h-5 w-5" />
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                    
-                    {/* Notifications Tab */}
-                    {activeTab === "notifications" && (
-                      <div>
-                        <h2 className="text-lg font-bold mb-6">تنظیمات اعلان‌ها</h2>
-                        
-                        <div className="space-y-6">
-                          <div className="space-y-4">
-                            <div className="flex items-center justify-between pb-4 border-b border-gray-200">
-                              <div>
-                                <p className="font-medium">اعلان‌های قیمت</p>
-                                <p className="text-dark-300 text-sm">دریافت اعلان‌های تغییرات قیمت طلا</p>
-                              </div>
-                              <label className="relative inline-flex items-center cursor-pointer">
-                                <input type="checkbox" value="" className="sr-only peer" defaultChecked />
-                                <div className="w-11 h-6 bg-gray-200 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:translate-x-[-100%] peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                              </label>
-                            </div>
-                            
-                            <div className="flex items-center justify-between pb-4 border-b border-gray-200">
-                              <div>
-                                <p className="font-medium">اعلان‌های معاملات</p>
-                                <p className="text-dark-300 text-sm">دریافت اعلان‌های خرید و فروش</p>
-                              </div>
-                              <label className="relative inline-flex items-center cursor-pointer">
-                                <input type="checkbox" value="" className="sr-only peer" defaultChecked />
-                                <div className="w-11 h-6 bg-gray-200 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:translate-x-[-100%] peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                              </label>
-                            </div>
-                            
-                            <div className="flex items-center justify-between pb-4 border-b border-gray-200">
-                              <div>
-                                <p className="font-medium">اعلان‌های امنیتی</p>
-                                <p className="text-dark-300 text-sm">دریافت اعلان‌های ورود به حساب و تغییرات امنیتی</p>
-                              </div>
-                              <label className="relative inline-flex items-center cursor-pointer">
-                                <input type="checkbox" value="" className="sr-only peer" defaultChecked />
-                                <div className="w-11 h-6 bg-gray-200 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:translate-x-[-100%] peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                              </label>
-                            </div>
-                            
-                            <div className="flex items-center justify-between pb-4">
-                              <div>
-                                <p className="font-medium">اعلان‌های اخبار و بروزرسانی‌ها</p>
-                                <p className="text-dark-300 text-sm">دریافت اعلان‌های مربوط به اخبار و بروزرسانی‌های ملی گلد</p>
-                              </div>
-                              <label className="relative inline-flex items-center cursor-pointer">
-                                <input type="checkbox" value="" className="sr-only peer" />
-                                <div className="w-11 h-6 bg-gray-200 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:translate-x-[-100%] peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                              </label>
-                            </div>
+                    <Tabs.Content value="payment" currentValue={activeTab}>
+                      <h2 className="text-lg font-bold mb-6">روش‌های پرداخت</h2>
+                      
+                      <div className="space-y-6">
+                        <div>
+                          <div className="flex justify-between items-center mb-4">
+                            <h3 className="font-medium">کارت‌های بانکی</h3>
+                            <button className="text-primary hover:underline flex items-center">
+                              <Plus className="h-4 w-4 ml-1" />
+                              افزودن کارت جدید
+                            </button>
                           </div>
                           
-                          <div className="pt-4 border-t border-gray-200">
-                            <h3 className="font-medium mb-4">روش‌های اطلاع‌رسانی</h3>
+                          <div className="space-y-3">
+                            <div className="border border-gray-200 rounded-xl p-4 flex justify-between items-center">
+                              <div className="flex items-center">
+                                <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center ml-3">
+                                  <CreditCard className="h-5 w-5 text-blue-600" />
+                                </div>
+                                <div>
+                                  <p className="font-medium">بانک ملت</p>
+                                  <p className="text-dark-300 text-sm">۶۱۰۴-۳۳۷۸-۴۴۱۲-۸۸۷۶</p>
+                                </div>
+                              </div>
+                              <div className="flex space-x-2 space-x-reverse">
+                                <button className="text-dark-300 hover:text-primary p-2">
+                                  <Settings className="h-5 w-5" />
+                                </button>
+                              </div>
+                            </div>
                             
-                            <div className="space-y-4">
-                              <div className="flex items-center justify-between">
-                                <p className="font-medium">پیامک</p>
-                                <label className="relative inline-flex items-center cursor-pointer">
-                                  <input type="checkbox" value="" className="sr-only peer" defaultChecked />
-                                  <div className="w-11 h-6 bg-gray-200 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:translate-x-[-100%] peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                                </label>
+                            <div className="border border-gray-200 rounded-xl p-4 flex justify-between items-center">
+                              <div className="flex items-center">
+                                <div className="w-10 h-10 bg-purple-100 rounded-lg flex items-center justify-center ml-3">
+                                  <CreditCard className="h-5 w-5 text-purple-600" />
+                                </div>
+                                <div>
+                                  <p className="font-medium">بانک سامان</p>
+                                  <p className="text-dark-300 text-sm">۶۲۱۹-۸۶۱۰-۳۴۵۲-۵۵۹۰</p>
+                                </div>
                               </div>
-                              
-                              <div className="flex items-center justify-between">
-                                <p className="font-medium">ایمیل</p>
-                                <label className="relative inline-flex items-center cursor-pointer">
-                                  <input type="checkbox" value="" className="sr-only peer" />
-                                  <div className="w-11 h-6 bg-gray-200 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:translate-x-[-100%] peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                                </label>
-                              </div>
-                              
-                              <div className="flex items-center justify-between">
-                                <p className="font-medium">اعلان‌های برنامه</p>
-                                <label className="relative inline-flex items-center cursor-pointer">
-                                  <input type="checkbox" value="" className="sr-only peer" defaultChecked />
-                                  <div className="w-11 h-6 bg-gray-200 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:translate-x-[-100%] peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                                </label>
+                              <div className="flex space-x-2 space-x-reverse">
+                                <button className="text-dark-300 hover:text-primary p-2">
+                                  <Settings className="h-5 w-5" />
+                                </button>
                               </div>
                             </div>
                           </div>
                         </div>
                       </div>
-                    )}
+                    </Tabs.Content>
+                    
+                    {/* Notifications Tab */}
+                    <Tabs.Content value="notifications" currentValue={activeTab}>
+                      <h2 className="text-lg font-bold mb-6">تنظیمات اعلان‌ها</h2>
+                      
+                      <div className="space-y-6">
+                        <div className="space-y-4">
+                          <div className="flex items-center justify-between pb-4 border-b border-gray-200">
+                            <div>
+                              <p className="font-medium">اعلان‌های قیمت</p>
+                              <p className="text-dark-300 text-sm">دریافت اعلان‌های تغییرات قیمت طلا</p>
+                            </div>
+                            <label className="relative inline-flex items-center cursor-pointer">
+                              <input type="checkbox" value="" className="sr-only peer" defaultChecked />
+                              <div className="w-11 h-6 bg-gray-200 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:translate-x-[-100%] peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
+                            </label>
+                          </div>
+                          
+                          <div className="flex items-center justify-between pb-4 border-b border-gray-200">
+                            <div>
+                              <p className="font-medium">اعلان‌های معاملات</p>
+                              <p className="text-dark-300 text-sm">دریافت اعلان‌های خرید و فروش</p>
+                            </div>
+                            <label className="relative inline-flex items-center cursor-pointer">
+                              <input type="checkbox" value="" className="sr-only peer" defaultChecked />
+                              <div className="w-11 h-6 bg-gray-200 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:translate-x-[-100%] peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
+                            </label>
+                          </div>
+                          
+                          <div className="flex items-center justify-between pb-4 border-b border-gray-200">
+                            <div>
+                              <p className="font-medium">اعلان‌های امنیتی</p>
+                              <p className="text-dark-300 text-sm">دریافت اعلان‌های مربوط به امنیت حساب</p>
+                            </div>
+                            <label className="relative inline-flex items-center cursor-pointer">
+                              <input type="checkbox" value="" className="sr-only peer" defaultChecked />
+                              <div className="w-11 h-6 bg-gray-200 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:translate-x-[-100%] peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    </Tabs.Content>
                   </>
                 )}
-              </div>
+              </Tabs.Root>
             </div>
           </div>
         </div>

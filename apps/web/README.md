@@ -1,29 +1,73 @@
-# Create T3 App
+# MelliGold NextGen Web App
 
-This is a [T3 Stack](https://create.t3.gg/) project bootstrapped with `create-t3-app`.
+This is the web frontend for the MelliGold NextGen platform, a comprehensive gold trading and investment platform.
 
-## What's next? How do I make an app with this?
+## Features
 
-We try to keep this project as simple as possible, so you can start with just the scaffolding we set up for you, and add additional things later when they become necessary.
+### Gold Wallet
+The gold wallet allows users to:
+- View their current gold balance and its value in Toman
+- See real-time gold price updates via WebSocket connection
+- Visualize price trends with an interactive chart
+- Track transaction history with advanced filtering options
+- Buy and sell gold securely
 
-If you are not familiar with the different technologies used in this project, please refer to the respective docs. If you still are in the wind, please join our [Discord](https://t3.gg/discord) and ask for help.
+#### Implementation Details
+The gold wallet consists of several components:
 
-- [Next.js](https://nextjs.org)
-- [NextAuth.js](https://next-auth.js.org)
-- [Prisma](https://prisma.io)
-- [Drizzle](https://orm.drizzle.team)
-- [Tailwind CSS](https://tailwindcss.com)
-- [tRPC](https://trpc.io)
+1. **Main Page (`/customer/wallet/gold/page.tsx`)**: Integrates all components and manages tab navigation.
 
-## Learn More
+2. **Live Price Updates (`LivePriceUpdate.tsx`)**: 
+   - Connects to WebSocket API to display real-time gold price
+   - Shows price changes with visual indicators
+   - Handles connection status and error states
 
-To learn more about the [T3 Stack](https://create.t3.gg/), take a look at the following resources:
+3. **Transaction History (`TransactionHistory.tsx`)**: 
+   - Displays transaction history with filtering by date and type
+   - Implements search functionality
+   - Features pagination for large transaction histories
 
-- [Documentation](https://create.t3.gg/)
-- [Learn the T3 Stack](https://create.t3.gg/en/faq#what-learning-resources-are-currently-available) — Check out these awesome tutorials
+4. **Chart Visualization**: 
+   - Uses HTML Canvas to render a responsive price chart
+   - Supports data point visualization and grid layout
+   - Optimized for performance with proper scaling
 
-You can check out the [create-t3-app GitHub repository](https://github.com/t3-oss/create-t3-app) — your feedback and contributions are welcome!
+## Development
 
-## How do I deploy this?
+### Prerequisites
+- Node.js 18+
+- pnpm (package manager)
 
-Follow our deployment guides for [Vercel](https://create.t3.gg/en/deployment/vercel), [Netlify](https://create.t3.gg/en/deployment/netlify) and [Docker](https://create.t3.gg/en/deployment/docker) for more information.
+### Setup
+```bash
+# Install dependencies
+pnpm install
+
+# Run development server
+pnpm dev
+```
+
+### Environment Variables
+Create a `.env.local` file with the following variables:
+```
+NEXT_PUBLIC_API_URL=https://api.melligold.com
+NEXT_PUBLIC_API_WS_URL=wss://api.melligold.com/ws
+```
+
+## Architecture
+
+The application follows a modern React architecture with:
+- Next.js 13+ (App Router)
+- React Server Components with strategic client components
+- TailwindCSS for styling
+- Authentication via Auth0
+- Real-time updates via WebSockets
+- API communication with Axios
+
+## Future Improvements
+
+- Add unit and integration tests for components
+- Implement proper error boundaries and fallbacks
+- Add accessibility improvements
+- Optimize for different viewport sizes
+- Complete WebSocket implementation for price alerts

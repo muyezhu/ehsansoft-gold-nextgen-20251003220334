@@ -1,212 +1,430 @@
-import { Card } from '@/packages/ui/card';
-import { Heading } from '@/packages/ui/heading';
-import { Input } from '@/packages/ui/input';
-import { Button } from '@/packages/ui/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/packages/ui/tabs';
-import { useState } from 'react';
+"use client";
 
-export default function CustomerWalletGold() {
-  const [activeTab, setActiveTab] = useState<string>('balance');
+import React, { useState, useEffect, useMemo, memo } from 'react';
+import { 
+  ArrowUp, ArrowDown, ArrowRight, AlertCircle, Clock, 
+  Wallet, Package, BarChart3, TrendingUp, ChevronDown, ChevronUp 
+} from "lucide-react";
+import Image from 'next/image';
+import Link from 'next/link';
+import { useAuth } from "../../../../hooks/useAuth";
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, AreaChart, Area } from "recharts";
+import Navbar from "../../../../components/Navbar";
+import Sidebar from "../../../../components/Sidebar";
+import axios from "axios";
+import { API_BASE_URL, MOCK_GOLD_PRICE } from "../../../../lib/constants";
+import { formatMoney, formatWeight } from "../../../../lib/utils";
+import LivePriceUpdate from "./LivePriceUpdate";
+import TransactionHistory from "./TransactionHistory";
+import PriceExport from "./PriceExport";
+// Comment out Auth0 import until it's properly installed
+// import { useUser } from '@auth0/nextjs-auth0/client';
+// Import tabs from local component instead
+// import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../../components/ui/tabs";
+
+// Define proper types for our data
+export interface PriceData {
+  date: string;
+  price: number;
+}
+
+interface Transaction {
+  id: string;
+  type: "buy" | "sell";
+  amount: number;
+  weight: number;
+  price: number;
+  date: string;
+  status: "completed" | "pending" | "failed";
+}
+
+// Mock price history data
+const mockPriceHistory: PriceData[] = [
+  { date: "1402/01/01", price: 3650000 },
+  { date: "1402/01/02", price: 3680000 },
+  { date: "1402/01/03", price: 3720000 },
+  { date: "1402/01/04", price: 3700000 },
+  { date: "1402/01/05", price: 3690000 },
+  { date: "1402/01/06", price: 3750000 },
+  { date: "1402/01/07", price: 3720000 },
+  { date: "1402/01/08", price: 3740000 },
+  { date: "1402/01/09", price: 3780000 },
+  { date: "1402/01/10", price: 3800000 },
+  { date: "1402/01/11", price: 3830000 },
+  { date: "1402/01/12", price: 3850000 },
+  { date: "1402/01/13", price: 3870000 },
+  { date: "1402/01/14", price: 3900000 },
+  { date: "1402/01/15", price: 3920000 },
+  { date: "1402/01/16", price: 3890000 },
+  { date: "1402/01/17", price: 3910000 },
+  { date: "1402/01/18", price: 3940000 },
+  { date: "1402/01/19", price: 3970000 },
+  { date: "1402/01/20", price: 3980000 },
+  { date: "1402/01/21", price: 4000000 },
+  { date: "1402/01/22", price: 4020000 },
+  { date: "1402/01/23", price: 4050000 },
+  { date: "1402/01/24", price: 4080000 },
+  { date: "1402/01/25", price: 4100000 },
+  { date: "1402/01/26", price: 4130000 },
+  { date: "1402/01/27", price: 4170000 },
+  { date: "1402/01/28", price: 4150000 },
+  { date: "1402/01/29", price: 4180000 },
+  { date: "1402/01/30", price: 4200000 },
+];
+
+// Mock transaction history data
+const mockTransactions: Transaction[] = [
+  {
+    id: "TX123456",
+    type: "buy",
+    amount: 7500000,
+    weight: 2,
+    price: 3750000,
+    date: "1402/01/30",
+    status: "completed",
+  },
+  {
+    id: "TX123457",
+    type: "sell",
+    amount: 3750000,
+    weight: 1,
+    price: 3750000,
+    date: "1402/01/25",
+    status: "completed",
+  },
+  {
+    id: "TX123458",
+    type: "buy",
+    amount: 11250000,
+    weight: 3,
+    price: 3750000,
+    date: "1402/01/20",
+    status: "completed",
+  },
+  {
+    id: "TX123459",
+    type: "buy",
+    amount: 3680000,
+    weight: 1,
+    price: 3680000,
+    date: "1402/01/15",
+    status: "completed",
+  },
+  {
+    id: "TX123460",
+    type: "sell",
+    amount: 7300000,
+    weight: 2,
+    price: 3650000,
+    date: "1402/01/10",
+    status: "completed",
+  },
+];
+
+// Memoized custom tooltip for the price chart
+const CustomTooltip = memo(({ active, payload, label }: {
+  active?: boolean;
+  payload?: Array<{ value: number }>;
+  label?: string;
+}) => {
+  if (active && payload && payload.length > 0 && payload[0] && payload[0].value !== undefined) {
+    return (
+      <div className="bg-white p-3 border border-gray-200 rounded-md shadow-sm">
+        <p className="text-sm font-medium">{label}</p>
+        <p className="text-sm text-primary">
+          {formatMoney(payload[0].value)} <span className="text-gray-500">تومان</span>
+        </p>
+      </div>
+    );
+  }
+  return null;
+});
+
+// Memoized Loading component
+const LoadingState = memo(() => (
+  <div className="bg-white border border-gray-200 rounded-lg p-8 text-center">
+    <p className="text-gray-500">در حال بارگذاری...</p>
+  </div>
+));
+
+// Memoized Unauthenticated component
+const UnauthenticatedState = memo(() => (
+  <div className="bg-white border border-gray-200 rounded-lg p-8 text-center">
+    <p className="text-gray-700 mb-3">برای مشاهده کیف پول طلا، لطفاً وارد حساب کاربری خود شوید</p>
+    <a 
+      href="/login" 
+      className="inline-block bg-primary text-white px-4 py-2 rounded-lg hover:bg-primary-dark transition-colors"
+    >
+      ورود به حساب
+    </a>
+  </div>
+));
+
+// Memoized Error component
+const ErrorState = memo(({ message }: { message: string }) => (
+  <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+    <p className="text-red-700">{message}</p>
+  </div>
+));
+
+// Memoized Balance Section component
+const BalanceSection = memo(({ 
+  loading, 
+  error, 
+  goldBalance 
+}: { 
+  loading: boolean, 
+  error: string | null, 
+  goldBalance: number | null 
+}) => {
+  return (
+    <div>
+      <h2 className="text-xl font-semibold mb-4">موجودی</h2>
+      <div className="bg-white border border-gray-200 rounded-lg p-6">
+        {loading ? (
+          <div className="text-center py-10">
+            <p className="text-gray-500">در حال بارگذاری موجودی...</p>
+          </div>
+        ) : error ? (
+          <ErrorState message={error} />
+        ) : (
+          <div className="space-y-8">
+            <div>
+              <h3 className="text-lg font-medium text-gray-700 mb-2">موجودی طلای شما</h3>
+              <div className="flex items-center justify-between p-4 border border-gray-200 rounded-lg">
+                <div>
+                  <p className="text-sm text-gray-600">وزن طلا</p>
+                  <p className="text-2xl font-bold">{formatWeight(goldBalance || 0)}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-gray-600">ارزش تقریبی</p>
+                  <p className="text-2xl font-bold text-primary">
+                    {formatMoney((goldBalance || 0) * 3750000)}
+                  </p>
+                </div>
+              </div>
+            </div>
+            
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <a 
+                href="/customer/trading" 
+                className="flex items-center justify-center bg-primary text-white p-4 rounded-lg hover:bg-primary-dark transition-colors"
+              >
+                خرید و فروش طلا
+              </a>
+              <a 
+                href="/customer/automatic-buysell" 
+                className="flex items-center justify-center bg-white border border-primary text-primary p-4 rounded-lg hover:bg-gray-50 transition-colors"
+              >
+                خرید و فروش خودکار
+              </a>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
+
+// Memoized Chart Section component
+const ChartSection = memo(({ 
+  timeFrame, 
+  setTimeFrame, 
+  timeFrameData 
+}: { 
+  timeFrame: "1d" | "1w" | "1m" | "3m" | "6m" | "1y", 
+  setTimeFrame: (timeframe: "1d" | "1w" | "1m" | "3m" | "6m" | "1y") => void,
+  timeFrameData: PriceData[]
+}) => {
+  return (
+    <div>
+      <h2 className="text-xl font-semibold mb-4">نمودار قیمت</h2>
+      <div className="bg-white border border-gray-200 rounded-lg p-6">
+        <div className="flex justify-between items-center mb-6">
+          <h3 className="text-lg font-medium text-gray-700">نمودار قیمت طلا</h3>
+          
+          <div className="flex space-x-2 space-x-reverse">
+            <button 
+              className={`px-3 py-1 rounded-md text-sm ${timeFrame === "1d" ? "bg-primary text-white" : "bg-gray-100 hover:bg-gray-200"}`}
+              onClick={() => setTimeFrame("1d")}
+            >
+              روز
+            </button>
+            <button 
+              className={`px-3 py-1 rounded-md text-sm ${timeFrame === "1w" ? "bg-primary text-white" : "bg-gray-100 hover:bg-gray-200"}`}
+              onClick={() => setTimeFrame("1w")}
+            >
+              هفته
+            </button>
+            <button 
+              className={`px-3 py-1 rounded-md text-sm ${timeFrame === "1m" ? "bg-primary text-white" : "bg-gray-100 hover:bg-gray-200"}`}
+              onClick={() => setTimeFrame("1m")}
+            >
+              ماه
+            </button>
+            <button 
+              className={`px-3 py-1 rounded-md text-sm ${timeFrame === "3m" ? "bg-primary text-white" : "bg-gray-100 hover:bg-gray-200"}`}
+              onClick={() => setTimeFrame("3m")}
+            >
+              ۳ ماه
+            </button>
+            <button 
+              className={`px-3 py-1 rounded-md text-sm ${timeFrame === "6m" ? "bg-primary text-white" : "bg-gray-100 hover:bg-gray-200"}`}
+              onClick={() => setTimeFrame("6m")}
+            >
+              ۶ ماه
+            </button>
+            <button 
+              className={`px-3 py-1 rounded-md text-sm ${timeFrame === "1y" ? "bg-primary text-white" : "bg-gray-100 hover:bg-gray-200"}`}
+              onClick={() => setTimeFrame("1y")}
+            >
+              سال
+            </button>
+          </div>
+        </div>
+        
+        <div className="h-80">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart
+              data={timeFrameData}
+              margin={{ top: 10, right: 30, left: 0, bottom: 0 }}
+            >
+              <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+              <XAxis 
+                dataKey="date" 
+                tick={{ fontSize: 12 }}
+                tickFormatter={(value: string) => value ? value.split('/')[2] || "" : ""} 
+              />
+              <YAxis 
+                width={80}
+                tick={{ fontSize: 12 }}
+                tickFormatter={(value: number) => `${(value / 1000000).toFixed(1)}M`}
+              />
+              <Tooltip content={<CustomTooltip />} />
+              <Area
+                type="monotone"
+                dataKey="price"
+                name="قیمت (تومان)"
+                stroke="#8884d8"
+                fill="rgba(136, 132, 216, 0.2)"
+                strokeWidth={2}
+                activeDot={{ r: 6 }}
+              />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+// Main component
+function GoldWalletPage() {
+  const { user, isLoading, getToken } = useAuth();
+  const [goldBalance, setGoldBalance] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [timeFrame, setTimeFrame] = useState<"1d" | "1w" | "1m" | "3m" | "6m" | "1y">("1m");
   
-  // Mock data
-  const goldBalance = {
-    amount: 2.45,
-    valueUSD: 4923.56,
-    valueIRT: 2461780000,
-    pricePerOz: 1987.34,
+  // Check if user is authenticated
+  const isAuthenticated = !!user && !isLoading;
+  
+  // Fetch gold wallet data
+  const fetchGoldWalletData = async () => {
+    try {
+      setLoading(true);
+      
+      // In a real implementation, fetch from API
+      // const token = await getToken();
+      // const response = await axios.get(`${API_BASE_URL}/wallet/gold`, {
+      //   headers: { Authorization: `Bearer ${token}` }
+      // });
+      // setGoldBalance(response.data.balance);
+      
+      // For demo purposes, set mock data
+      setTimeout(() => {
+        setGoldBalance(5.725);
+        setLoading(false);
+      }, 1000);
+    } catch (err) {
+      console.error("Error fetching gold wallet data:", err);
+      setError("خطا در دریافت اطلاعات کیف پول طلا");
+      setLoading(false);
+    }
   };
   
-  const transactions = [
-    { id: 1, date: '2023-04-18 14:32', type: 'Buy', amount: 0.5, price: 1985.23, status: 'completed' },
-    { id: 2, date: '2023-04-15 09:12', type: 'Sell', amount: 0.2, price: 1992.45, status: 'completed' },
-    { id: 3, date: '2023-04-10 16:45', type: 'Buy', amount: 1.0, price: 1978.90, status: 'completed' },
-    { id: 4, date: '2023-04-05 11:23', type: 'Transfer In', amount: 0.75, price: 1965.34, status: 'completed' },
-    { id: 5, date: '2023-03-28 13:55', type: 'Buy', amount: 0.4, price: 1982.67, status: 'completed' },
-  ];
+  // Fetch data on component mount
+  useEffect(() => {
+    if (isAuthenticated && !isLoading) {
+      fetchGoldWalletData();
+    }
+  }, [isAuthenticated, isLoading]);
   
-  const priceHistory = [
-    { date: '2023-04-01', price: 1972.45 },
-    { date: '2023-04-05', price: 1965.34 },
-    { date: '2023-04-10', price: 1978.90 },
-    { date: '2023-04-15', price: 1992.45 },
-    { date: '2023-04-18', price: 1985.23 },
-  ];
+  // Get the appropriate data based on the selected time frame
+  const getTimeFrameData = useMemo(() => {
+    switch (timeFrame) {
+      case "1d":
+        return mockPriceHistory.slice(-1);
+      case "1w":
+        return mockPriceHistory.slice(-7);
+      case "1m":
+        return mockPriceHistory.slice(-30);
+      case "3m":
+        return mockPriceHistory.slice(-90);
+      case "6m":
+        return mockPriceHistory;
+      case "1y":
+        return mockPriceHistory;
+      default:
+        return mockPriceHistory;
+    }
+  }, [timeFrame]);
   
   return (
-    <div className="max-w-6xl mx-auto p-4">
-      {/* Header with balance overview */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-        <Card className="p-6 md:col-span-2">
-          <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6">
+    <div className="p-4 sm:p-6">
+      <h1 className="text-2xl font-bold mb-6">کیف پول طلا</h1>
+      
+      {isLoading ? (
+        <LoadingState />
+      ) : !isAuthenticated ? (
+        <UnauthenticatedState />
+      ) : (
+        <div className="space-y-6">
+          {/* Live price update component */}
+          <div className="bg-white border border-gray-200 rounded-lg p-4 sm:p-6">
+            <LivePriceUpdate initialPrice={3750000} />
+          </div>
+          
+          <div className="grid grid-cols-1 gap-6">
+            {/* Balance section */}
+            <BalanceSection 
+              loading={loading} 
+              error={error} 
+              goldBalance={goldBalance} 
+            />
+            
+            {/* History section */}
             <div>
-              <p className="text-sm text-slate-500">Gold Balance</p>
-              <div className="flex items-baseline">
-                <Heading size="xl" className="mr-2">{goldBalance.amount.toFixed(3)}</Heading>
-                <span className="text-lg text-gold-600">oz</span>
-              </div>
-            </div>
-            <div className="flex gap-2 mt-4 md:mt-0">
-              <Button variant="gold">Buy</Button>
-              <Button variant="outline">Sell</Button>
-              <Button variant="outline">Transfer</Button>
-            </div>
-          </div>
-          
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-lg">
-              <p className="text-sm text-slate-500">Value (USD)</p>
-              <p className="text-lg font-semibold">${goldBalance.valueUSD.toLocaleString()}</p>
-            </div>
-            <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-lg">
-              <p className="text-sm text-slate-500">Value (IRT)</p>
-              <p className="text-lg font-semibold">{goldBalance.valueIRT.toLocaleString()} ﷼</p>
-            </div>
-            <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-lg">
-              <p className="text-sm text-slate-500">Current Price</p>
-              <p className="text-lg font-semibold">${goldBalance.pricePerOz.toLocaleString()}</p>
-            </div>
-          </div>
-        </Card>
-        
-        <Card className="p-6">
-          <Heading size="sm" className="mb-4">Quick Actions</Heading>
-          <div className="space-y-3">
-            <Button variant="outline" className="w-full justify-start">
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
-                <path fillRule="evenodd" d="M4 5a2 2 0 00-2 2v8a2 2 0 002 2h12a2 2 0 002-2V7a2 2 0 00-2-2h-1.586a1 1 0 01-.707-.293l-1.121-1.121A2 2 0 0011.172 3H8.828a2 2 0 00-1.414.586L6.293 4.707A1 1 0 015.586 5H4zm6 9a3 3 0 100-6 3 3 0 000 6z" clipRule="evenodd" />
-              </svg>
-              Request Physical Delivery
-            </Button>
-            <Button variant="outline" className="w-full justify-start">
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
-                <path d="M8.433 7.418c.155-.103.346-.196.567-.267v1.698a2.305 2.305 0 01-.567-.267C8.07 8.34 8 8.114 8 8c0-.114.07-.34.433-.582zM11 12.849v-1.698c.22.071.412.164.567.267.364.243.433.468.433.582 0 .114-.07.34-.433.582a2.305 2.305 0 01-.567.267z" />
-                <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-13a1 1 0 10-2 0v.092a4.535 4.535 0 00-1.676.662C6.602 6.234 6 7.009 6 8c0 .99.602 1.765 1.324 2.246.48.32 1.054.545 1.676.662v1.941c-.391-.127-.68-.317-.843-.504a1 1 0 10-1.51 1.31c.562.649 1.413 1.076 2.353 1.253V15a1 1 0 102 0v-.092a4.535 4.535 0 001.676-.662C13.398 13.766 14 12.991 14 12c0-.99-.602-1.765-1.324-2.246A4.535 4.535 0 0011 9.092V7.151c.391.127.68.317.843.504a1 1 0 101.511-1.31c-.563-.649-1.413-1.076-2.354-1.253V5z" clipRule="evenodd" />
-              </svg>
-              Convert to Currency
-            </Button>
-            <Button variant="outline" className="w-full justify-start">
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
-                <path fillRule="evenodd" d="M5 2a1 1 0 011 1v1h1a1 1 0 010 2H6v1a1 1 0 01-2 0V6H3a1 1 0 010-2h1V3a1 1 0 011-1zm0 10a1 1 0 011 1v1h1a1 1 0 110 2H6v1a1 1 0 11-2 0v-1H3a1 1 0 110-2h1v-1a1 1 0 011-1zM12 2a1 1 0 01.967.744L14.146 7.2 17.5 9.134a1 1 0 010 1.732l-3.354 1.935-1.18 4.455a1 1 0 01-1.933 0L9.854 12.8 6.5 10.866a1 1 0 010-1.732l3.354-1.935 1.18-4.455A1 1 0 0112 2z" clipRule="evenodd" />
-              </svg>
-              Gift Gold
-            </Button>
-            <Button variant="outline" className="w-full justify-start">
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
-                <path fillRule="evenodd" d="M4 2a1 1 0 011 1v2.101a7.002 7.002 0 0111.601 2.566 1 1 0 11-1.885.666A5.002 5.002 0 005.999 7H9a1 1 0 010 2H4a1 1 0 01-1-1V3a1 1 0 011-1zm.008 9.057a1 1 0 011.276.61A5.002 5.002 0 0014.001 13H11a1 1 0 110-2h5a1 1 0 011 1v5a1 1 0 11-2 0v-2.101a7.002 7.002 0 01-11.601-2.566 1 1 0 01.61-1.276z" clipRule="evenodd" />
-              </svg>
-              Set Up Auto-Buy
-            </Button>
-          </div>
-        </Card>
-      </div>
-      
-      {/* Tabs for transactions and chart */}
-      <Card className="p-6">
-        <Tabs defaultValue="transactions" onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid w-full grid-cols-2 mb-6">
-            <TabsTrigger value="transactions">Transaction History</TabsTrigger>
-            <TabsTrigger value="chart">Price Chart</TabsTrigger>
-          </TabsList>
-          
-          <TabsContent value="transactions" className="space-y-4">
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse">
-                <thead>
-                  <tr className="border-b">
-                    <th className="text-left py-2 font-medium">Date</th>
-                    <th className="text-left py-2 font-medium">Type</th>
-                    <th className="text-right py-2 font-medium">Amount (oz)</th>
-                    <th className="text-right py-2 font-medium">Price (USD)</th>
-                    <th className="text-right py-2 font-medium">Value (USD)</th>
-                    <th className="text-center py-2 font-medium">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {transactions.map(tx => (
-                    <tr key={tx.id} className="border-b hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                      <td className="py-3 text-sm">{tx.date}</td>
-                      <td className={`py-3 text-sm ${tx.type === 'Buy' ? 'text-green-600' : tx.type === 'Sell' ? 'text-red-500' : 'text-blue-500'}`}>
-                        {tx.type}
-                      </td>
-                      <td className="py-3 text-sm text-right">{tx.amount.toFixed(3)}</td>
-                      <td className="py-3 text-sm text-right">${tx.price.toLocaleString()}</td>
-                      <td className="py-3 text-sm text-right">${(tx.amount * tx.price).toLocaleString()}</td>
-                      <td className="py-3 text-sm text-center">
-                        <span className="px-2 py-1 rounded-full text-xs bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300">
-                          {tx.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <h2 className="text-xl font-semibold mb-4">تاریخچه تراکنش‌ها</h2>
+              <TransactionHistory initialTransactions={mockTransactions} />
             </div>
             
-            <div className="flex justify-center mt-4">
-              <Button variant="outline" size="sm">Load More</Button>
-            </div>
-          </TabsContent>
-          
-          <TabsContent value="chart">
-            <div className="bg-slate-50 dark:bg-slate-800 rounded-lg p-4 h-80 flex items-center justify-center">
-              <p className="text-slate-500">Gold Price Chart Loading...</p>
-            </div>
+            {/* Chart section */}
+            <ChartSection 
+              timeFrame={timeFrame} 
+              setTimeFrame={setTimeFrame} 
+              timeFrameData={getTimeFrameData}
+            />
             
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
-              <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-lg">
-                <p className="text-sm text-slate-500">24h Change</p>
-                <p className="text-lg font-semibold text-green-600">+$12.89 (+0.65%)</p>
-              </div>
-              <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-lg">
-                <p className="text-sm text-slate-500">7d Change</p>
-                <p className="text-lg font-semibold text-green-600">+$37.45 (+1.89%)</p>
-              </div>
-              <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-lg">
-                <p className="text-sm text-slate-500">30d Change</p>
-                <p className="text-lg font-semibold text-red-500">-$22.67 (-1.13%)</p>
-              </div>
-              <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-lg">
-                <p className="text-sm text-slate-500">YTD Change</p>
-                <p className="text-lg font-semibold text-green-600">+$152.78 (+8.32%)</p>
-              </div>
-            </div>
-          </TabsContent>
-        </Tabs>
-      </Card>
-      
-      {/* Allocation Summary */}
-      <Card className="p-6 mt-6">
-        <Heading size="sm" className="mb-4">Portfolio Allocation</Heading>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-lg">
-            <div className="h-4 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-              <div className="h-full bg-gold-500 rounded-full" style={{ width: '75%' }}></div>
-            </div>
-            <div className="flex justify-between mt-2">
-              <p className="text-sm">Physical Gold</p>
-              <p className="text-sm font-medium">75%</p>
-            </div>
-          </div>
-          <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-lg">
-            <div className="h-4 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-              <div className="h-full bg-blue-500 rounded-full" style={{ width: '15%' }}></div>
-            </div>
-            <div className="flex justify-between mt-2">
-              <p className="text-sm">Gold ETFs</p>
-              <p className="text-sm font-medium">15%</p>
-            </div>
-          </div>
-          <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-lg">
-            <div className="h-4 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-              <div className="h-full bg-purple-500 rounded-full" style={{ width: '10%' }}></div>
-            </div>
-            <div className="flex justify-between mt-2">
-              <p className="text-sm">Gold Mining Stocks</p>
-              <p className="text-sm font-medium">10%</p>
+            {/* Price Export Section */}
+            <div>
+              <PriceExport priceHistory={mockPriceHistory} />
             </div>
           </div>
         </div>
-    </Card>
+      )}
     </div>
   );
 }
+
+export default memo(GoldWalletPage);

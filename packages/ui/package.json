@@ -24,9 +24,9 @@
     "@types/node": "^20.5.7",
     "@types/react": "^18.2.21",
     "@types/react-dom": "^18.2.7",
-    "eslint-config-custom": "workspace:*",
+    "@repo/eslint-config": "workspace:*",
     "react": "^18.2.0",
-    "tsconfig": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
     "typescript": "^5.2.2"
   },
   "dependencies": {

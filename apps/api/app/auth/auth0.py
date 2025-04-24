@@ -289,4 +289,114 @@ async def get_user_id_from_token_str(token: str) -> str:
     Useful for services that receive the token string directly.
     """
     token_data = await decode_and_validate_token(token)
-    return get_user_id_from_token(token_data) 
+    return get_user_id_from_token(token_data)
+
+
+# MFA related functions
+async def enable_mfa(user_id: str) -> Dict:
+    """
+    Enable MFA for a user via Auth0's Management API.
+    
+    This will start the enrollment process for the user.
+    The user will need to complete the setup by scanning a QR code
+    and confirming with a verification code.
+    
+    Args:
+        user_id: The Auth0 user ID to enable MFA for
+        
+    Returns:
+        Dict containing enrollment information including the QR code URL
+    """
+    # Get a Management API token
+    mgmt_token = await get_management_api_token()
+    
+    # Start the MFA enrollment process
+    url = f"https://{AUTH0_DOMAIN}/api/v2/guardian/enrollments/ticket"
+    headers = {
+        "Authorization": f"Bearer {mgmt_token}",
+        "Content-Type": "application/json"
+    }
+    payload = {
+        "user_id": user_id,
+        "email": None  # We'll let Auth0 handle the email notification
+    }
+    
+    async with httpx.AsyncClient() as client:
+        response = await client.post(url, json=payload, headers=headers)
+        response.raise_for_status()
+        return response.json()
+
+
+async def get_user_mfa_status(user_id: str) -> Dict:
+    """
+    Get a user's MFA enrollment status from Auth0.
+    
+    Args:
+        user_id: The Auth0 user ID to check
+        
+    Returns:
+        Dict containing MFA status information
+    """
+    # Get a Management API token
+    mgmt_token = await get_management_api_token()
+    
+    # Get the user's enrollments
+    url = f"https://{AUTH0_DOMAIN}/api/v2/users/{user_id}/enrollments"
+    headers = {
+        "Authorization": f"Bearer {mgmt_token}"
+    }
+    
+    async with httpx.AsyncClient() as client:
+        response = await client.get(url, headers=headers)
+        response.raise_for_status()
+        enrollments = response.json()
+        
+        # Determine if MFA is enabled
+        return {
+            "is_enrolled": len(enrollments) > 0,
+            "methods": [e.get("authenticator_type") for e in enrollments],
+            "enrollment_details": enrollments
+        }
+
+
+async def remove_mfa_enrollment(user_id: str, enrollment_id: str) -> None:
+    """
+    Remove a specific MFA enrollment from a user.
+    
+    Args:
+        user_id: The Auth0 user ID
+        enrollment_id: The enrollment ID to remove
+    """
+    # Get a Management API token
+    mgmt_token = await get_management_api_token()
+    
+    # Delete the enrollment
+    url = f"https://{AUTH0_DOMAIN}/api/v2/users/{user_id}/enrollments/{enrollment_id}"
+    headers = {
+        "Authorization": f"Bearer {mgmt_token}"
+    }
+    
+    async with httpx.AsyncClient() as client:
+        response = await client.delete(url, headers=headers)
+        response.raise_for_status()
+
+
+async def get_management_api_token() -> str:
+    """
+    Get an access token for the Auth0 Management API.
+    
+    Returns:
+        Access token string
+    """
+    url = f"https://{AUTH0_DOMAIN}/oauth/token"
+    payload = {
+        "client_id": settings.AUTH0_CLIENT_ID,
+        "client_secret": settings.AUTH0_CLIENT_SECRET,
+        "audience": f"https://{AUTH0_DOMAIN}/api/v2/",
+        "grant_type": "client_credentials"
+    }
+    
+    async with httpx.AsyncClient() as client:
+        response = await client.post(url, json=payload)
+        response.raise_for_status()
+        return response.json()["access_token"] 

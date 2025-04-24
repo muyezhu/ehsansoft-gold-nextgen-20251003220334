@@ -1,80 +1,108 @@
+"""
+Main FastAPI application entry point.
+"""
+import logging
 import sentry_sdk
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sentry_sdk.integrations.asgi import SentryAsgiMiddleware
-from sentry_sdk.integrations.logging import LoggingIntegration
-from sentry_sdk.integrations.redis import RedisIntegration
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
+from app.core.config import settings
+from app.lifetime import startup, shutdown, register_startup_and_shutdown_events
+from app.core.redis import setup_redis
+from app.core.rate_limit import add_rate_limit_headers
+from app.services.prices import start_price_updater, router as prices_router
+from app.services.auth import router as auth_router
+from app.services.users import router as users_router
+from app.services.notifications import router as notifications_router
+from app.services.health import router as health_router
+from app.services.profiles import router as profiles_router
+from app.services.orders import router as orders_router
+from app.services.ws import router as ws_router
+from app.services.security import router as security_router
+from app.services.kyc import router as kyc_router
+from app.services.search import router as search_router
+from app.routers.withdraw import router as withdraw_router
+from app.routers.contact import router as contact_router
 
-from .core.auth import get_auth_router
-from .core.config import settings, Environment
-from .core.security_headers import add_security_headers
-from .db.config import register_db
-from .health import router as health_check_router
-from .lifetime import startup
-from .users.routes import router as users_router
-from .auth.routes import router as auth0_router
-from app.services import (
-    pages,
-    prices,
-    search,
-    notifications,
-    wallet,
-    orders,
-    cards,
-    profile,
-    transactions,
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
+logger = logging.getLogger(__name__)
 
-
-
-def get_application() -> FastAPI:
-    _app = FastAPI(
-        title="api",
-        description="",
-        debug=settings.DEBUG,
-        version=settings.VERSION,
-        docs_url=settings.DOCS_URL,
-        openapi_url=settings.OPENAPI_URL,
-        redoc_url=None,
+# Initialize Sentry if configured
+if settings.ENVIRONMENT == "production" and settings.SENTRY_DSN:
+    sentry_sdk.init(
+        dsn=settings.SENTRY_DSN,
+        environment=settings.ENVIRONMENT,
+        traces_sample_rate=0.1,
     )
-    _app.include_router(get_auth_router())
-    _app.include_router(auth0_router)
-    _app.include_router(users_router)
-    _app.include_router(health_check_router)
-    _app.include_router(pages.router, prefix=settings.API_V1_STR)
-    _app.include_router(prices.router, prefix=settings.API_V1_STR)
-    _app.include_router(search.router, prefix=settings.API_V1_STR)
-    _app.include_router(notifications.router, prefix=settings.API_V1_STR)
-    _app.include_router(wallet.router, prefix=settings.API_V1_STR)
-    _app.include_router(orders.router, prefix=settings.API_V1_STR)
-    _app.include_router(cards.router, prefix=settings.API_V1_STR)
-    _app.include_router(profile.router, prefix=settings.API_V1_STR)
-    _app.include_router(transactions.router, prefix=settings.API_V1_STR)
+    logger.info("Sentry initialized")
+
+
+def create_app() -> FastAPI:
+    """
+    Create the FastAPI application with all dependencies and middleware.
+    """
+    _app = FastAPI(
+        title=settings.PROJECT_NAME,
+        description=settings.PROJECT_DESCRIPTION,
+        version=settings.VERSION,
+        docs_url="/api/docs" if settings.ENVIRONMENT != "production" else None,
+        redoc_url="/api/redoc" if settings.ENVIRONMENT != "production" else None,
+        openapi_url="/api/openapi.json" if settings.ENVIRONMENT != "production" else None,
+    )
+
+    # Register startup and shutdown events
+    register_startup_and_shutdown_events(_app)
+
+    # Set up Redis
+    setup_redis(_app)
+
+    # Start the price updater
+    _app.on_event("startup")(start_price_updater)
+
+    # Add CORS middleware
     _app.add_middleware(
         CORSMiddleware,
-        allow_origins=[str(origin) for origin in settings.BACKEND_CORS_ORIGINS],
+        allow_origins=settings.CORS_ORIGINS,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    
-    # Add security headers middleware
-    add_security_headers(_app)
-    
-    if settings.ENVIRONMENT == Environment.prod:
-        assert (
-            settings.SENTRY_DSN
-        ), "Set SENTRY_DSN to monitor and track errors in production!"
-        sentry_sdk.init(
-            settings.SENTRY_DSN, integrations=[LoggingIntegration(), RedisIntegration()]
+
+    # Add GZip middleware for compression
+    _app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+    # Add trusted host middleware if configured
+    if settings.TRUSTED_HOSTS:
+        _app.add_middleware(
+            TrustedHostMiddleware,
+            allowed_hosts=settings.TRUSTED_HOSTS,
         )
-        _app.add_middleware(SentryAsgiMiddleware)
-    
-    register_db(_app)
-    _app.on_event("startup")(startup)
+        
+    # Add rate limit headers middleware
+    _app.middleware("http")(add_rate_limit_headers)
+
+    # Include routers
+    _app.include_router(health_router, prefix="/api/v1")
+    _app.include_router(auth_router, prefix="/api/v1")
+    _app.include_router(users_router, prefix="/api/v1")
+    _app.include_router(notifications_router, prefix="/api/v1")
+    _app.include_router(profiles_router, prefix="/api/v1")
+    _app.include_router(orders_router, prefix="/api/v1")
+    _app.include_router(prices_router, prefix="/api/v1")
+    _app.include_router(search_router, prefix="/api/v1")
+    _app.include_router(withdraw_router, prefix="/api/v1")
+    _app.include_router(contact_router, prefix="/api/v1")
+    _app.include_router(ws_router, prefix="/ws")
+    _app.include_router(security_router, prefix="/api/v1")
+    _app.include_router(kyc_router, prefix="/api/v1")
 
     return _app
 
 
-app = get_application()
+app = create_app()

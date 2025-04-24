@@ -2,11 +2,39 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Bell, ChevronDown, User, LogOut, Settings, HelpCircle } from "lucide-react";
+import { Bell, ChevronDown, User, LogOut, Settings, HelpCircle, Search, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 
 export default function Navbar() {
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showSearchInput, setShowSearchInput] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const router = useRouter();
+
+  const handleSearchClick = () => {
+    if (showSearchInput && searchQuery.trim()) {
+      // If search input is shown and has a query, redirect to search page
+      router.push(`/search?q=${encodeURIComponent(searchQuery.trim())}`);
+      setSearchQuery("");
+      setShowSearchInput(false);
+    } else {
+      // Otherwise, toggle the search input visibility
+      setShowSearchInput(!showSearchInput);
+    }
+  };
+
+  const handleSearchKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && searchQuery.trim()) {
+      router.push(`/search?q=${encodeURIComponent(searchQuery.trim())}`);
+      setSearchQuery("");
+      setShowSearchInput(false);
+    }
+  };
+
+  const handleClearSearch = () => {
+    setSearchQuery("");
+  };
 
   return (
     <nav className="bg-white border-b border-gray-200 py-3 px-6">
@@ -37,41 +65,86 @@ export default function Navbar() {
 
           {/* User Section */}
           <div className="flex items-center space-x-4 space-x-reverse">
+            {/* Search Section */}
+            <div className="relative">
+              {showSearchInput ? (
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onKeyPress={handleSearchKeyPress}
+                    placeholder="جستجو..."
+                    className="w-60 py-2 pr-10 pl-10 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
+                    autoFocus
+                  />
+                  <Search
+                    className="absolute right-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400"
+                  />
+                  {searchQuery && (
+                    <button
+                      onClick={handleClearSearch}
+                      className="absolute left-8 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button
+                    onClick={handleSearchClick}
+                    className="absolute left-2 top-1/2 transform -translate-y-1/2 text-primary"
+                  >
+                    <Search className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <button 
+                  onClick={() => setShowSearchInput(true)}
+                  className="p-2 text-gray-600 hover:text-primary focus:outline-none"
+                  aria-label="جستجو"
+                >
+                  <Search className="w-5 h-5" />
+                </button>
+              )}
+            </div>
+            
             {/* Notifications */}
             <div className="relative">
               <button
                 onClick={() => setShowNotifications(!showNotifications)}
-                className="p-2 rounded-full text-gray-600 hover:bg-gray-100"
+                className="p-1 text-gray-600 hover:text-primary focus:outline-none relative"
+                aria-label="اعلان‌ها"
               >
-                <Bell className="w-6 h-6" />
-                <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
+                <Bell className="w-5 h-5" />
+                <span className="absolute top-0 right-0 block w-2 h-2 bg-red-500 rounded-full"></span>
               </button>
               
               {showNotifications && (
                 <div className="absolute left-0 mt-2 w-80 bg-white rounded-lg shadow-lg py-2 z-10 border border-gray-200">
-                  <div className="px-4 py-2 border-b border-gray-100">
-                    <h3 className="font-medium text-gray-900">اعلان‌ها</h3>
+                  <div className="px-4 py-2 border-b border-gray-200">
+                    <h3 className="text-sm font-medium">اعلان‌ها</h3>
                   </div>
                   <div className="max-h-64 overflow-y-auto">
                     <div className="px-4 py-3 hover:bg-gray-50 border-b border-gray-100">
-                      <p className="text-sm text-gray-800">قیمت طلا به بالاترین حد خود در هفته اخیر رسید.</p>
-                      <p className="text-xs text-gray-500 mt-1">۲ ساعت پیش</p>
+                      <p className="text-sm font-medium">تایید تراکنش</p>
+                      <p className="text-xs text-gray-500">تراکنش شما با موفقیت انجام شد.</p>
+                      <p className="text-xs text-gray-400 mt-1">۳ دقیقه پیش</p>
                     </div>
-                    <div className="px-4 py-3 hover:bg-gray-50">
-                      <p className="text-sm text-gray-800">درخواست برداشت وجه شما با موفقیت انجام شد.</p>
-                      <p className="text-xs text-gray-500 mt-1">دیروز</p>
+                    <div className="px-4 py-3 hover:bg-gray-50 border-b border-gray-100">
+                      <p className="text-sm font-medium">به‌روزرسانی قیمت</p>
+                      <p className="text-xs text-gray-500">قیمت طلا تغییر کرد.</p>
+                      <p className="text-xs text-gray-400 mt-1">۲ ساعت پیش</p>
                     </div>
                   </div>
-                  <div className="px-4 py-2 border-t border-gray-100">
-                    <Link href="/notifications" className="text-xs text-primary hover:underline">
+                  <div className="px-4 py-2 border-t border-gray-200">
+                    <Link href="/notifications" className="text-xs text-primary hover:underline block text-center">
                       مشاهده همه اعلان‌ها
                     </Link>
                   </div>
                 </div>
               )}
             </div>
-
-            {/* User Menu */}
+            
+            {/* User Profile */}
             <div className="relative">
               <button
                 onClick={() => setShowUserMenu(!showUserMenu)}

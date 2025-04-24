@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Optional, Union, List
+import os
 
 from pydantic import (
     AnyHttpUrl,
@@ -105,6 +106,11 @@ class Settings(BaseSettings):
     AUTH0_CLIENT_ID: str = Field(env="AUTH0_CLIENT_ID", default="YOUR_CLIENT_ID")
     AUTH0_CLIENT_SECRET: str = Field(env="AUTH0_CLIENT_SECRET", default="YOUR_CLIENT_SECRET")
     FRONTEND_URL: str = Field(env="FRONTEND_URL", default="http://localhost:3000")
+
+    # SumSub settings
+    SUMSUB_APP_TOKEN: str = os.getenv("SUMSUB_APP_TOKEN", "")
+    SUMSUB_SECRET_KEY: str = os.getenv("SUMSUB_SECRET_KEY", "")
+    SUMSUB_WEBHOOK_SECRET: str = os.getenv("SUMSUB_WEBHOOK_SECRET", "")
 
     class Config:
         env_file = ".env"

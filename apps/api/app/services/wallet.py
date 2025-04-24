@@ -19,6 +19,7 @@ from app.core.config import settings
 from app.models import WalletTransaction, Notification, Wallet
 from app.core.rate_limit import rate_limit
 from app.services.notifications import get_redis_conn
+from app.auth.auth0 import get_token_data, get_user_id_from_token
 
 # Setup logging
 logger = logging.getLogger(__name__)
@@ -76,20 +77,6 @@ class TransactionsResponse(BaseModel):
     page: int
     page_size: int
 
-async def get_user_id_from_token(token: str) -> str:
-    """Extract user_id from JWT token."""
-    try:
-        import jwt
-        payload = jwt.decode(
-            token, 
-            settings.JWT_SECRET_KEY, 
-            algorithms=[settings.JWT_ALGORITHM]
-        )
-        return payload.get("sub")
-    except Exception as e:
-        logger.error(f"JWT validation error: {str(e)}")
-        raise HTTPException(status_code=401, detail="Invalid token")
-
 async def get_current_gold_price() -> Decimal:
     """Get the current gold price in IRT per gram."""
     # In a real implementation, this would fetch from a price feed
@@ -103,40 +90,92 @@ async def get_wallet(
 ):
     """
     Get wallet details including balances for the authenticated user.
+    Uses a raw asyncpg query to efficiently aggregate fiat and gold balances.
     """
-    user_id = await get_user_id_from_token(credentials.credentials)
+    token_data = await get_token_data(credentials)
+    user_id = get_user_id_from_token(token_data)
     
     # Get current gold price for conversion
     gold_price = await get_current_gold_price()
     
-    # In a real implementation, fetch balances from database
-    # For now, return mock data
-    balances = [
-        WalletBalance(
-            currency="XAU",
-            amount=Decimal("1.5"),
-            converted_value=Decimal("1.5") * gold_price,
-            updated_at=datetime.now().isoformat()
-        ),
-        WalletBalance(
-            currency="IRT",
-            amount=Decimal("5000000"),
-            updated_at=datetime.now().isoformat()
+    try:
+        # Get asyncpg connection from pool
+        from app.core.database import get_db_connection
+        conn = await get_db_connection()
+        
+        # Execute raw SQL query to aggregate wallet balances
+        # This is more efficient than ORM for this specific use case
+        query = """
+        SELECT 
+            currency,
+            SUM(amount) as balance,
+            MAX(updated_at) as last_updated
+        FROM wallets
+        WHERE user_id = $1
+        GROUP BY currency
+        """
+        
+        rows = await conn.fetch(query, user_id)
+        
+        # Convert to WalletBalance objects
+        balances = []
+        total_irt = Decimal('0')
+        
+        for row in rows:
+            currency = row['currency']
+            amount = Decimal(str(row['balance']))
+            updated_at = row['last_updated'].isoformat()
+            
+            if currency == 'XAU':
+                # Convert gold value to IRT
+                converted_value = amount * gold_price
+                total_irt += converted_value
+                
+                balances.append(WalletBalance(
+                    currency=currency,
+                    amount=amount,
+                    converted_value=converted_value,
+                    updated_at=updated_at
+                ))
+            elif currency == 'IRT':
+                total_irt += amount
+                
+                balances.append(WalletBalance(
+                    currency=currency,
+                    amount=amount,
+                    updated_at=updated_at
+                ))
+        
+        # If no balances found, return empty balances
+        if not balances:
+            # Initialize empty wallets for new users
+            balances = [
+                WalletBalance(
+                    currency="XAU",
+                    amount=Decimal("0"),
+                    converted_value=Decimal("0"),
+                    updated_at=datetime.now().isoformat()
+                ),
+                WalletBalance(
+                    currency="IRT",
+                    amount=Decimal("0"),
+                    updated_at=datetime.now().isoformat()
+                )
+            ]
+        
+        return WalletDetails(
+            user_id=user_id,
+            balances=balances,
+            total_balance_irt=total_irt,
+            last_updated=datetime.now().isoformat()
         )
-    ]
-    
-    # Calculate total balance in IRT
-    total_irt = sum(
-        balance.amount if balance.currency == "IRT" else (balance.amount * gold_price)
-        for balance in balances
-    )
-    
-    return WalletDetails(
-        user_id=user_id,
-        balances=balances,
-        total_balance_irt=total_irt,
-        last_updated=datetime.now().isoformat()
-    )
+        
+    except Exception as e:
+        logger.error(f"Error fetching wallet balances: {str(e)}")
+        raise HTTPException(
+            status_code=500,
+            detail="An error occurred while fetching wallet balances"
+        )
 
 @router.post("/deposit", response_model=TransactionResponse, status_code=201)
 async def deposit_funds(
@@ -222,7 +261,8 @@ async def withdraw_funds(
     Withdraw funds from the user's wallet to a bank account.
     This creates a transaction record and initiates the withdrawal process.
     """
-    user_id = await get_user_id_from_token(credentials.credentials)
+    token_data = await get_token_data(credentials)
+    user_id = get_user_id_from_token(token_data)
     
     # In a real implementation, check if user has sufficient balance
     # For now, assume they do
@@ -243,37 +283,23 @@ async def withdraw_funds(
         description=request.description or f"Withdrawal to bank card {request.bank_card_id[-4:]}"
     )
     
-    # Send notification (in background)
-    async def send_notification():
-        notification = await Notification.create(
-            id=uuid.uuid4(),
-            user_id=user_id,
-            title="درخواست برداشت وجه",
-            message=f"درخواست برداشت مبلغ {request.amount} {request.currency} ثبت شد و در حال بررسی است.",
-            type="info",
-            read=False,
-            action_url="/wallet/transactions"
-        )
-        
-        # Publish to Redis stream
-        redis_conn = await get_redis_conn()
-        stream_key = f"notifications:{user_id}"
-        notification_data = {
-            "id": str(notification.id),
-            "title": notification.title,
-            "message": notification.message,
-            "type": notification.type,
-            "created_at": datetime.now().isoformat(),
-            "action_url": notification.action_url
-        }
-        
-        await redis_conn.xadd(
-            stream_key,
-            {"data": json.dumps(notification_data)},
-            maxlen=100
-        )
+    # Create notification
+    notification = await Notification.create(
+        id=uuid.uuid4(),
+        user_id=user_id,
+        title="درخواست برداشت",
+        message=f"درخواست برداشت {request.amount} {request.currency} با موفقیت ثبت شد.",
+        type="info",
+        read=False,
+        action_url=f"/wallet/transactions/{transaction_id}"
+    )
     
-    background_tasks.add_task(send_notification)
+    # Publish notification to Redis stream
+    background_tasks.add_task(
+        publish_notification,
+        user_id=user_id,
+        notification_id=str(notification.id)
+    )
     
     return TransactionResponse(
         transaction_id=str(transaction_id),
@@ -282,8 +308,8 @@ async def withdraw_funds(
         amount=request.amount,
         currency=request.currency,
         status="pending",
-        created_at=transaction.created_at.isoformat(),
-        reference_id=transaction.reference_id,
+        created_at=datetime.now().isoformat(),
+        reference_id=str(transaction.reference_id),
         description=transaction.description
     )
 
@@ -301,7 +327,8 @@ async def get_transactions(
     Get transaction history for the authenticated user.
     Can filter by transaction type, currency, and status.
     """
-    user_id = await get_user_id_from_token(credentials.credentials)
+    token_data = await get_token_data(credentials)
+    user_id = get_user_id_from_token(token_data)
     
     # Calculate offset for pagination
     offset = (page - 1) * page_size
@@ -352,7 +379,8 @@ async def get_transaction(
     """
     Get details of a specific transaction.
     """
-    user_id = await get_user_id_from_token(credentials.credentials)
+    token_data = await get_token_data(credentials)
+    user_id = get_user_id_from_token(token_data)
     
     # Find transaction
     transaction = await WalletTransaction.filter(id=transaction_id, user_id=user_id).first()

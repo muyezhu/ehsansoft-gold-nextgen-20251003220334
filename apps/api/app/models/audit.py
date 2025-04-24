@@ -68,7 +68,7 @@ class AuditLog(SQLModel, table=True):
         sa_column=Column(String(255)),
         description="User agent of the client that performed the action"
     )
-    metadata: Optional[Dict[str, Any]] = Field(
+    event_metadata: Optional[Dict[str, Any]] = Field(
         default=None,
         sa_column=Column(JSON),
         description="Additional metadata about the action (JSON)"
