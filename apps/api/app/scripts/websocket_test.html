@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MelliGold WebSocket Test</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        h1 {
+            color: #1a365d;
+            border-bottom: 2px solid #e2e8f0;
+            padding-bottom: 10px;
+        }
+        .controls {
+            background-color: #edf2f7;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        .endpoint-selector {
+            margin-bottom: 15px;
+        }
+        .endpoint-selector select, .endpoint-selector input {
+            padding: 8px;
+            margin-right: 10px;
+            border: 1px solid #cbd5e0;
+            border-radius: 4px;
+        }
+        button {
+            background-color: #4299e1;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: 500;
+        }
+        button:hover {
+            background-color: #3182ce;
+        }
+        button:disabled {
+            background-color: #a0aec0;
+            cursor: not-allowed;
+        }
+        #status {
+            font-weight: 500;
+            margin: 10px 0;
+        }
+        .connected {
+            color: #38a169;
+        }
+        .disconnected {
+            color: #e53e3e;
+        }
+        .messages {
+            height: 500px;
+            overflow-y: auto;
+            background-color: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 10px;
+            font-family: monospace;
+        }
+        .message {
+            margin-bottom: 10px;
+            border-bottom: 1px solid #f0f0f0;
+            padding-bottom: 10px;
+        }
+        .message:last-child {
+            border-bottom: none;
+        }
+        .timestamp {
+            color: #718096;
+            font-size: 0.8em;
+            margin-bottom: 3px;
+        }
+        .message-content {
+            white-space: pre-wrap;
+        }
+        .price-update {
+            background-color: #ebf8ff;
+        }
+        .connection {
+            background-color: #e6fffa;
+        }
+        .notification {
+            background-color: #fefcbf;
+        }
+        .error {
+            background-color: #fed7d7;
+        }
+        .stats {
+            margin-top: 15px;
+            font-size: 0.9em;
+            color: #4a5568;
+        }
+    </style>
+</head>
+<body>
+    <h1>MelliGold WebSocket Test Client</h1>
+    
+    <div class="controls">
+        <div class="endpoint-selector">
+            <label for="endpoint">Endpoint:</label>
+            <select id="endpoint">
+                <option value="prices">Prices Stream</option>
+                <option value="notifications">User Notifications</option>
+                <option value="orders">Order Updates</option>
+                <option value="system">System Events</option>
+            </select>
+            
+            <label for="token" id="tokenLabel" style="display: none;">Token:</label>
+            <input type="text" id="token" placeholder="Auth token" style="display: none; width: 300px;">
+        </div>
+        
+        <button id="connectBtn">Connect</button>
+        <button id="disconnectBtn" disabled>Disconnect</button>
+        <button id="clearBtn">Clear Messages</button>
+    </div>
+    
+    <div id="status" class="disconnected">Disconnected</div>
+    
+    <div class="messages" id="messages"></div>
+    
+    <div class="stats">
+        <div>Messages received: <span id="messageCount">0</span></div>
+        <div>Connection time: <span id="connectionTime">0s</span></div>
+        <div>Last updated: <span id="lastUpdated">-</span></div>
+    </div>
+    
+    <script>
+        // Server settings
+        const baseUrl = 'ws://localhost:8000/api/ws';
+        
+        // Endpoints map
+        const endpoints = {
+            prices: '/prices',
+            notifications: '/notifications?token=',
+            orders: '/orders?token=',
+            system: '/system?token='
+        };
+        
+        // UI elements
+        const endpointSelect = document.getElementById('endpoint');
+        const tokenInput = document.getElementById('token');
+        const tokenLabel = document.getElementById('tokenLabel');
+        const connectBtn = document.getElementById('connectBtn');
+        const disconnectBtn = document.getElementById('disconnectBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const statusDisplay = document.getElementById('status');
+        const messagesContainer = document.getElementById('messages');
+        const messageCountDisplay = document.getElementById('messageCount');
+        const connectionTimeDisplay = document.getElementById('connectionTime');
+        const lastUpdatedDisplay = document.getElementById('lastUpdated');
+        
+        // State variables
+        let socket = null;
+        let messageCount = 0;
+        let connectionStartTime = null;
+        let timerInterval = null;
+        
+        // Show token input based on endpoint selection
+        endpointSelect.addEventListener('change', function() {
+            const requiresToken = this.value !== 'prices';
+            tokenInput.style.display = requiresToken ? 'inline-block' : 'none';
+            tokenLabel.style.display = requiresToken ? 'inline-block' : 'none';
+        });
+        
+        // Connect to WebSocket
+        connectBtn.addEventListener('click', function() {
+            const endpoint = endpointSelect.value;
+            let url = baseUrl + endpoints[endpoint];
+            
+            // Add token if needed
+            if (endpoint !== 'prices') {
+                if (!tokenInput.value) {
+                    addMessage('Please provide an authentication token.', 'error');
+                    return;
+                }
+                url += tokenInput.value;
+            }
+            
+            // Create WebSocket connection
+            try {
+                socket = new WebSocket(url);
+                
+                // Connection opened
+                socket.addEventListener('open', function(event) {
+                    statusDisplay.textContent = 'Connected';
+                    statusDisplay.className = 'connected';
+                    connectBtn.disabled = true;
+                    disconnectBtn.disabled = false;
+                    connectionStartTime = Date.now();
+                    
+                    // Start timer for connection time
+                    timerInterval = setInterval(updateConnectionTime, 1000);
+                    
+                    addMessage('Connection established', 'connection');
+                });
+                
+                // Listen for messages
+                socket.addEventListener('message', function(event) {
+                    messageCount++;
+                    messageCountDisplay.textContent = messageCount;
+                    
+                    try {
+                        const data = JSON.parse(event.data);
+                        let messageType = 'message';
+                        
+                        if (data.type === 'price_update') {
+                            messageType = 'price-update';
+                        } else if (data.type === 'notification') {
+                            messageType = 'notification';
+                        } else if (data.type === 'connection') {
+                            messageType = 'connection';
+                        }
+                        
+                        addMessage(JSON.stringify(data, null, 2), messageType);
+                    } catch (e) {
+                        addMessage(event.data, 'message');
+                    }
+                    
+                    lastUpdatedDisplay.textContent = new Date().toLocaleTimeString();
+                });
+                
+                // Connection closed
+                socket.addEventListener('close', function(event) {
+                    disconnectWebSocket();
+                    addMessage(`Connection closed: ${event.reason || 'No reason provided'}`, 'error');
+                });
+                
+                // Connection error
+                socket.addEventListener('error', function(event) {
+                    disconnectWebSocket();
+                    addMessage('Connection error', 'error');
+                });
+                
+                // Set up ping interval
+                pingInterval = setInterval(function() {
+                    if (socket && socket.readyState === WebSocket.OPEN) {
+                        socket.send('ping');
+                        addMessage('Sent ping', 'connection');
+                    }
+                }, 15000);
+                
+            } catch (e) {
+                addMessage(`Failed to connect: ${e.message}`, 'error');
+            }
+        });
+        
+        // Disconnect button
+        disconnectBtn.addEventListener('click', function() {
+            if (socket) {
+                socket.close();
+                disconnectWebSocket();
+                addMessage('Disconnected by user', 'connection');
+            }
+        });
+        
+        // Clear messages button
+        clearBtn.addEventListener('click', function() {
+            messagesContainer.innerHTML = '';
+            messageCount = 0;
+            messageCountDisplay.textContent = messageCount;
+        });
+        
+        // Helper functions
+        function addMessage(message, type = 'message') {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${type}`;
+            
+            const timestamp = document.createElement('div');
+            timestamp.className = 'timestamp';
+            timestamp.textContent = new Date().toLocaleTimeString();
+            
+            const content = document.createElement('div');
+            content.className = 'message-content';
+            content.textContent = message;
+            
+            messageDiv.appendChild(timestamp);
+            messageDiv.appendChild(content);
+            
+            messagesContainer.appendChild(messageDiv);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+        
+        function updateConnectionTime() {
+            if (connectionStartTime) {
+                const seconds = Math.floor((Date.now() - connectionStartTime) / 1000);
+                connectionTimeDisplay.textContent = `${seconds}s`;
+            }
+        }
+        
+        function disconnectWebSocket() {
+            statusDisplay.textContent = 'Disconnected';
+            statusDisplay.className = 'disconnected';
+            connectBtn.disabled = false;
+            disconnectBtn.disabled = true;
+            
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+            
+            if (pingInterval) {
+                clearInterval(pingInterval);
+                pingInterval = null;
+            }
+            
+            socket = null;
+        }
+    </script>
+</body>
+</html> 
