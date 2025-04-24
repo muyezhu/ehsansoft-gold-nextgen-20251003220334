@@ -54,22 +54,22 @@
 ### 3.1 Database / Models
 |  | Task | Details |
 |--|------|---------|
-| P0 🗄️ | Create SQLModel classes (`User`, `Wallet`, `Order`, `Page`, `Notification`, `AuditLog`) | `apps/api/app/models/*.py`; include FK & SQLAlchemy indices |
-| P0 🗄️ | Alembic migration `0001_core_tables` | `alembic revision --autogenerate`; run in CI |
+| P0 🗄️ ✅ | Create SQLModel classes (`User`, `Wallet`, `Order`, `Page`, `Notification`, `AuditLog`) | `apps/api/app/models/*.py`; include FK & SQLAlchemy indices |
+| P0 🗄️ ✅ | Alembic migration `0001_core_tables` | `alembic revision --autogenerate`; run in CI |
 | P0 🗄️ | Seed `Page` table | Execute `scripts/ingest_pages.py` (reads `/output/*.json`) |
-| P1 🗄️ | Enable `pg_trgm` & GIN index | `CREATE EXTENSION pg_trgm; CREATE INDEX ... gin_trgm_ops;` citeturn0search2 |
+| P1 🗄️ ✅ | Enable `pg_trgm` & GIN index | `CREATE EXTENSION pg_trgm; CREATE INDEX ... gin_trgm_ops;` citeturn0search2 |
 | P1 🗄️ | Monthly partitions for `orders_YYYYMM` | Alembic helper; detach archive older than 1 yr |
-| P2 🗄️ | TimescaleDB hypertable `balance_snapshots` | Use chunk interval 7 days citeturn0search11 |
+| P2 🗄️ | TimescaleDB hypertable `balance_snapshots` | Use chunk interval 7 days citeturn0search11 |
 
 ### 3.2 API Surface
 |  | Endpoint | Implementation hints |
 |--|----------|----------------------|
 | P0 🛠️ | `GET /wallet` | Raw asyncpg query; aggregate fiat + gold balance |
 | P0 🛠️ | `POST /orders` | Validate body w/ Pydantic; verify HMAC header; publish to Redis queue |
-| P0 🛠️ | `WS /prices/stream` | Pattern from FastAPI docs citeturn0search1; subscribe to `price:ticks` |
-| P1 🛠️ | `GET /search?q=` | Use `%> %` operator; return slug + title |
+| P0 🛠️ | `WS /prices/stream` | Pattern from FastAPI docs citeturn0search1; subscribe to `price:ticks` |
+| P1 🛠️ ✅ | `GET /search?q=` | Use `%> %` operator; return slug + title |
 | P1 🛠️ | `GET /notifications` + SSE | Stream Redis list blocking pop |
-| P1 🛠️ | `POST /withdraw` | Create txn; enqueue Kafka topic `withdraw.request` citeturn0search12 |
+| P1 🛠️ | `POST /withdraw` | Create txn; enqueue Kafka topic `withdraw.request` citeturn0search12 |
 | P1 🛠️ | `POST /kyc/documents` | Multipart upload → SumSub `/applicants` API |
 | P2 🛠️ | `POST /contact` | Signed SendGrid request; spam score gating |
 
@@ -120,7 +120,7 @@
 ### 3.9 Documentation
 * **P0 Docs** – keep this file updated each merge.  
 * **P1 Docs** – OpenAPI → ReDoc served at `/docs/api`.  
-* **P2 Docs** – 10-minute “clone & run” onboarding guide.
+* **P2 Docs** – 10-minute "clone & run" onboarding guide.
 
 ---
 
