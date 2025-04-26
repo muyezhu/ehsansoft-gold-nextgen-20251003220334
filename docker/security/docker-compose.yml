@@ -1,0 +1,62 @@
+version: '3.8'
+
+services:
+  # OWASP ZAP for security scanning
+  zap:
+    image: owasp/zap2docker-stable:latest
+    container_name: melligold-zap
+    command: zap-baseline.py -t http://web:3000 -g gen.conf -r zap-report.html
+    volumes:
+      - ./reports:/zap/reports:rw
+    networks:
+      - security-network
+    depends_on:
+      - web
+  
+  # Trivy for container vulnerability scanning
+  trivy:
+    image: aquasec/trivy:latest
+    container_name: melligold-trivy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./reports:/reports:rw
+    command: image --format json --output /reports/trivy-results.json melligold-web:latest
+    depends_on:
+      - web
+  
+  # Web application to scan (uses the built app image)
+  web:
+    image: melligold-web:latest
+    container_name: melligold-web
+    build:
+      context: ../../
+      dockerfile: apps/web/Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/melligold_test
+    networks:
+      - security-network
+    depends_on:
+      - db
+  
+  # Database for the web application
+  db:
+    image: postgres:14
+    container_name: melligold-db-test
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=melligold_test
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - security-network
+
+networks:
+  security-network:
+    driver: bridge
+
+volumes:
+  postgres-data: 

@@ -19,6 +19,7 @@ from app.core.rate_limit import rate_limit
 from app.services.notifications import get_redis_conn, create_notification
 from app.middleware.auth import get_current_user
 from app.utils.order_processor import process_buy_order, process_sell_order, cancel_order
+from app.services.sse import sse_manager
 
 # Setup logging
 logger = logging.getLogger(__name__)
@@ -316,6 +317,19 @@ async def create_order(
     
     background_tasks.add_task(send_notification)
     
+    # Publish real-time event
+    await sse_manager.publish(
+        "admin:orders",
+        "order_created",
+        {
+            "id": str(order_id),
+            "user_id": user_id,
+            "amount": str(total_amount),
+            "status": "pending",
+            "created_at": datetime.now().isoformat(),
+        }
+    )
+    
     return OrderResponse(
         order_id=str(order_id),
         user_id=user_id,
@@ -567,6 +581,19 @@ async def cancel_order(
         
         background_tasks.add_task(send_notification)
     
+    # Publish real-time event
+    await sse_manager.publish(
+        "admin:orders",
+        "order_updated",
+        {
+            "id": str(order.id),
+            "user_id": order.user_id,
+            "amount": str(order.total_amount),
+            "status": order.status,
+            "updated_at": order.updated_at.isoformat(),
+        }
+    )
+    
     return OrderResponse(
         order_id=str(order.id),
         user_id=user_id,
@@ -578,6 +605,94 @@ async def cancel_order(
         status=order.status,
         created_at=order.created_at.isoformat(),
         completed_at=order.completed_at.isoformat() if order.completed_at else None,
+        transaction_id=order.transaction_id,
+        payment_method_id=order.payment_method_id,
+        wallet_address=order.wallet_address
+    )
+
+@router.patch("/{order_id}/complete", response_model=OrderResponse)
+async def complete_order(
+    order_id: str = Path(..., description="Order ID"),
+    background_tasks: BackgroundTasks = None,
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    _: None = Depends(rate_limit(max_requests=10, period=60))
+):
+    """
+    Complete a completed order.
+    This can only be done for orders that are in a 'completed' state.
+    """
+    user_id = await get_user_id_from_token(credentials.credentials)
+    
+    # Find order
+    order = await Order.filter(id=order_id, user_id=user_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    
+    # Check if order can be completed
+    if order.status != "completed":
+        raise HTTPException(status_code=400, detail="Order cannot be completed in its current state")
+    
+    # Update order status
+    order.status = "completed"
+    await order.save()
+    
+    # Send notification
+    if background_tasks:
+        async def send_notification():
+            notification = await Notification.create(
+                id=uuid.uuid4(),
+                user_id=user_id,
+                title="سفارش تکمیل شد",
+                message=f"سفارش شماره {order_id} با موفقیت تکمیل شد.",
+                type="info",
+                read=False,
+                action_url=f"/trading/{order_id}"
+            )
+            
+            # Publish to Redis stream
+            redis_conn = await get_redis_conn()
+            stream_key = f"notifications:{user_id}"
+            notification_data = {
+                "id": str(notification.id),
+                "title": notification.title,
+                "message": notification.message,
+                "type": notification.type,
+                "created_at": datetime.now().isoformat(),
+                "action_url": notification.action_url
+            }
+            
+            await redis_conn.xadd(
+                stream_key,
+                {"data": json.dumps(notification_data)},
+                maxlen=100
+            )
+        
+        background_tasks.add_task(send_notification)
+    
+    # Publish real-time event
+    await sse_manager.publish(
+        "admin:orders",
+        "order_completed",
+        {
+            "id": str(order.id),
+            "user_id": order.user_id,
+            "amount": str(order.total_amount),
+            "status": "COMPLETED",
+            "completed_at": order.completed_at.isoformat(),
+        }
+    )
+    
+    return OrderResponse(
+        order_id=str(order.id),
+        user_id=user_id,
+        order_type=order.order_type,
+        asset=order.asset,
+        quantity=order.quantity,
+        price=order.price,
+        total_amount=order.total_amount,
+        status=order.status,
+        created_at=order.created_at.isoformat(),
+        completed_at=order.completed_at.isoformat(),
         transaction_id=order.transaction_id,
         payment_method_id=order.payment_method_id,
         wallet_address=order.wallet_address

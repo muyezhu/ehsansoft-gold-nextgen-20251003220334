@@ -13,17 +13,19 @@ import base64
 import json
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Depends, HTTPException, File, UploadFile, Form, Header, Request, BackgroundTasks, status
+from fastapi import APIRouter, Depends, HTTPException, File, UploadFile, Form, Header, Request, BackgroundTasks, status, Body
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, HttpUrl
 import httpx
 import redis.asyncio as redis
+from enum import Enum
 
 from app.core.config import settings
 from app.core.redis import get_redis_client
-from app.auth.dependencies import get_current_user, get_user_id_from_token
+from app.auth.dependencies import get_current_user, get_user_id_from_token, get_current_admin_user
 from app.core.rate_limit import rate_limit
 from app.models.user import User
+from app.models.kyc import KYCDocument, KYCVerification
 from app.services.notifications import create_notification
 
 # Security setup
@@ -71,6 +73,65 @@ class KYCWebhookEvent(BaseModel):
     reviewResult: Optional[Dict[str, Any]] = None
     createdAt: str
     sandbox: bool
+
+class KYCDocumentType(str, Enum):
+    """Types of KYC documents supported by the system."""
+    PASSPORT = "PASSPORT"
+    DRIVERS_LICENSE = "DRIVERS_LICENSE"
+    NATIONAL_ID = "NATIONAL_ID"
+    PROOF_OF_ADDRESS = "PROOF_OF_ADDRESS" 
+    SELFIE = "SELFIE"
+
+class KYCVerificationStatus(str, Enum):
+    """Status of a KYC verification process."""
+    NOT_SUBMITTED = "NOT_SUBMITTED"
+    PENDING = "PENDING"
+    IN_REVIEW = "IN_REVIEW"
+    VERIFIED = "VERIFIED"
+    REJECTED = "REJECTED"
+
+class SumSubLevelName(str, Enum):
+    """SumSub verification level names."""
+    BASIC_KYC = "basic-kyc"
+    ENHANCED_KYC = "enhanced-kyc"
+    BUSINESS_VERIFICATION = "business-verification"
+
+class TokenRequest(BaseModel):
+    """Request for generating a SumSub SDK token."""
+    level_name: SumSubLevelName = Field(..., description="Verification level name")
+    ttl_in_seconds: Optional[int] = Field(600, description="Token time-to-live in seconds")
+
+class KYCStatusResponse(BaseModel):
+    """Response containing KYC verification status for a user."""
+    status: KYCVerificationStatus
+    level_name: Optional[SumSubLevelName] = None
+    rejection_reason: Optional[str] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    expires_at: Optional[datetime] = None
+
+class WebhookEventType(str, Enum):
+    """Types of events that can be received from SumSub webhooks."""
+    APPLICANT_CREATED = "applicantCreated"
+    APPLICANT_PENDING = "applicantPending"
+    APPLICANT_REVIEWED = "applicantReviewed"
+    APPLICANT_APPROVED = "applicantApproved"
+    APPLICANT_REJECTED = "applicantRejected"
+    APPLICANT_ONHOLD = "applicantOnHold"
+    APPLICANT_DELETED = "applicantDeleted"
+
+class WebhookRequest(BaseModel):
+    """SumSub webhook request body structure."""
+    event_type: WebhookEventType = Field(..., alias="type")
+    applicant_id: str = Field(..., alias="applicantId")
+    external_user_id: str = Field(..., alias="externalUserId")
+    review_status: Optional[str] = Field(None, alias="reviewStatus")
+    review_result: Optional[Dict[str, Any]] = Field(None, alias="reviewResult")
+    rejection_reason: Optional[str] = Field(None, alias="rejectionReason")
+    created_at: datetime = Field(..., alias="createdAt")
+
+    class Config:
+        allow_population_by_field_name = True
 
 # Helper functions for SumSub API
 async def sign_request(method: str, url: str, ts: str, body: bytes = b"") -> str:
@@ -185,77 +246,51 @@ async def get_kyc_status(
 
 @router.post("/token", response_model=AccessTokenResponse)
 async def get_access_token(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
-    level_name: str = "basic",
-    _: None = Depends(rate_limit(max_requests=10, period=60))
+    request: TokenRequest,
+    current_user: User = Depends(get_current_user)
 ):
     """
-    Get a SumSub access token for the frontend SDK.
+    Generate a SumSub SDK access token for the current user.
     
-    This token is used to initialize the SumSub Web SDK on the frontend.
-    The level_name parameter determines which verification level to use.
+    This token is used by the SumSub WebSDK to authenticate the user.
     """
-    user_id = await get_user_id_from_token(credentials.credentials)
-    
-    # Get user from database
-    user = await User.get(user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    
-    # Get redis client
-    redis_client = await get_redis_client()
-    
-    # Check if user already has an applicant ID
-    applicant_id = await redis_client.get(f"kyc:applicant:{user_id}")
-    applicant_id = applicant_id.decode("utf-8") if applicant_id else None
-    
-    # If no applicant ID exists, create a new applicant
-    if not applicant_id:
-        # Create applicant in SumSub
-        applicant_data = {
-            "externalUserId": str(user_id),
-            "info": {
-                "email": user.email,
-                "phone": user.phone_number,
-                "firstName": user.full_name.split(' ')[0] if user.full_name else "",
-                "lastName": user.full_name.split(' ', 1)[1] if user.full_name and ' ' in user.full_name else "",
-                "country": user.country or "IR"
-            }
-        }
-        
-        try:
-            response = await make_sumsub_request("POST", "/resources/applicants", applicant_data)
-            applicant_id = response.get("id")
-            
-            # Store applicant ID in Redis
-            await redis_client.set(f"kyc:applicant:{user_id}", applicant_id)
-            await redis_client.set(f"kyc:updated:{user_id}", datetime.now().isoformat())
-        except Exception as e:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Failed to create applicant: {str(e)}"
-            )
-    
-    # Get access token from SumSub
+    # Check if user already exists in SumSub
     try:
-        token_data = await make_sumsub_request(
-            "POST", 
-            f"/resources/accessTokens?userId={user_id}&levelName={level_name}",
-            None
-        )
-        
-        return AccessTokenResponse(
-            token=token_data.get("token"),
-            expires_at=datetime.now() + timedelta(seconds=token_data.get("expiresIn", 600)),
-            user_id=str(user_id),
-            applicant_id=applicant_id,
-            level_name=level_name
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to get access token: {str(e)}"
-        )
+        await make_sumsub_request("GET", f"/resources/applicants/{current_user.id}")
+    except HTTPException as e:
+        if e.status_code == 404:
+            # Create a new applicant if not found
+            await make_sumsub_request("POST", "/resources/applicants", {
+                "externalUserId": current_user.id,
+                "info": {
+                    "email": current_user.email,
+                    "firstName": current_user.first_name,
+                    "lastName": current_user.last_name,
+                    "phone": current_user.phone,
+                    "country": "IR"  # Assuming Iran for MelliGold users
+                }
+            })
+    
+    # Generate access token
+    token = await make_sumsub_request(
+        "POST",
+        "/resources/accessTokens",
+        {
+            "userId": current_user.id,
+            "levelName": request.level_name,
+            "ttlInSecs": request.ttl_in_seconds
+        }
+    )
+    
+    expires_at = datetime.now() + timedelta(seconds=request.ttl_in_seconds)
+    
+    return AccessTokenResponse(
+        token=token.get("token"),
+        expires_at=expires_at,
+        user_id=current_user.id,
+        applicant_id=current_user.id,
+        level_name=request.level_name
+    )
 
 @router.post("/webhook", status_code=200)
 async def sumsub_webhook(
@@ -461,4 +496,68 @@ async def upload_documents(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to upload documents: {str(e)}"
-        ) 
+        )
+
+@router.get("/admin/verifications", tags=["admin"])
+async def get_all_verifications(
+    status: Optional[KYCVerificationStatus] = None,
+    page: int = 1,
+    limit: int = 20,
+    current_admin: User = Depends(get_current_admin_user)
+):
+    """
+    Admin endpoint to get all KYC verifications with pagination and filtering.
+    """
+    async with get_session() as db:
+        query = db.query(KYCVerification)
+        
+        if status:
+            query = query.filter(KYCVerification.status == status)
+        
+        total = await query.count()
+        
+        verifications = await query.order_by(KYCVerification.updated_at.desc()) \
+            .offset((page - 1) * limit) \
+            .limit(limit) \
+            .all()
+        
+        return {
+            "items": [v.dict() for v in verifications],
+            "total": total,
+            "page": page,
+            "limit": limit,
+            "pages": (total + limit - 1) // limit
+        }
+
+@router.get("/admin/verifications/{user_id}", tags=["admin"])
+async def get_user_verification(
+    user_id: str,
+    current_admin: User = Depends(get_current_admin_user)
+):
+    """
+    Admin endpoint to get KYC verification details for a specific user.
+    """
+    async with get_session() as db:
+        verification = await KYCVerification.get_by_user_id(db, user_id)
+        
+        if not verification:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"KYC verification not found for user {user_id}"
+            )
+        
+        # Get additional data from SumSub
+        try:
+            applicant_data = await make_sumsub_request("GET", f"/resources/applicants/{user_id}")
+            applicant_status = await make_sumsub_request("GET", f"/resources/applicants/{user_id}/status")
+            
+            return {
+                "verification": verification.dict(),
+                "applicant": applicant_data,
+                "status": applicant_status
+            }
+        except HTTPException as e:
+            return {
+                "verification": verification.dict(),
+                "error": f"Could not fetch data from SumSub: {e.detail}"
+            } 

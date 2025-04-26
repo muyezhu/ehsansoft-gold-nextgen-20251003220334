@@ -6,33 +6,110 @@ import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
 /**
- * Format a number as currency with thousands separators
+ * Merges class names with Tailwind CSS class merging strategy
+ * Combines clsx (for conditional classes) with tailwind-merge (to handle conflicting classes)
  */
-export function formatNumber(value: number): string {
-  if (value === null || value === undefined) {
-    return '0';
-  }
-  
-  // For Persian/Farsi formatting
-  return value.toLocaleString('fa-IR');
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
 }
 
 /**
- * Format a date string in Persian/Farsi format
- * @param date - Date object or ISO string
- * @returns Formatted Persian date string
+ * Format a number with the provided options
  */
-export function formatDate(date: Date | string): string {
-  const d = typeof date === 'string' ? new Date(date) : date;
+export function formatNumber(
+  number: number,
+  options: {
+    decimals?: number;
+    style?: 'currency' | 'decimal' | 'percent';
+    notation?: 'compact' | 'standard';
+    currency?: string;
+  } = {}
+) {
+  const {
+    decimals = 0,
+    style = 'decimal',
+    notation = 'standard',
+    currency = 'USD',
+  } = options;
+
+  return new Intl.NumberFormat('en-US', {
+    style,
+    notation,
+    currency,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(number);
+}
+
+/**
+ * Format a date with the provided options
+ */
+export function formatDate(
+  date: Date | string | number,
+  options: {
+    format?: 'short' | 'medium' | 'long';
+    includeTime?: boolean;
+  } = {}
+) {
+  const { format = 'medium', includeTime = false } = options;
+  const dateObj = date instanceof Date ? date : new Date(date);
   
-  // Using Intl.DateTimeFormat for proper formatting
-  return new Intl.DateTimeFormat('fa-IR', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  }).format(d);
+  const formatOptions: Record<string, Intl.DateTimeFormatOptions> = {
+    short: { month: 'numeric', day: 'numeric', year: '2-digit' },
+    medium: { month: 'short', day: 'numeric', year: 'numeric' },
+    long: { month: 'long', day: 'numeric', year: 'numeric' },
+  };
+  
+  const dateFormatOptions = formatOptions[format];
+  
+  if (includeTime) {
+    return new Intl.DateTimeFormat('en-US', {
+      ...dateFormatOptions,
+      hour: 'numeric',
+      minute: 'numeric',
+    }).format(dateObj);
+  }
+  
+  return new Intl.DateTimeFormat('en-US', dateFormatOptions).format(dateObj);
+}
+
+/**
+ * Safely access a deeply nested property
+ */
+export function getNestedValue<T>(obj: any, path: string, defaultValue?: T): T {
+  const keys = path.split('.');
+  let result = obj;
+  
+  for (const key of keys) {
+    if (result === undefined || result === null) {
+      return defaultValue as T;
+    }
+    
+    result = result[key];
+  }
+  
+  return (result === undefined ? defaultValue : result) as T;
+}
+
+/**
+ * Delay execution for the specified time
+ */
+export function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/**
+ * Generate a random string with specified length
+ */
+export function generateRandomString(length: number = 8): string {
+  const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let result = '';
+  
+  for (let i = 0; i < length; i++) {
+    result += characters.charAt(Math.floor(Math.random() * characters.length));
+  }
+  
+  return result;
 }
 
 /**
@@ -153,15 +230,6 @@ export function formatDistanceToNow(date: Date): string {
 }
 
 /**
- * Combines multiple class names into a single string and merges tailwind classes properly
- * @param inputs - Class names or conditional class objects
- * @returns Merged class string
- */
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
-
-/**
  * Formats a monetary value as a string with separators
  * @param value - Numeric value to format
  * @param currency - Currency code (default: 'IRR')
@@ -190,4 +258,4 @@ export function formatWeight(value: number, unit: string = 'گرم'): string {
     maximumFractionDigits: 3,
     minimumFractionDigits: 1,
   }).format(value) + ' ' + unit;
-} 
+}

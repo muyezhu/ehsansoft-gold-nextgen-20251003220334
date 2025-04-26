@@ -1,0 +1,92 @@
+name: Dependency Check
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    - cron: '0 0 * * 1'  # Run every Monday at midnight
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    name: Check Dependencies
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+        
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: 18
+          cache: 'npm'
+      
+      # Check web app dependencies
+      - name: Install dependencies for web app
+        run: |
+          cd apps/web
+          npm ci
+      
+      - name: Audit web app dependencies
+        run: |
+          cd apps/web
+          npm audit --json > ../../web-audit.json || true
+      
+      # Check API dependencies
+      - name: Install dependencies for API
+        run: |
+          cd apps/api
+          pip install -r requirements.txt
+          
+      - name: Check API dependencies with safety
+        run: |
+          pip install safety
+          cd apps/api
+          safety check --json > ../../api-audit.json || true
+      
+      # Generate HTML report
+      - name: Generate HTML report
+        run: |
+          echo "<html><head><title>Dependency Check Report</title>" > dependency-report.html
+          echo "<style>body{font-family:Arial,sans-serif;margin:40px} .critical{color:red} .high{color:orange} .medium{color:yellow} .low{color:green}</style>" >> dependency-report.html
+          echo "</head><body><h1>Dependency Check Report</h1>" >> dependency-report.html
+          
+          echo "<h2>Web Application Dependencies</h2>" >> dependency-report.html
+          echo "<pre>" >> dependency-report.html
+          if [ -s web-audit.json ]; then
+            cat web-audit.json >> dependency-report.html
+          else
+            echo "No vulnerabilities found" >> dependency-report.html
+          fi
+          echo "</pre>" >> dependency-report.html
+          
+          echo "<h2>API Dependencies</h2>" >> dependency-report.html
+          echo "<pre>" >> dependency-report.html
+          if [ -s api-audit.json ]; then
+            cat api-audit.json >> dependency-report.html
+          else
+            echo "No vulnerabilities found" >> dependency-report.html
+          fi
+          echo "</pre>" >> dependency-report.html
+          
+          echo "</body></html>" >> dependency-report.html
+      
+      - name: Upload dependency report
+        uses: actions/upload-artifact@v3
+        with:
+          name: dependency-report
+          path: dependency-report.html
+      
+      # Fail workflow if critical vulnerabilities found
+      - name: Check for critical vulnerabilities
+        run: |
+          if grep -q '"severity":"critical"' web-audit.json 2>/dev/null; then
+            echo "::error::Critical vulnerabilities found in web dependencies!"
+            exit 1
+          fi
+          if grep -q '"severity": "Critical"' api-audit.json 2>/dev/null; then
+            echo "::error::Critical vulnerabilities found in API dependencies!"
+            exit 1
+          fi 

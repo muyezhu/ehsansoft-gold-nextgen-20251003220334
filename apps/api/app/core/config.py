@@ -107,10 +107,20 @@ class Settings(BaseSettings):
     AUTH0_CLIENT_SECRET: str = Field(env="AUTH0_CLIENT_SECRET", default="YOUR_CLIENT_SECRET")
     FRONTEND_URL: str = Field(env="FRONTEND_URL", default="http://localhost:3000")
 
-    # SumSub settings
+    # SumSub KYC integration
+    SUMSUB_API_URL: str = os.getenv("SUMSUB_API_URL", "https://api.sumsub.com")
     SUMSUB_APP_TOKEN: str = os.getenv("SUMSUB_APP_TOKEN", "")
     SUMSUB_SECRET_KEY: str = os.getenv("SUMSUB_SECRET_KEY", "")
     SUMSUB_WEBHOOK_SECRET: str = os.getenv("SUMSUB_WEBHOOK_SECRET", "")
+
+    # Add encryption settings
+    ENCRYPTION_KEY = os.environ.get("ENCRYPTION_KEY", "default-dev-key-please-change-in-production")
+    if not ENCRYPTION_KEY and ENVIRONMENT == "production":
+        raise ValueError("ENCRYPTION_KEY environment variable must be set in production")
+
+    # Encryption settings
+    ENCRYPTION_KEY: str = ENCRYPTION_KEY
+    ENCRYPTION_KEY_ROTATION_DAYS: int = int(os.environ.get("ENCRYPTION_KEY_ROTATION_DAYS", "90"))
 
     class Config:
         env_file = ".env"

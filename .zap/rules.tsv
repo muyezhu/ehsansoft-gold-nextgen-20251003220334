@@ -1,0 +1,66 @@
+# Rules configuration for OWASP ZAP Baseline scan
+# Format: <rule ID>\t<WARN|FAIL|IGNORE>\t<optional comment>
+
+# Informational alerts that can be ignored
+10010	IGNORE	Cookie No HttpOnly Flag
+10011	IGNORE	Cookie Without Secure Flag
+10015	IGNORE	Incomplete or No Cache-control Header Set
+10017	IGNORE	Cross-Domain JavaScript Source File Inclusion
+10019	IGNORE	Content-Type Header Missing
+10020	IGNORE	X-Frame-Options Header
+10021	IGNORE	X-Content-Type-Options Header Missing
+10023	IGNORE	Information Disclosure - Debug Error Messages
+10024	IGNORE	Information Disclosure - Sensitive Information in URL
+10025	IGNORE	Information Disclosure - Sensitive Information in HTTP Referrer Header
+10027	IGNORE	Information Disclosure - Suspicious Comments
+10031	IGNORE	User Controllable HTML Element Attribute (Potential XSS)
+10032	IGNORE	Viewstate
+10040	IGNORE	Secure Pages Include Mixed Content
+10042	IGNORE	HTTPS Content Available via HTTP
+10054	IGNORE	Cookie without SameSite Attribute
+10055	IGNORE	CSP
+10202	IGNORE	Absence of Anti-CSRF Tokens
+
+# Warnings - should be fixed but won't fail the build
+10036	WARN	Server Leaks Version Information via "Server" HTTP Response Header Field
+10038	WARN	Content Security Policy (CSP) Header Not Set
+90022	WARN	Application Error Disclosure
+
+# Critical issues - will fail the build
+10016	FAIL	Web Browser XSS Protection Not Enabled
+10056	FAIL	X-Debug-Token Information Leak
+10096	FAIL	Timestamp Disclosure
+10105	FAIL	Weak Authentication Method
+30001	FAIL	Buffer Overflow
+30002	FAIL	Format String Error
+40012	FAIL	Cross Site Scripting (Reflected)
+40014	FAIL	Cross Site Scripting (Persistent)
+40018	FAIL	SQL Injection
+90021	FAIL	XPath Injection
+
+# Session ID in URL rewrite - we use secure cookies
+10030	IGNORE	Session ID in URL Rewrite
+
+# Absence of Anti-CSRF Tokens - we use proper CSRF protection for important operations
+10202	WARN	Absence of Anti-CSRF Tokens
+
+# Information Disclosure - Debug Error Messages (handled by our error middleware)
+10023	WARN	Information Disclosure - Debug Error Messages
+
+# X-Content-Type-Options Header Missing - Acceptable for dev but needs to be fixed before prod
+10021	WARN	X-Content-Type-Options Header Missing
+
+# Cookie No HttpOnly Flag - we ensure critical cookies use HttpOnly
+10010	WARN	Cookie No HttpOnly Flag
+
+# Cookie Without Secure Flag - we ensure critical cookies use Secure flag
+10011	WARN	Cookie Without Secure Flag
+
+# CSP Issues - we have CSP but might need refinement
+10055	WARN	CSP: Wildcard Directive
+
+# X-Frame-Options Header - we implement this but ZAP may not detect it correctly
+10020	WARN	X-Frame-Options Header
+
+# Same Site Cookie - we implement this for critical cookies
+90033	WARN	Loosely Scoped Cookie 

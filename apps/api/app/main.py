@@ -3,16 +3,20 @@ Main FastAPI application entry point.
 """
 import logging
 import sentry_sdk
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+import uvicorn
+from contextlib import asynccontextmanager
+from sqlmodel import SQLModel
 
 from app.core.config import settings
 from app.lifetime import startup, shutdown, register_startup_and_shutdown_events
 from app.core.redis import setup_redis
+from app.core.kafka import setup_kafka
 from app.core.rate_limit import add_rate_limit_headers
-from app.services.prices import start_price_updater, router as prices_router
+from app.services.prices import start_price_updater, router as prices_router, run_price_updater
 from app.services.auth import router as auth_router
 from app.services.users import router as users_router
 from app.services.notifications import router as notifications_router
@@ -25,6 +29,14 @@ from app.services.kyc import router as kyc_router
 from app.services.search import router as search_router
 from app.routers.withdraw import router as withdraw_router
 from app.routers.contact import router as contact_router
+from app.routers.balance_history import router as balance_history_router
+from app.routers.sensitive_data import router as sensitive_data_router
+from app.routers.sse import router as sse_router
+from .api import v1_router
+from .api.metrics import router as metrics_router, metrics_middleware
+from app.database import engine
+from app.middleware import metrics
+from app.routers import health, prices, users, wallet, orders
 
 # Configure logging
 logging.basicConfig(
@@ -42,6 +54,42 @@ if settings.ENVIRONMENT == "production" and settings.SENTRY_DSN:
     )
     logger.info("Sentry initialized")
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup: run the background price updater task
+    price_updater_task = run_price_updater()
+    logger.info("Price updater started")
+    
+    # Create tables
+    SQLModel.metadata.create_all(engine)
+    
+    # Initialize Prometheus metrics middleware
+    metrics.init_app(app)
+    
+    # Update the user count metric on startup
+    from app.middleware.metrics import USER_COUNT
+    from app.models.user import User
+    from app.database import get_session
+    
+    # Get the session
+    session = next(get_session())
+    
+    # Count active users
+    active_users = session.query(User).filter(User.is_active == True).count()
+    USER_COUNT.labels(status="active").set(active_users)
+    
+    # Count inactive users
+    inactive_users = session.query(User).filter(User.is_active == False).count()
+    USER_COUNT.labels(status="inactive").set(inactive_users)
+    
+    # Close the session
+    session.close()
+    
+    yield
+    
+    # Shutdown: cancel the background task
+    price_updater_task.cancel()
+    logger.info("Price updater stopped")
 
 def create_app() -> FastAPI:
     """
@@ -54,6 +102,7 @@ def create_app() -> FastAPI:
         docs_url="/api/docs" if settings.ENVIRONMENT != "production" else None,
         redoc_url="/api/redoc" if settings.ENVIRONMENT != "production" else None,
         openapi_url="/api/openapi.json" if settings.ENVIRONMENT != "production" else None,
+        lifespan=lifespan,
     )
 
     # Register startup and shutdown events
@@ -61,6 +110,9 @@ def create_app() -> FastAPI:
 
     # Set up Redis
     setup_redis(_app)
+    
+    # Set up Kafka
+    setup_kafka(_app)
 
     # Start the price updater
     _app.on_event("startup")(start_price_updater)
@@ -87,6 +139,9 @@ def create_app() -> FastAPI:
     # Add rate limit headers middleware
     _app.middleware("http")(add_rate_limit_headers)
 
+    # Add metrics middleware
+    _app.middleware("http")(metrics_middleware)
+
     # Include routers
     _app.include_router(health_router, prefix="/api/v1")
     _app.include_router(auth_router, prefix="/api/v1")
@@ -98,11 +153,31 @@ def create_app() -> FastAPI:
     _app.include_router(search_router, prefix="/api/v1")
     _app.include_router(withdraw_router, prefix="/api/v1")
     _app.include_router(contact_router, prefix="/api/v1")
+    _app.include_router(balance_history_router, prefix="/api/v1")
+    _app.include_router(sensitive_data_router, prefix="/api/v1")
+    _app.include_router(sse_router, prefix="/api/v1")
     _app.include_router(ws_router, prefix="/ws")
     _app.include_router(security_router, prefix="/api/v1")
     _app.include_router(kyc_router, prefix="/api/v1")
+    _app.include_router(v1_router, prefix="/api/v1")
+    _app.include_router(metrics_router)
 
     return _app
 
-
 app = create_app()
+
+@app.get("/health")
+async def health_check():
+    return {"status": "healthy"}
+
+@app.get("/")
+async def root():
+    return {"message": "Welcome to MelliGold API"}
+
+if __name__ == "__main__":
+    uvicorn.run(
+        "app.main:app",
+        host=settings.HOST,
+        port=settings.PORT,
+        reload=settings.DEBUG,
+    )

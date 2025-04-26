@@ -20,47 +20,44 @@ from app.models import WalletTransaction, Notification
 from app.core.rate_limit import rate_limit
 from app.services.notifications import get_redis_conn, get_user_id_from_token
 from app.core.redis import get_redis_client
+from app.db.session import get_db
+from app.models.wallet import Wallet, CurrencyType, WalletTransaction, TransactionDirection
+from app.models.user import User
+from app.services.auth import get_current_user
+from app.models.audit import AuditLog, AuditActionType
 
 # Configure logging
 logger = logging.getLogger(__name__)
 
 # Security scheme
 security = HTTPBearer()
-router = APIRouter(prefix="/withdraw", tags=["withdraw"])
+router = APIRouter(
+    prefix="/withdraw",
+    tags=["withdrawals"],
+    responses={404: {"description": "Not found"}},
+)
 
 # Pydantic models
 class WithdrawRequest(BaseModel):
     """Request for withdrawing funds."""
+    currency: CurrencyType
     amount: Decimal = Field(..., gt=0, description="Amount to withdraw")
-    currency: str = Field(..., description="Currency code (IRT, XAU)")
-    bank_card_id: str = Field(..., description="Bank card ID for withdrawal")
-    description: Optional[str] = Field(None, description="Transaction description")
+    destination_address: str = Field(..., description="Bank account or crypto address for withdrawal")
+    note: Optional[str] = Field(None, description="Additional notes for the withdrawal")
     
     @validator('amount')
-    def check_withdrawal_amount(cls, v):
-        """Ensure withdrawal amount is reasonable."""
-        if v < 10:  # Minimum withdrawal amount
-            raise ValueError("Withdrawal amount must be at least 10")
-        return v
-
-    @validator('currency')
-    def check_currency(cls, v):
-        """Check if currency is valid."""
-        valid_currencies = ['IRT', 'XAU']
-        if v not in valid_currencies:
-            raise ValueError(f"Currency must be one of {valid_currencies}")
+    def amount_must_be_positive(cls, v):
+        if v <= 0:
+            raise ValueError('Amount must be greater than 0')
         return v
 
 class WithdrawResponse(BaseModel):
     """Response for a withdrawal request."""
     transaction_id: str
-    user_id: str
+    currency: CurrencyType
     amount: Decimal
-    currency: str
     status: str
-    created_at: str
-    reference_id: Optional[str] = None
-    description: Optional[str] = None
+    estimated_completion_time: str
 
 # Kafka helper functions - to be moved to a separate module in production
 async def enqueue_in_kafka(transaction: dict):
@@ -90,132 +87,109 @@ async def enqueue_in_kafka(transaction: dict):
         logger.error(f"Error enqueuing in Kafka: {str(e)}")
         return False
 
-@router.post("", response_model=WithdrawResponse, status_code=201)
+async def log_audit(db: AsyncSession, user_id: int, action: AuditActionType, 
+                   resource_type: str, resource_id: str, description: str):
+    """Create an audit log entry."""
+    audit_log = AuditLog(
+        id=str(uuid.uuid4()),
+        user_id=str(user_id),
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        description=description,
+        hash=f"mock-hash-{uuid.uuid4()}"  # In real implementation, compute a proper hash
+    )
+    db.add(audit_log)
+    await db.commit()
+
+@router.post("", response_model=WithdrawResponse, status_code=status.HTTP_202_ACCEPTED)
 async def create_withdrawal(
-    request: WithdrawRequest,
-    background_tasks: BackgroundTasks,
-    credentials: HTTPAuthorizationCredentials = Depends(security),
-    _: None = Depends(rate_limit(max_requests=10, period=60))
+    withdraw_request: WithdrawRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
 ):
     """
-    Create a withdrawal request.
+    Create a withdrawal request from a user's wallet.
     
-    This endpoint creates a transaction record for a withdrawal and enqueues it
-    in a Kafka topic for processing by the withdrawal service.
+    The funds will be immediately deducted from the user's wallet,
+    and the withdrawal will be processed asynchronously.
     """
-    try:
-        # Get user ID from token
-        user_id = await get_user_id_from_token(credentials.credentials)
-        
-        # In a real implementation, check if user has sufficient balance
-        # For now, assume they do (placeholder)
-        
-        # Create transaction record
-        transaction_id = uuid.uuid4()
-        reference_id = f"WD-{transaction_id.hex[:8]}"
-        
-        # Create a transaction record in the database
-        transaction = await WalletTransaction.create(
-            id=transaction_id,
-            user_id=user_id,
-            type="withdraw",
-            amount=request.amount,
-            currency=request.currency,
-            status="pending",
-            reference_id=reference_id,
-            description=request.description or f"Withdrawal to bank card {request.bank_card_id[-4:]}"
-        )
-        
-        # Prepare transaction data for Kafka
-        transaction_data = {
-            "id": str(transaction_id),
-            "user_id": user_id,
-            "type": "withdraw",
-            "amount": float(request.amount),
-            "currency": request.currency,
-            "status": "pending",
-            "bank_card_id": request.bank_card_id,
-            "reference_id": reference_id,
-            "description": transaction.description,
-            "created_at": transaction.created_at.isoformat()
-        }
-        
-        # Enqueue in Kafka for processing (async)
-        background_tasks.add_task(enqueue_in_kafka, transaction_data)
-        
-        # Also enqueue in Redis for local processing/backup
-        async def enqueue_in_redis():
-            try:
-                redis_client = await get_redis_client()
-                
-                # Add to withdraw queue
-                queue_key = "queue:withdrawals"
-                await redis_client.lpush(queue_key, json.dumps(transaction_data))
-                
-                # Publish event for real-time updates
-                event_channel = "events:withdrawals"
-                event_data = {
-                    "type": "withdrawal_created",
-                    "withdrawal": transaction_data
-                }
-                await redis_client.publish(event_channel, json.dumps(event_data))
-                
-                logger.info(f"Withdrawal {transaction_id} published to Redis queue")
-            except Exception as e:
-                logger.error(f"Error publishing to Redis: {str(e)}")
-        
-        background_tasks.add_task(enqueue_in_redis)
-        
-        # Create notification for user
-        async def send_notification():
-            try:
-                notification = await Notification.create(
-                    id=uuid.uuid4(),
-                    user_id=user_id,
-                    title="درخواست برداشت",
-                    message=f"درخواست برداشت {request.amount} {request.currency} با موفقیت ثبت شد و در حال بررسی است.",
-                    type="info",
-                    read=False,
-                    action_url=f"/customer/withdrawal/{transaction_id}"
-                )
-                
-                # Publish to Redis stream
-                redis_conn = await get_redis_conn()
-                stream_key = f"notifications:{user_id}"
-                notification_data = {
-                    "id": str(notification.id),
-                    "title": notification.title,
-                    "message": notification.message,
-                    "type": notification.type,
-                    "created_at": datetime.now().isoformat(),
-                    "action_url": notification.action_url
-                }
-                
-                await redis_conn.xadd(
-                    stream_key,
-                    {"data": json.dumps(notification_data)},
-                    maxlen=100
-                )
-            except Exception as e:
-                logger.error(f"Error sending notification: {str(e)}")
-        
-        background_tasks.add_task(send_notification)
-        
-        # Return response
-        return WithdrawResponse(
-            transaction_id=str(transaction_id),
-            user_id=user_id,
-            amount=request.amount,
-            currency=request.currency,
-            status="pending",
-            created_at=transaction.created_at.isoformat(),
-            reference_id=reference_id,
-            description=transaction.description
+    # Check if the user has completed KYC for withdrawals
+    if not current_user.has_completed_kyc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You must complete identity verification before withdrawing"
         )
     
-    except Exception as e:
-        logger.error(f"Error processing withdrawal: {str(e)}")
+    # Check if within withdrawal limits
+    if float(withdraw_request.amount) > current_user.withdrawal_limit:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to process withdrawal: {str(e)}"
-        ) 
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Withdrawal exceeds your daily limit of {current_user.withdrawal_limit}"
+        )
+    
+    # Find the wallet for this currency
+    wallet_query = select(Wallet).where(
+        Wallet.user_id == current_user.id,
+        Wallet.currency == withdraw_request.currency
+    )
+    result = await db.execute(wallet_query)
+    wallet = result.scalar_one_or_none()
+    
+    if not wallet:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No wallet found for currency {withdraw_request.currency}"
+        )
+    
+    # Check if sufficient balance
+    if wallet.balance < float(withdraw_request.amount):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Insufficient balance. You have {wallet.balance} {withdraw_request.currency}"
+        )
+    
+    # Generate transaction ID
+    transaction_id = str(uuid.uuid4())
+    
+    # Deduct from wallet
+    wallet.balance -= float(withdraw_request.amount)
+    
+    # Create wallet transaction
+    transaction = WalletTransaction(
+        id=transaction_id,
+        wallet_id=wallet.id,
+        user_id=str(current_user.id),
+        amount=float(withdraw_request.amount),
+        currency=withdraw_request.currency,
+        direction=TransactionDirection.OUT,
+        reference_id=transaction_id,
+        reference_type="withdrawal",
+        description=f"Withdrawal to {withdraw_request.destination_address}" + 
+                    (f": {withdraw_request.note}" if withdraw_request.note else ""),
+        balance_after=wallet.balance
+    )
+    db.add(transaction)
+    
+    # Log audit
+    await log_audit(
+        db=db,
+        user_id=current_user.id,
+        action=AuditActionType.WITHDRAWAL,
+        resource_type="withdrawal",
+        resource_id=transaction_id,
+        description=f"Withdrawal of {withdraw_request.amount} {withdraw_request.currency} " + 
+                   f"to {withdraw_request.destination_address}"
+    )
+    
+    await db.commit()
+    
+    # Return response
+    return WithdrawResponse(
+        transaction_id=transaction_id,
+        currency=withdraw_request.currency,
+        amount=withdraw_request.amount,
+        status="pending",
+        estimated_completion_time="1-2 business days" if withdraw_request.currency == CurrencyType.IRT 
+                               else "10-30 minutes"
+    ) 

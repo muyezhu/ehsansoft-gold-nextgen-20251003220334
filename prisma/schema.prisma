@@ -1,0 +1,136 @@
+// Add a new model for KYC verification
+
+model KYCVerification {
+  id             String    @id @default(cuid())
+  user_id        String    @unique
+  status         String    @default("PENDING") // PENDING, VERIFIED, REJECTED
+  document_type  String    // ID_CARD, PASSPORT, DRIVER_LICENSE
+  document_front String    // URL to front of document
+  document_back  String?   // URL to back of document (optional)
+  selfie         String    // URL to selfie with document
+  created_at     DateTime  @default(now())
+  updated_at     DateTime  @updatedAt
+  rejection_reason String?  // Reason for rejection (if status is REJECTED)
+  
+  // Relation to User model
+  user           User      @relation(fields: [user_id], references: [id])
+  
+  @@map("kyc_verifications")
+}
+
+// Tamper-evident audit log with hash chaining
+model AuditLog {
+  id            String    @id @default(cuid())
+  timestamp     DateTime  @default(now())
+  user_id       String?   // Can be null for system actions
+  action        String    // The action performed (e.g., "create", "update", "delete", "approve", "reject")
+  resource_type String    // The type of resource affected (e.g., "user", "order", "kyc")
+  resource_id   String?   // The ID of the resource affected (optional)
+  details       Json?     // Additional details about the action
+  metadata      Json?     // Any metadata associated with the action
+  ip_address    String?   // IP address of the user who performed the action
+  previous_hash String?   // Hash of the previous audit log entry
+  hash          String    // Hash of this entry (includes previous_hash + all other fields)
+  
+  // Relation to User model (if user_id is not null)
+  user          User?     @relation(fields: [user_id], references: [id])
+  
+  @@index([resource_type, resource_id])
+  @@index([timestamp])
+  @@map("audit_logs")
+}
+
+// Content model for blogs, news, FAQs, and static pages
+model Content {
+  id            String          @id @default(cuid())
+  title         String
+  slug          String          @unique
+  content       String          @db.Text
+  excerpt       String?         @db.VarChar(500)
+  type          String          // BLOG_POST, NEWS, FAQ, STATIC_PAGE
+  status        String          @default("DRAFT") // DRAFT, PUBLISHED, SCHEDULED, ARCHIVED
+  author_id     String
+  published_at  DateTime?
+  scheduled_at  DateTime?
+  created_at    DateTime        @default(now())
+  updated_at    DateTime        @updatedAt
+  metadata      Json?           // Additional metadata like featured image, SEO data, etc.
+  tags          String[]        // Array of tags for the content
+  
+  // Relation to User model
+  author        User            @relation(fields: [author_id], references: [id])
+  
+  // Analytics relation (one-to-one)
+  analytics     ContentAnalytics?
+  
+  @@index([type, status])
+  @@index([author_id])
+  @@map("contents")
+}
+
+// Content analytics for tracking performance metrics
+model ContentAnalytics {
+  id                  String    @id @default(cuid())
+  content_id          String    @unique
+  views               Int       @default(0)
+  unique_visitors     Int       @default(0)
+  avg_time_on_page    Float     @default(0)
+  bounce_rate         Float     @default(0)
+  social_shares       Json?     // Count of shares on different platforms
+  feedback            Json?     // User feedback data
+  created_at          DateTime  @default(now())
+  updated_at          DateTime  @updatedAt
+  
+  // Relation to Content model
+  content             Content   @relation(fields: [content_id], references: [id], onDelete: Cascade)
+  
+  @@map("content_analytics")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  accounts      Account[]
+  sessions      Session[]
+  // ... existing code ...
+
+  // Two-Factor Authentication
+  twoFactorAuth TwoFactorAuth?
+  
+  // Admin Dashboard Settings
+  adminDashboardSettings AdminDashboardSettings?
+}
+
+// Two-Factor Authentication model
+model TwoFactorAuth {
+  id             String         @id @default(cuid())
+  userId         String         @unique
+  method         String         // APP or SMS
+  secret         String
+  verified       Boolean        @default(false)
+  phoneNumber    String?        // Only for SMS method
+  tempCode       String?        // For SMS verification
+  tempCodeExpiry DateTime?      // Expiry for temp code
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("two_factor_auth")
+}
+
+// Admin Dashboard Settings for personalized widgets
+model AdminDashboardSettings {
+  id             String         @id @default(cuid())
+  userId         String         @unique
+  widgetsConfig  String         @db.Text // JSON string of widget configuration
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("admin_dashboard_settings")
+} 

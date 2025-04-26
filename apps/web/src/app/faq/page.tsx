@@ -3,6 +3,10 @@
 import React, { useState, useEffect } from 'react';
 import { Search, ChevronDown, ChevronUp, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
+import { allFAQs } from 'contentlayer/generated';
+
+// Enable Incremental Static Regeneration with a 1 hour revalidation period
+export const revalidate = 3600;
 
 // Types for our FAQ structure
 interface FAQItem {
@@ -85,116 +89,61 @@ const CATEGORIES: FAQCategory[] = [
   },
 ];
 
-// Mock FAQ data
-const FAQ_DATA: FAQItem[] = [
-  {
-    id: 'faq-1',
-    question: 'ملی‌گلد چیست؟',
-    answer: 'ملی‌گلد یک پلتفرم آنلاین برای خرید، فروش و نگهداری طلا است. با استفاده از ملی‌گلد، شما می‌توانید بدون مراجعه به طلافروشی، طلا خرید و فروش کنید و از امنیت و سهولت معاملات آنلاین بهره‌مند شوید.',
-    category: 'general',
-    tags: ['معرفی', 'پلتفرم', 'طلا'],
-    views: 1245,
-  },
-  {
-    id: 'faq-2',
-    question: 'چگونه در ملی‌گلد ثبت‌نام کنم؟',
-    answer: 'برای ثبت‌نام در ملی‌گلد، به صفحه اصلی وب‌سایت مراجعه کرده و روی دکمه «ثبت‌نام» کلیک کنید. سپس اطلاعات مورد نیاز مانند نام، شماره تلفن همراه و ایمیل را وارد کنید. پس از تأیید شماره تلفن همراه، می‌توانید حساب کاربری خود را تکمیل کنید.',
-    category: 'account',
-    tags: ['ثبت‌نام', 'حساب کاربری', 'اکانت'],
-    views: 985,
-  },
-  {
-    id: 'faq-3',
-    question: 'چگونه می‌توانم طلا خریداری کنم؟',
-    answer: 'برای خرید طلا، ابتدا باید وارد حساب کاربری خود شوید. سپس به بخش «خرید طلا» مراجعه کرده و مقدار مورد نظر خود را وارد کنید. پس از تأیید قیمت، می‌توانید با استفاده از روش‌های پرداخت موجود، مبلغ را پرداخت کرده و طلای خود را خریداری کنید.',
-    category: 'trading',
-    tags: ['خرید', 'طلا', 'معامله'],
-    views: 1567,
-  },
-  {
-    id: 'faq-4',
-    question: 'آیا می‌توانم طلای خریداری شده را به صورت فیزیکی تحویل بگیرم؟',
-    answer: 'بله، شما می‌توانید طلای خریداری شده در ملی‌گلد را به صورت فیزیکی تحویل بگیرید. برای این کار، به بخش «تحویل فیزیکی» مراجعه کرده و درخواست خود را ثبت کنید. پس از بررسی درخواست، کارشناسان ما برای هماهنگی زمان و مکان تحویل با شما تماس خواهند گرفت.',
-    category: 'physical',
-    tags: ['تحویل فیزیکی', 'طلا'],
-    views: 1123,
-  },
-  {
-    id: 'faq-5',
-    question: 'چگونه می‌توانم کیف پول خود را شارژ کنم؟',
-    answer: 'برای شارژ کیف پول، به بخش «کیف پول» مراجعه کرده و روی گزینه «شارژ کیف پول» کلیک کنید. سپس مبلغ مورد نظر خود را وارد کرده و یکی از روش‌های پرداخت را انتخاب کنید. پس از پرداخت موفق، مبلغ به کیف پول شما اضافه خواهد شد.',
-    category: 'wallet',
-    tags: ['کیف پول', 'شارژ', 'پرداخت'],
-    views: 879,
-  },
-  {
-    id: 'faq-6',
-    question: 'چگونه می‌توانم از حساب خود برداشت کنم؟',
-    answer: 'برای برداشت از حساب، به بخش «کیف پول» مراجعه کرده و روی گزینه «برداشت» کلیک کنید. سپس مبلغ مورد نظر و اطلاعات حساب بانکی خود را وارد کنید. پس از تأیید، مبلغ درخواستی به حساب شما واریز خواهد شد.',
-    category: 'wallet',
-    tags: ['کیف پول', 'برداشت', 'حساب بانکی'],
-    views: 765,
-  },
-  {
-    id: 'faq-7',
-    question: 'آیا ملی‌گلد امن است؟',
-    answer: 'بله، ملی‌گلد از بالاترین استانداردهای امنیتی برای حفظ اطلاعات و دارایی‌های کاربران استفاده می‌کند. تمامی تراکنش‌ها رمزنگاری شده و سیستم احراز هویت دو مرحله‌ای برای محافظت از حساب کاربران فعال است. همچنین، طلای خریداری شده توسط کاربران در خزانه‌های امن نگهداری می‌شود و تحت پوشش بیمه قرار دارد.',
-    category: 'security',
-    tags: ['امنیت', 'حفاظت', 'رمزنگاری'],
-    views: 1432,
-  },
-  {
-    id: 'faq-8',
-    question: 'چگونه می‌توانم رمز عبور خود را تغییر دهم؟',
-    answer: 'برای تغییر رمز عبور، به بخش «تنظیمات حساب کاربری» مراجعه کرده و گزینه «تغییر رمز عبور» را انتخاب کنید. سپس رمز عبور فعلی و رمز عبور جدید را وارد کرده و تأیید کنید.',
-    category: 'account',
-    tags: ['رمز عبور', 'امنیت', 'حساب کاربری'],
-    views: 543,
-  },
-  {
-    id: 'faq-9',
-    question: 'قیمت طلا در ملی‌گلد چگونه تعیین می‌شود؟',
-    answer: 'قیمت طلا در ملی‌گلد بر اساس قیمت جهانی طلا و نرخ ارز تعیین می‌شود. این قیمت به صورت لحظه‌ای و با توجه به تغییرات بازار به‌روزرسانی می‌شود تا کاربران بتوانند با قیمت واقعی و شفاف معامله کنند.',
-    category: 'trading',
-    tags: ['قیمت', 'طلا', 'معامله'],
-    views: 987,
-  },
-  {
-    id: 'faq-10',
-    question: 'چه مقدار طلا می‌توانم خریداری کنم؟',
-    answer: 'شما می‌توانید از حداقل 0.1 گرم تا هر مقدار دلخواه طلا خریداری کنید. این امکان به شما اجازه می‌دهد با هر بودجه‌ای که دارید، در بازار طلا سرمایه‌گذاری کنید.',
-    category: 'trading',
-    tags: ['خرید', 'طلا', 'مقدار'],
-    views: 654,
-  },
-  {
-    id: 'faq-11',
-    question: 'آیا می‌توانم طلای خود را به صورت خودکار خرید و فروش کنم؟',
-    answer: 'بله، ملی‌گلد امکان خرید و فروش خودکار طلا را فراهم می‌کند. با استفاده از این قابلیت، می‌توانید سفارش‌هایی تنظیم کنید که در قیمت‌های مشخص یا در زمان‌های معین به صورت خودکار اجرا شوند.',
-    category: 'trading',
-    tags: ['خرید خودکار', 'فروش خودکار', 'سفارش'],
-    views: 432,
-  },
-  {
-    id: 'faq-12',
-    question: 'چگونه می‌توانم با پشتیبانی ملی‌گلد تماس بگیرم؟',
-    answer: 'شما می‌توانید از طریق چت آنلاین در وب‌سایت، ارسال ایمیل به info@melligold.com یا تماس با شماره 021-12345678 با پشتیبانی ملی‌گلد در ارتباط باشید. کارشناسان ما در روزهای کاری از ساعت 8 صبح تا 8 شب آماده پاسخگویی به سؤالات شما هستند.',
-    category: 'general',
-    tags: ['پشتیبانی', 'تماس', 'سوال'],
-    views: 876,
-  },
-];
+// Convert Contentlayer FAQ documents to our format
+function getContentLayerFAQs(): FAQItem[] {
+  if (!allFAQs || allFAQs.length === 0) {
+    return [];
+  }
+
+  return allFAQs.flatMap((doc) => {
+    // Extract questions from markdown headings
+    const content = doc.body.raw;
+    const questions = content.match(/^## (.+)$/gm) || [];
+    
+    return questions.map((q, index) => {
+      const question = q.replace(/^## /, '').trim();
+      
+      // Find the start of the question
+      const startIndex = content.indexOf(q);
+      
+      // Find the end of the answer (next heading or end of content)
+      const nextQuestionMatch = content.indexOf('\n## ', startIndex + q.length);
+      const endIndex = nextQuestionMatch > -1 ? nextQuestionMatch : content.length;
+      
+      // Extract the answer content
+      const answer = content
+        .substring(startIndex + q.length, endIndex)
+        .trim();
+      
+      return {
+        id: `${doc.slug}-q${index + 1}`,
+        question,
+        answer,
+        category: doc.category,
+        tags: doc.tags || [],
+        views: Math.floor(Math.random() * 1000) + 100, // Mock view count
+      };
+    });
+  });
+}
 
 export default function FAQPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [expandedQuestions, setExpandedQuestions] = useState<string[]>([]);
-  const [filteredFAQs, setFilteredFAQs] = useState<FAQItem[]>(FAQ_DATA);
+  const [filteredFAQs, setFilteredFAQs] = useState<FAQItem[]>([]);
   const [mostViewedFAQs, setMostViewedFAQs] = useState<FAQItem[]>([]);
+  const [faqData, setFaqData] = useState<FAQItem[]>([]);
+  
+  // Initialize FAQ data from Contentlayer
+  useEffect(() => {
+    const contentLayerFAQs = getContentLayerFAQs();
+    setFaqData(contentLayerFAQs.length > 0 ? contentLayerFAQs : FAQ_DATA);
+  }, []);
 
   // Filter FAQs based on search query and active category
   useEffect(() => {
-    let filtered = FAQ_DATA;
+    let filtered = faqData;
     
     if (searchQuery) {
       const query = searchQuery.toLowerCase();
@@ -211,13 +160,15 @@ export default function FAQPage() {
     }
     
     setFilteredFAQs(filtered);
-  }, [searchQuery, activeCategory]);
+  }, [searchQuery, activeCategory, faqData]);
 
   // Get most viewed FAQs
   useEffect(() => {
-    const sorted = [...FAQ_DATA].sort((a, b) => b.views - a.views);
-    setMostViewedFAQs(sorted.slice(0, 3));
-  }, []);
+    if (faqData.length > 0) {
+      const sorted = [...faqData].sort((a, b) => b.views - a.views);
+      setMostViewedFAQs(sorted.slice(0, 3));
+    }
+  }, [faqData]);
 
   // Toggle FAQ item expansion
   const toggleQuestion = (id: string) => {
@@ -248,200 +199,157 @@ export default function FAQPage() {
         </p>
       </div>
 
-      {/* Search bar */}
-      <div className="relative max-w-2xl mx-auto mb-10">
-        <div className="relative">
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="جستجوی سوال..."
-            className="w-full py-3 pr-10 pl-4 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-          />
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
-        </div>
-        
-        {activeCategory && (
-          <div className="mt-2 flex items-center">
-            <span className="text-sm text-gray-600 ml-2">فیلتر فعال:</span>
-            <span className="bg-blue-100 text-blue-800 text-xs font-medium px-2.5 py-0.5 rounded-full">
-              {CATEGORIES.find((cat) => cat.id === activeCategory)?.name}
-            </span>
-            <button
-              onClick={clearFilters}
-              className="text-sm text-red-600 mr-2 hover:text-red-800"
+      {/* Category Links - using MDX documents */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-10">
+        {allFAQs.map((faq) => {
+          const category = CATEGORIES.find((cat) => cat.id === faq.category);
+          
+          return (
+            <Link 
+              key={faq.slug}
+              href={`/faq/${faq.slug}`}
+              className="bg-white rounded-xl shadow-sm p-6 hover:shadow-md transition-shadow"
             >
-              پاک کردن فیلترها
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Category selection */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-10">
-        {CATEGORIES.map((category) => (
-          <button
-            key={category.id}
-            onClick={() => setActiveCategory(category.id === activeCategory ? null : category.id)}
-            className={`flex flex-col items-center p-4 rounded-lg transition-colors ${
-              category.id === activeCategory
-                ? 'bg-blue-600 text-white'
-                : 'bg-white text-gray-800 hover:bg-gray-100'
-            } border border-gray-200 shadow-sm`}
-          >
-            <div className={`mb-2 ${category.id === activeCategory ? 'text-white' : 'text-blue-600'}`}>
-              {category.icon}
-            </div>
-            <h3 className="font-medium text-sm">{category.name}</h3>
-          </button>
-        ))}
-      </div>
-
-      {/* Mobile category dropdown (visible on small screens) */}
-      <div className="block md:hidden mb-6">
-        <label className="block text-sm font-medium text-gray-700 mb-1">انتخاب دسته‌بندی</label>
-        <select
-          value={activeCategory || ''}
-          onChange={(e) => setActiveCategory(e.target.value === '' ? null : e.target.value)}
-          className="w-full p-2 border border-gray-300 rounded-md"
-        >
-          <option value="">همه دسته‌بندی‌ها</option>
-          {CATEGORIES.map((cat) => (
-            <option key={cat.id} value={cat.id}>
-              {cat.name}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="flex flex-col lg:flex-row gap-8">
-        {/* Main FAQ listing */}
-        <div className="flex-1">
-          {filteredFAQs.length === 0 ? (
-            <div className="text-center py-12 bg-gray-50 rounded-lg">
-              <Search className="w-12 h-12 mx-auto text-gray-400 mb-4" />
-              <h3 className="text-lg font-medium mb-2">نتیجه‌ای یافت نشد</h3>
-              <p className="text-gray-600">
-                برای جستجوی "{searchQuery}" نتیجه‌ای یافت نشد. لطفاً جستجوی دیگری را امتحان کنید.
-              </p>
-              <button 
-                onClick={clearFilters}
-                className="mt-4 text-blue-600 hover:text-blue-800"
-              >
-                پاک کردن جستجو
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {filteredFAQs.map((faq) => (
-                <div 
-                  key={faq.id} 
-                  className="border border-gray-200 rounded-lg overflow-hidden shadow-sm"
-                >
-                  <button
-                    onClick={() => toggleQuestion(faq.id)}
-                    className={`w-full flex justify-between items-center p-4 text-right transition-colors ${
-                      expandedQuestions.includes(faq.id) 
-                        ? 'bg-blue-50' 
-                        : 'bg-white hover:bg-gray-50'
-                    }`}
-                  >
-                    <span className="font-medium">{faq.question}</span>
-                    {expandedQuestions.includes(faq.id) ? (
-                      <ChevronUp className="flex-shrink-0 w-5 h-5 text-blue-600" />
-                    ) : (
-                      <ChevronDown className="flex-shrink-0 w-5 h-5 text-gray-400" />
-                    )}
-                  </button>
-                  
-                  {expandedQuestions.includes(faq.id) && (
-                    <div className="p-4 bg-white border-t border-gray-200">
-                      <p className="text-gray-700 mb-4">{faq.answer}</p>
-                      <div className="flex flex-wrap gap-2">
-                        {faq.tags.map((tag) => (
-                          <span 
-                            key={tag} 
-                            className="bg-gray-100 text-gray-800 text-xs px-2 py-1 rounded-full"
-                          >
-                            #{tag}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
+              <div className="flex items-start">
+                <div className="flex-shrink-0 text-primary">
+                  {category?.icon || (
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
                   )}
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Sidebar */}
-        <div className="lg:w-80 space-y-6">
-          {/* Most viewed questions */}
-          <div className="bg-white p-4 rounded-lg border border-gray-200 shadow-sm">
-            <h3 className="font-bold text-lg mb-4 text-gray-800">پربازدیدترین سوالات</h3>
-            <div className="space-y-3">
-              {mostViewedFAQs.map((faq) => (
-                <button
-                  key={faq.id}
-                  onClick={() => {
-                    toggleQuestion(faq.id);
-                    const element = document.getElementById(faq.id);
-                    if (element) {
-                      element.scrollIntoView({ behavior: 'smooth' });
-                    }
-                  }}
-                  className="text-blue-600 hover:text-blue-800 text-right block w-full"
-                >
-                  {faq.question}
-                </button>
-              ))}
-            </div>
-          </div>
-          
-          {/* Need help section */}
-          <div className="bg-blue-50 p-4 rounded-lg border border-blue-100">
-            <h3 className="font-bold text-lg mb-2 text-blue-800">پاسخ خود را پیدا نکردید؟</h3>
-            <p className="text-blue-700 mb-4 text-sm">
-              کارشناسان ما آماده پاسخگویی به سوالات شما هستند. با ما تماس بگیرید.
-            </p>
-            <Link 
-              href="/contact" 
-              className="flex items-center justify-center w-full py-2 px-4 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
-            >
-              تماس با پشتیبانی
+                <div className="ml-4">
+                  <h3 className="text-lg font-medium text-gray-900">{faq.title}</h3>
+                  <p className="mt-1 text-sm text-gray-500">{faq.excerpt}</p>
+                </div>
+              </div>
+              <div className="mt-6 flex items-center">
+                <div className="text-sm text-gray-500">مشاهده سوالات</div>
+                <div className="ml-1">
+                  <ExternalLink className="h-4 w-4 text-primary" />
+                </div>
+              </div>
             </Link>
-          </div>
-          
-          {/* Related resources */}
-          <div className="bg-white p-4 rounded-lg border border-gray-200 shadow-sm">
-            <h3 className="font-bold text-lg mb-4 text-gray-800">منابع آموزشی</h3>
-            <div className="space-y-2">
-              <Link 
-                href="/academy" 
-                className="flex items-center text-blue-600 hover:text-blue-800"
-              >
-                <span>آکادمی ملی‌گلد</span>
-                <ExternalLink className="w-4 h-4 mr-1" />
-              </Link>
-              <Link 
-                href="/academy/gold-trading-guide" 
-                className="flex items-center text-blue-600 hover:text-blue-800"
-              >
-                <span>راهنمای خرید و فروش طلا</span>
-                <ExternalLink className="w-4 h-4 mr-1" />
-              </Link>
-              <Link 
-                href="/academy/investment-strategies" 
-                className="flex items-center text-blue-600 hover:text-blue-800"
-              >
-                <span>استراتژی‌های سرمایه‌گذاری</span>
-                <ExternalLink className="w-4 h-4 mr-1" />
-              </Link>
+          );
+        })}
+      </div>
+
+      {/* Search and filters */}
+      <div className="mb-8">
+        <div className="flex flex-col md:flex-row gap-4">
+          <div className="relative flex-grow">
+            <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
+              <Search className="h-5 w-5 text-gray-400" />
             </div>
+            <input
+              type="text"
+              className="block w-full border-gray-300 rounded-lg pr-10 focus:ring-primary focus:border-primary p-3"
+              placeholder="جستجوی سوالات متداول..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {Object.keys(CATEGORIES).length > 0 && 
+              CATEGORIES.map((category) => (
+                <button
+                  key={category.id}
+                  className={`px-4 py-2 rounded-lg text-sm font-medium ${
+                    activeCategory === category.id
+                      ? 'bg-primary text-white'
+                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
+                  onClick={() => setActiveCategory(
+                    activeCategory === category.id ? null : category.id
+                  )}
+                >
+                  {category.name}
+                </button>
+              ))
+            }
+            {(searchQuery || activeCategory) && (
+              <button
+                className="px-4 py-2 rounded-lg text-sm font-medium bg-gray-100 text-gray-700 hover:bg-gray-200"
+                onClick={clearFilters}
+              >
+                پاک کردن فیلترها
+              </button>
+            )}
           </div>
         </div>
       </div>
+
+      {/* FAQ List */}
+      {filteredFAQs.length > 0 ? (
+        <div className="bg-white rounded-xl shadow-sm divide-y">
+          {filteredFAQs.map((faq) => (
+            <div key={faq.id} className="p-6">
+              <button
+                className="flex justify-between items-start w-full text-right"
+                onClick={() => toggleQuestion(faq.id)}
+              >
+                <h3 className="text-lg font-medium text-gray-900">{faq.question}</h3>
+                <div className="ml-4 flex-shrink-0">
+                  {expandedQuestions.includes(faq.id) ? (
+                    <ChevronUp className="h-6 w-6 text-gray-500" />
+                  ) : (
+                    <ChevronDown className="h-6 w-6 text-gray-500" />
+                  )}
+                </div>
+              </button>
+              
+              {expandedQuestions.includes(faq.id) && (
+                <div className="mt-4">
+                  <div className="text-gray-700 space-y-2" 
+                    dangerouslySetInnerHTML={{ __html: faq.answer.replace(/\n/g, '<br />') }} 
+                  />
+                  
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    {/* Category badge */}
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary">
+                      {CATEGORIES.find(cat => cat.id === faq.category)?.name || faq.category}
+                    </span>
+                    
+                    {/* Tags */}
+                    {faq.tags.map((tag) => (
+                      <span key={tag} className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="bg-white rounded-xl shadow-sm p-8 text-center">
+          <h3 className="text-lg font-medium text-gray-900 mb-2">هیچ سوالی یافت نشد</h3>
+          <p className="text-gray-600">
+            لطفاً عبارت جستجو را تغییر دهید یا فیلترها را پاک کنید.
+          </p>
+        </div>
+      )}
     </div>
   );
 }
+
+// Fallback FAQ data if Contentlayer data is not available
+const FAQ_DATA: FAQItem[] = [
+  {
+    id: 'faq-1',
+    question: 'ملی‌گلد چیست؟',
+    answer: 'ملی‌گلد یک پلتفرم آنلاین برای خرید، فروش و نگهداری طلا است. با استفاده از ملی‌گلد، شما می‌توانید بدون مراجعه به طلافروشی، طلا خرید و فروش کنید و از امنیت و سهولت معاملات آنلاین بهره‌مند شوید.',
+    category: 'general',
+    tags: ['معرفی', 'پلتفرم', 'طلا'],
+    views: 1245,
+  },
+  {
+    id: 'faq-2',
+    question: 'چگونه در ملی‌گلد ثبت‌نام کنم؟',
+    answer: 'برای ثبت‌نام در ملی‌گلد، به صفحه اصلی وب‌سایت مراجعه کرده و روی دکمه «ثبت‌نام» کلیک کنید. سپس اطلاعات مورد نیاز مانند نام، شماره تلفن همراه و ایمیل را وارد کنید. پس از تأیید شماره تلفن همراه، می‌توانید حساب کاربری خود را تکمیل کنید.',
+    category: 'account',
+    tags: ['ثبت‌نام', 'حساب کاربری', 'اکانت'],
+    views: 985,
+  }
+];

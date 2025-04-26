@@ -1,0 +1,45 @@
+model User {
+  // ... existing fields ...
+  
+  // Two-factor authentication fields
+  twoFactorEnabled     Boolean  @default(false)
+  twoFactorSecret      String?  @db.Text
+  twoFactorMethod      TwoFactorMethod @default(APP)
+  twoFactorBackups     TwoFactorBackup[]
+  twoFactorRecoveryCodes String[]
+  twoFactorLastVerified DateTime?
+
+  // ... existing relations ...
+}
+
+model TwoFactorBackup {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  phoneNumber String
+  isVerified  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  lastUsed    DateTime?
+
+  @@index([userId])
+}
+
+model TwoFactorAttempt {
+  id          String   @id @default(cuid())
+  userId      String
+  ip          String
+  userAgent   String?
+  successful  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([ip])
+  @@index([createdAt])
+}
+
+enum TwoFactorMethod {
+  APP
+  SMS
+  EMAIL
+} 

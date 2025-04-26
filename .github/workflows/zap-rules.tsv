@@ -1,0 +1,11 @@
+10096	IGNORE	CSP Scanner: Wildcard Directive
+10055	IGNORE	CSP Scanner: style-src unsafe-inline
+10049	IGNORE	Storable but Non-Cacheable Content
+10038	IGNORE	Content Security Policy (CSP) Header Not Set
+10036	IGNORE	Server Leaks Version Information via "Server" HTTP Response Header Field
+10027	IGNORE	Information Disclosure - Suspicious Comments
+10021	IGNORE	X-Content-Type-Options Header Missing
+10017	IGNORE	Cross-Domain JavaScript Source File Inclusion
+10015	IGNORE	Incomplete or No Cache-control and Pragma HTTP Header Set
+10050	IGNORE	Retrieved from Cache
+90033	IGNORE	Loosely Scoped Cookie 

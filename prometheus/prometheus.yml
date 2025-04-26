@@ -1,0 +1,77 @@
+global:
+  scrape_interval: 15s # Set the scrape interval to every 15 seconds
+  evaluation_interval: 15s # Evaluate rules every 15 seconds
+  scrape_timeout: 10s # Timeout after 10 seconds
+
+# Alertmanager configuration
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
+# Load rules once and periodically evaluate them
+rule_files:
+  - "/etc/prometheus/rules/*.yml"
+
+# A scrape configuration containing exactly one endpoint to scrape:
+scrape_configs:
+  # The job name is added as a label `job=<job_name>` to any timeseries scraped from this config.
+  - job_name: "prometheus"
+    # metrics_path defaults to '/metrics'
+    # scheme defaults to 'http'.
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: "melligold_web"
+    metrics_path: "/api/metrics"
+    scheme: "https"
+    static_configs:
+      - targets: ["melligold.com"]
+    
+  - job_name: "melligold_api"
+    metrics_path: "/metrics"
+    scheme: "https"
+    static_configs:
+      - targets: ["api.melligold.com"]
+
+  # Add a job for the local development environment
+  - job_name: "melligold_dev"
+    metrics_path: "/api/metrics"
+    scheme: "http"
+    static_configs:
+      - targets: ["localhost:3000"]
+    
+    # Basic auth for local dev - remove in production
+    basic_auth:
+      username: "metrics"
+      password: "development-password-only"
+
+  - job_name: 'api'
+    metrics_path: '/metrics'
+    scrape_interval: 5s
+    static_configs:
+      - targets: ['api:8000']
+        labels:
+          service: 'melligold-api'
+          environment: 'production'
+
+  - job_name: 'web'
+    metrics_path: '/api/metrics'
+    scrape_interval: 10s
+    static_configs:
+      - targets: ['web:3000']
+        labels:
+          service: 'melligold-web'
+          environment: 'production'
+
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['node-exporter:9100']
+
+  - job_name: 'cadvisor'
+    static_configs:
+      - targets: ['cadvisor:8080']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'container_tasks_state'
+        action: keep 

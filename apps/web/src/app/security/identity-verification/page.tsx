@@ -1,314 +1,277 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
-import Image from 'next/image';
-import { useAuth } from '@/hooks/useAuth';
-import { Loader2, AlertCircle, CheckCircle, AlertTriangle, ArrowLeft } from 'lucide-react';
-import { Card } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
-import { useNotificationUpdates } from '@/lib/contexts/websocket';
+import React, { useEffect, useState, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { useAuth0 } from "../../../hooks/useAuth0";
+import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "../../../components/ui/card";
+import { Button } from "../../../components/ui/button";
+import { Alert, AlertDescription, AlertTitle } from "../../../components/ui/alert";
+import { Loader2, CheckCircle, AlertTriangle, ShieldCheck } from "lucide-react";
+import { SumSubWebSdk } from "@sumsub/websdk-react";
 
-// Types for SumSub SDK
-declare global {
-  interface Window {
-    SNWidget?: {
-      init: (params: any) => any;
-    };
-  }
+interface TokenResponse {
+  token: string;
+  userId: string;
+  expiresAt: string;
 }
 
-export default function IdentityVerificationPage() {
-  const { user, isLoading: authLoading, getToken } = useAuth();
+interface KYCStatus {
+  status: "NOT_SUBMITTED" | "PENDING" | "IN_REVIEW" | "VERIFIED" | "REJECTED";
+  levelName?: string;
+  rejectionReason?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  expiresAt?: string;
+}
+
+const IdentityVerificationPage = () => {
+  const { isAuthenticated, getAccessTokenSilently, loginWithRedirect } = useAuth0();
   const router = useRouter();
-  
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [kycStatus, setKycStatus] = useState<{
-    is_verified: boolean;
-    level: number;
-    status: string;
-    applicant_id: string | null;
-    rejection_reason: string | null;
-  } | null>(null);
-  
-  // Reference to the container for SumSub SDK
-  const sumsubContainerRef = useRef<HTMLDivElement>(null);
-  
-  // Subscribe to notifications about KYC status changes
-  useNotificationUpdates((message) => {
-    if (message.type === 'notification' && message.notification_type === 'kyc') {
-      // Reload KYC status when we receive a notification about it
-      fetchKYCStatus();
-    }
-  });
-  
-  // Fetch KYC status on component mount
+  const [kycStatus, setKycStatus] = useState<KYCStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isReady, setIsReady] = useState(false);
+  const sdkRef = useRef(null);
+
   useEffect(() => {
-    if (!authLoading && user) {
-      fetchKYCStatus();
-    } else if (!authLoading && !user) {
-      // Redirect to login if not authenticated
-      router.push('/account/login');
+    if (!isAuthenticated) {
+      loginWithRedirect({
+        appState: { returnTo: window.location.pathname }
+      });
+      return;
     }
-  }, [user, authLoading]);
-  
-  // Load SumSub SDK
-  useEffect(() => {
-    // Only load the SDK if we have an access token and the verification is not complete
-    if (accessToken && kycStatus && kycStatus.status !== 'verified') {
-      const script = document.createElement('script');
-      script.src = 'https://api.sumsub.com/idensic/static/sumsub-kyc.js';
-      script.async = true;
-      script.onload = initSumSub;
-      document.body.appendChild(script);
-      
-      return () => {
-        document.body.removeChild(script);
-      };
-    }
-  }, [accessToken, kycStatus]);
-  
-  // Initialize SumSub widget when the script is loaded
-  const initSumSub = () => {
-    if (!accessToken || !window.SNWidget || !sumsubContainerRef.current) return;
-    
-    try {
-      window.SNWidget.init({
-        selector: '#sumsub-container',
-        accessToken: accessToken,
-        uiConf: {
-          customCssStr: `
-            .app-container, body {
-              direction: rtl;
-              font-family: var(--font-vazirmatn);
-            }
-            .title {
-              color: #2C353F;
-            }
-            .button--primary {
-              background-color: #046BF9;
-            }
-          `,
-          lang: 'fa',
-          customTranslations: {
-            fa: {
-              common: {
-                "next_step": "مرحله بعد",
-                "previous_step": "مرحله قبل",
-                "cancel": "لغو",
-                "submit": "ثبت",
-                "continue": "ادامه"
-              },
-              applicantForm: {
-                "title": "اطلاعات شخصی",
-                "first_name": "نام",
-                "last_name": "نام خانوادگی",
-                "phone": "شماره موبایل"
-              }
-            }
+
+    const fetchKycStatus = async () => {
+      try {
+        setLoading(true);
+        const token = await getAccessTokenSilently();
+        
+        // Get current KYC status
+        const statusResponse = await fetch("/api/v1/kyc/status", {
+          headers: {
+            Authorization: `Bearer ${token}`
           }
-        },
-        onMessage: (type: string, payload: any) => {
-          console.log('SumSub message:', type, payload);
+        });
+        
+        if (!statusResponse.ok) {
+          throw new Error("Failed to fetch KYC status");
+        }
+        
+        const statusData: KYCStatus = await statusResponse.json();
+        setKycStatus(statusData);
+        
+        // If not verified, get SDK token
+        if (statusData.status !== "VERIFIED") {
+          const tokenResponse = await fetch("/api/v1/kyc/token", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`
+            },
+            body: JSON.stringify({
+              levelName: "basic-kyc",
+              ttlInSeconds: 1800 // 30 minutes
+            })
+          });
           
-          // When the applicant is approved or declined, refresh the status
-          if (type === 'idCheck.applicantStatus' && 
-             (payload.reviewStatus === 'approved' || payload.reviewStatus === 'declined')) {
-            fetchKYCStatus();
+          if (!tokenResponse.ok) {
+            throw new Error("Failed to get access token");
           }
-        },
-        onError: (error: any) => {
-          console.error('SumSub error:', error);
-          setError('خطا در بارگذاری ویجت احراز هویت. لطفا مجددا تلاش کنید.');
+          
+          const tokenData: TokenResponse = await tokenResponse.json();
+          setAccessToken(tokenData.token);
         }
-      });
-    } catch (error) {
-      console.error('Failed to initialize SumSub widget:', error);
-      setError('خطا در بارگذاری ویجت احراز هویت. لطفا مجددا تلاش کنید.');
-    }
-  };
-  
-  // Fetch KYC status from API
-  const fetchKYCStatus = async () => {
-    setIsLoading(true);
-    setError(null);
+        
+        setIsReady(true);
+      } catch (err: any) {
+        console.error("Error fetching KYC data:", err);
+        setError(err.message || "خطا در دریافت اطلاعات احراز هویت");
+      } finally {
+        setLoading(false);
+      }
+    };
     
+    fetchKycStatus();
+  }, [isAuthenticated, getAccessTokenSilently, loginWithRedirect]);
+
+  const handleSdkMessage = (type: string, payload: any) => {
+    console.log("SumSub SDK message:", type, payload);
+    
+    if (type === "idCheck.applicantStatus") {
+      // Refresh KYC status after changes
+      refreshKycStatus();
+    }
+  };
+
+  const refreshKycStatus = async () => {
     try {
-      const token = await getToken();
-      const response = await fetch('/api/v1/kyc/status', {
+      const token = await getAccessTokenSilently();
+      
+      const statusResponse = await fetch("/api/v1/kyc/status", {
         headers: {
-          'Authorization': `Bearer ${token}`
+          Authorization: `Bearer ${token}`
         }
       });
       
-      if (!response.ok) {
-        throw new Error('Failed to fetch KYC status');
+      if (!statusResponse.ok) {
+        throw new Error("Failed to refresh KYC status");
       }
       
-      const data = await response.json();
-      setKycStatus(data);
-      
-      // If not verified yet, get access token for SumSub
-      if (data.status !== 'verified') {
-        await getAccessToken();
-      }
-    } catch (err) {
-      console.error('Error fetching KYC status:', err);
-      setError('خطا در دریافت وضعیت احراز هویت. لطفا مجددا تلاش کنید.');
-    } finally {
-      setIsLoading(false);
+      const statusData: KYCStatus = await statusResponse.json();
+      setKycStatus(statusData);
+    } catch (err: any) {
+      console.error("Error refreshing KYC status:", err);
     }
   };
-  
-  // Get access token for SumSub SDK
-  const getAccessToken = async () => {
-    try {
-      const token = await getToken();
-      const response = await fetch('/api/v1/kyc/token', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          level_name: 'basic'
-        })
-      });
-      
-      if (!response.ok) {
-        throw new Error('Failed to get access token');
-      }
-      
-      const data = await response.json();
-      setAccessToken(data.token);
-    } catch (err) {
-      console.error('Error getting access token:', err);
-      setError('خطا در دریافت توکن دسترسی. لطفا مجددا تلاش کنید.');
+
+  const renderStatusMessage = () => {
+    if (!kycStatus) return null;
+    
+    switch (kycStatus.status) {
+      case "NOT_SUBMITTED":
+        return (
+          <Alert className="mb-6">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertTitle>احراز هویت انجام نشده</AlertTitle>
+            <AlertDescription>
+              لطفا برای استفاده از تمامی امکانات سایت، احراز هویت خود را انجام دهید.
+            </AlertDescription>
+          </Alert>
+        );
+      case "PENDING":
+      case "IN_REVIEW":
+        return (
+          <Alert className="mb-6">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <AlertTitle>در حال بررسی</AlertTitle>
+            <AlertDescription>
+              مدارک شما در حال بررسی است. این فرآیند ممکن است تا 24 ساعت طول بکشد.
+            </AlertDescription>
+          </Alert>
+        );
+      case "VERIFIED":
+        return (
+          <Alert className="mb-6 bg-green-50 text-green-800 border-green-200">
+            <CheckCircle className="h-4 w-4 text-green-500" />
+            <AlertTitle>تایید شده</AlertTitle>
+            <AlertDescription>
+              احراز هویت شما با موفقیت انجام شده است. اکنون می‌توانید از تمامی امکانات سایت استفاده کنید.
+            </AlertDescription>
+          </Alert>
+        );
+      case "REJECTED":
+        return (
+          <Alert className="mb-6 bg-red-50 text-red-800 border-red-200">
+            <AlertTriangle className="h-4 w-4 text-red-500" />
+            <AlertTitle>عدم تایید</AlertTitle>
+            <AlertDescription>
+              متأسفانه احراز هویت شما تایید نشد. دلیل: {kycStatus.rejectionReason || "خطا در تایید مدارک"}
+              <br />
+              لطفا دوباره تلاش کنید و از صحت مدارک خود اطمینان حاصل نمایید.
+            </AlertDescription>
+          </Alert>
+        );
     }
   };
-  
-  // Render loading state
-  if (isLoading) {
+
+  if (loading) {
     return (
-      <div className="container max-w-3xl mx-auto px-4 py-8">
-        <Card className="p-6 md:p-8">
-          <div className="flex items-center justify-center flex-col min-h-[400px]">
-            <Loader2 className="w-10 h-10 text-primary animate-spin mb-4" />
-            <h2 className="text-xl font-bold text-dark-700 mb-2">در حال بارگذاری...</h2>
-            <p className="text-dark-500">لطفا منتظر بمانید</p>
-          </div>
-        </Card>
+      <div className="flex flex-col items-center justify-center min-h-[60vh]">
+        <Loader2 className="h-8 w-8 animate-spin mb-4" />
+        <p>در حال بارگذاری...</p>
       </div>
     );
   }
-  
-  // Render error state
-  if (error) {
-    return (
-      <div className="container max-w-3xl mx-auto px-4 py-8">
-        <Card className="p-6 md:p-8">
-          <div className="flex items-center justify-center flex-col min-h-[400px]">
-            <AlertCircle className="w-10 h-10 text-red-500 mb-4" />
-            <h2 className="text-xl font-bold text-dark-700 mb-2">خطا در بارگذاری</h2>
-            <p className="text-dark-500 mb-4">{error}</p>
-            <Button onClick={fetchKYCStatus}>تلاش مجدد</Button>
-          </div>
-        </Card>
-      </div>
-    );
-  }
-  
-  // Render verification status
+
   return (
-    <div className="container max-w-3xl mx-auto px-4 py-8">
-      <div className="mb-6">
-        <Button
-          variant="outline"
-          className="flex items-center gap-2"
-          onClick={() => router.push('/dashboard')}
-        >
-          <ArrowLeft className="w-4 h-4" />
-          بازگشت به داشبورد
-        </Button>
-      </div>
+    <div className="container py-8">
+      <h1 className="text-2xl font-bold mb-6">احراز هویت</h1>
       
-      <h1 className="text-2xl font-bold text-dark-800 mb-6">احراز هویت</h1>
+      {error && (
+        <Alert variant="destructive" className="mb-6">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>خطا</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
       
-      {kycStatus?.status === 'verified' ? (
-        <Card className="p-6 md:p-8 bg-green-50 border-green-200">
-          <div className="flex items-center">
-            <CheckCircle className="w-10 h-10 text-green-500 ml-4" />
-            <div>
-              <h2 className="text-xl font-bold text-dark-700 mb-1">احراز هویت شما تأیید شده است</h2>
-              <p className="text-dark-500">
-                اطلاعات هویتی شما با موفقیت تأیید شده و می‌توانید از تمامی امکانات پلتفرم استفاده کنید.
+      {renderStatusMessage()}
+      
+      <Card>
+        <CardHeader>
+          <CardTitle>تایید هویت کاربر</CardTitle>
+          <CardDescription>
+            برای انجام معاملات با حجم بالا و استفاده از تمامی امکانات سایت، لازم است هویت شما تایید شود.
+          </CardDescription>
+        </CardHeader>
+        
+        <CardContent>
+          {isReady && kycStatus && kycStatus.status !== "VERIFIED" && accessToken ? (
+            <div className="min-h-[500px] border rounded-md">
+              <SumSubWebSdk
+                accessToken={accessToken}
+                expirationHandler={() => {
+                  console.log("Token expired");
+                  // Handle token expiration - you might want to refresh the token here
+                }}
+                config={{
+                  lang: "fa",
+                  email: "", // SumSub will get this from the token
+                  phone: "", // SumSub will get this from the token
+                  uiConf: {
+                    customCssStr: `
+                      .main-header, .main-menu {
+                        direction: rtl;
+                      }
+                      body {
+                        font-family: var(--font-sans), Tahoma, sans-serif;
+                      }
+                    `
+                  }
+                }}
+                options={{
+                  addViewportTag: false,
+                  adaptIframeHeight: true
+                }}
+                onMessage={handleSdkMessage}
+              />
+            </div>
+          ) : kycStatus?.status === "VERIFIED" ? (
+            <div className="flex flex-col items-center justify-center py-8">
+              <ShieldCheck className="h-16 w-16 text-green-500 mb-4" />
+              <h3 className="text-xl font-semibold mb-2">احراز هویت شما تایید شده است</h3>
+              <p className="text-gray-600 text-center">
+                شما می‌توانید از تمامی امکانات سایت استفاده کنید. با تشکر از همکاری شما.
               </p>
             </div>
-          </div>
-        </Card>
-      ) : kycStatus?.status === 'rejected' ? (
-        <div className="space-y-6">
-          <Card className="p-6 md:p-8 bg-amber-50 border-amber-200">
-            <div className="flex items-center">
-              <AlertTriangle className="w-10 h-10 text-amber-500 ml-4" />
-              <div>
-                <h2 className="text-xl font-bold text-dark-700 mb-1">احراز هویت تأیید نشد</h2>
-                <p className="text-dark-500 mb-2">
-                  متأسفانه اطلاعات هویتی شما تأیید نشده است. لطفا مجدداً تلاش کنید.
-                </p>
-                {kycStatus.rejection_reason && (
-                  <div className="bg-white rounded-lg border border-amber-200 p-3 mt-2">
-                    <p className="text-dark-600 font-medium">دلیل عدم تأیید:</p>
-                    <p className="text-dark-500">{kycStatus.rejection_reason}</p>
-                  </div>
-                )}
-              </div>
-            </div>
-          </Card>
-          
-          <Card className="p-6 md:p-8">
-            <h2 className="text-xl font-bold text-dark-700 mb-4">تلاش مجدد برای احراز هویت</h2>
-            {accessToken ? (
-              <div id="sumsub-container" ref={sumsubContainerRef} className="min-h-[500px]" />
-            ) : (
-              <div className="flex justify-center p-6">
-                <Button onClick={getAccessToken}>شروع مجدد احراز هویت</Button>
-              </div>
-            )}
-          </Card>
-        </div>
-      ) : kycStatus?.status === 'pending' ? (
-        <Card className="p-6 md:p-8 bg-blue-50 border-blue-200">
-          <div className="flex items-center">
-            <Loader2 className="w-10 h-10 text-blue-500 animate-spin ml-4" />
-            <div>
-              <h2 className="text-xl font-bold text-dark-700 mb-1">احراز هویت در حال بررسی است</h2>
-              <p className="text-dark-500">
-                اطلاعات هویتی شما ثبت شده و در حال بررسی است. این فرآیند ممکن است تا 48 ساعت کاری زمان ببرد.
-                نتیجه بررسی از طریق ایمیل و پیامک به شما اطلاع داده خواهد شد.
-              </p>
-            </div>
-          </div>
-        </Card>
-      ) : (
-        <Card className="p-6 md:p-8">
-          <h2 className="text-xl font-bold text-dark-700 mb-4">احراز هویت</h2>
-          <p className="text-dark-500 mb-6">
-            برای استفاده از امکانات کامل پلتفرم ملی‌گلد، لازم است هویت خود را تأیید کنید.
-            این فرآیند شامل آپلود مدارک شناسایی و تصویر سلفی شما می‌باشد.
-          </p>
-          
-          {accessToken ? (
-            <div id="sumsub-container" ref={sumsubContainerRef} className="min-h-[500px]" />
           ) : (
-            <div className="flex justify-center p-6">
-              <Button onClick={getAccessToken}>شروع احراز هویت</Button>
+            <div className="flex justify-center p-8">
+              <Loader2 className="h-8 w-8 animate-spin" />
             </div>
           )}
-        </Card>
-      )}
+        </CardContent>
+        
+        <CardFooter className="flex justify-between">
+          <Button variant="outline" onClick={() => router.push("/security")}>
+            بازگشت
+          </Button>
+          
+          {kycStatus?.status === "VERIFIED" && (
+            <Button variant="default" onClick={() => router.push("/dashboard")}>
+              رفتن به داشبورد
+            </Button>
+          )}
+          
+          {(kycStatus?.status === "REJECTED" || kycStatus?.status === "NOT_SUBMITTED") && (
+            <Button onClick={refreshKycStatus}>
+              بررسی مجدد وضعیت
+            </Button>
+          )}
+        </CardFooter>
+      </Card>
     </div>
   );
-} 
+};
+
+export default IdentityVerificationPage; 
