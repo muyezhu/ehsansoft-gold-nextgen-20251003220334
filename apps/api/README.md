@@ -7,6 +7,7 @@
 - **FastAPI**: Modern, high-performance API framework
 - **PostgreSQL**: Robust database with fuzzy text search via pg_trgm
 - **SQLModel**: Type-safe ORM with SQLAlchemy core
+- **Field-Level Encryption**: AES-256-GCM encryption for sensitive PII data
 
 ## Setup & Development
 
@@ -86,6 +87,39 @@ REDIS_URL=redis://localhost
 FIRST_SUPERUSER_EMAIL=admin@mail.com
 FIRST_SUPERUSER_PASSWORD=admin
 ```
+
+### Environment Variables
+
+In addition to the variables shown in the `.env` example above, the following variables are required for the encryption system:
+
+```shell
+# Required for field-level encryption of sensitive data
+ENCRYPTION_KEY=your-long-and-secure-encryption-key
+ENCRYPTION_SALT=your-encryption-salt
+```
+
+The `ENCRYPTION_KEY` should be a long, random string used as the encryption key. It's recommended to generate a secure random key for production.
+
+### Field-Level Encryption
+
+Sensitive data (such as card numbers, national IDs, etc.) is encrypted using AES-256-GCM encryption. The encryption is handled automatically by the `EncryptedField` descriptor in `app/utils/encryption.py`.
+
+Fields that are currently encrypted:
+- BankCard: card_number, sheba, expiry_date
+- KYCVerification: national_id, address, phone
+
+To use the encrypted fields in your models:
+
+```python
+from app.utils.encryption import EncryptedField
+
+class MyModel(TimeStampedModel):
+    id = fields.UUIDField(pk=True)
+    some_sensitive_field = fields.CharField(max_length=255)
+    _some_sensitive_field = EncryptedField('some_sensitive_field')
+```
+
+Then in your code, use `model._some_sensitive_field` to get the decrypted value.
 
 ### Database setup
 

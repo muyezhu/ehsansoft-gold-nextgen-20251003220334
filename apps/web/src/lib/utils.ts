@@ -6,8 +6,8 @@ import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
 /**
- * Merges class names with Tailwind CSS class merging strategy
- * Combines clsx (for conditional classes) with tailwind-merge (to handle conflicting classes)
+ * Utility function for merging class names with Tailwind CSS
+ * Combines clsx and tailwind-merge
  */
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

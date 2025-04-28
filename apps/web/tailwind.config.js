@@ -19,6 +19,8 @@ module.exports = {
       fontFamily: {
         sans: ['var(--font-inter)'],
         heading: ['var(--font-poppins)'],
+        yekan: "var(--font-yekan)",
+        inter: "var(--font-inter)",
       },
       colors: {
         border: 'hsl(var(--border))',
@@ -27,7 +29,9 @@ module.exports = {
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
         primary: {
-          DEFAULT: 'hsl(var(--primary))',
+          DEFAULT: "#FFB000",
+          light: "#FFD580",
+          dark: "#CC8C00",
           foreground: 'hsl(var(--primary-foreground))',
         },
         secondary: {
@@ -39,15 +43,22 @@ module.exports = {
           foreground: 'hsl(var(--destructive-foreground))',
         },
         success: {
-          DEFAULT: 'hsl(var(--success))',
+          DEFAULT: "#10B981",
+          light: "#D1FAE5",
           foreground: 'hsl(var(--success-foreground))',
         },
         warning: {
-          DEFAULT: 'hsl(var(--warning))',
+          DEFAULT: "#FBBF24",
+          light: "#FEF3C7",
           foreground: 'hsl(var(--warning-foreground))',
         },
+        error: {
+          DEFAULT: "#EF4444",
+          light: "#FEE2E2",
+        },
         info: {
-          DEFAULT: 'hsl(var(--info))',
+          DEFAULT: "#3B82F6",
+          light: "#DBEAFE",
           foreground: 'hsl(var(--info-foreground))',
         },
         muted: {
@@ -55,7 +66,9 @@ module.exports = {
           foreground: 'hsl(var(--muted-foreground))',
         },
         accent: {
-          DEFAULT: 'hsl(var(--accent))',
+          DEFAULT: "#333333",
+          light: "#666666",
+          dark: "#1A1A1A",
           foreground: 'hsl(var(--accent-foreground))',
         },
         popover: {
@@ -76,6 +89,14 @@ module.exports = {
           '700': 'hsl(var(--gold-700))',
           '800': 'hsl(var(--gold-800))',
           '900': 'hsl(var(--gold-900))',
+        },
+        dark: {
+          DEFAULT: "#333333",
+          200: "#4D4D4D",
+          300: "#666666",
+          400: "#999999",
+          500: "#B3B3B3",
+          900: "#E6E6E6",
         },
       },
       borderRadius: {
@@ -124,6 +145,16 @@ module.exports = {
       transitionDuration: {
         '250': '250ms',
         '350': '350ms',
+      },
+      boxShadow: {
+        card: "0px 2px 4px 0px rgba(0, 0, 0, 0.05)",
+        "card-hover": "0px 4px 8px 0px rgba(0, 0, 0, 0.1)",
+      },
+      backgroundColor: {
+        card: "rgba(255, 255, 255, 0.6)",
+      },
+      backdropFilter: {
+        card: "blur(20px)",
       },
     },
   },

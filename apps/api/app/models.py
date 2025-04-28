@@ -3,6 +3,36 @@ Tortoise ORM-based models for the API.
 """
 from tortoise import fields, models
 from app.db.models import TimeStampedModel
+from app.utils.encryption import EncryptedField
+
+
+class KYCVerification(TimeStampedModel):
+    """Model for KYC verification."""
+    
+    id = fields.UUIDField(pk=True)
+    user_id = fields.UUIDField(unique=True)
+    status = fields.CharField(max_length=20, default="PENDING")  # PENDING, VERIFIED, REJECTED
+    document_type = fields.CharField(max_length=20)  # ID_CARD, PASSPORT, DRIVER_LICENSE
+    document_front = fields.CharField(max_length=255)  # URL to front of document
+    document_back = fields.CharField(max_length=255, null=True)  # URL to back of document (optional)
+    selfie = fields.CharField(max_length=255)  # URL to selfie with document
+    rejection_reason = fields.TextField(null=True)  # Reason for rejection (if status is REJECTED)
+    
+    # Sensitive fields that need encryption
+    national_id = fields.CharField(max_length=255, null=True)
+    address = fields.CharField(max_length=255, null=True)
+    phone = fields.CharField(max_length=255, null=True)
+    
+    # Encrypted fields
+    _national_id = EncryptedField('national_id')
+    _address = EncryptedField('address')
+    _phone = EncryptedField('phone')
+    
+    class Meta:
+        table = "kyc_verifications"
+        
+    def __str__(self):
+        return f"KYC for {self.user_id} - {self.status}"
 
 
 class Page(TimeStampedModel):
@@ -126,14 +156,24 @@ class BankCard(TimeStampedModel):
     id = fields.UUIDField(pk=True)
     user_id = fields.UUIDField()
     bank_name = fields.CharField(max_length=100)
-    card_number = fields.CharField(max_length=16)
+    card_number = fields.CharField(max_length=255)  # Increased length to accommodate encrypted data
     card_holder = fields.CharField(max_length=255)
-    expiry_date = fields.CharField(max_length=5, null=True)  # Format: MM/YY
-    sheba = fields.CharField(max_length=26, null=True)
+    expiry_date = fields.CharField(max_length=255, null=True)  # Increased length for encryption
+    sheba = fields.CharField(max_length=255, null=True)  # Increased length for encryption
     is_default = fields.BooleanField(default=False)
+    
+    # Encrypted fields
+    _card_number = EncryptedField('card_number')
+    _sheba = EncryptedField('sheba')
+    _expiry_date = EncryptedField('expiry_date')
     
     class Meta:
         table = "bank_cards"
         
     def __str__(self):
-        return f"{self.bank_name} - {self.card_number[-4:]}" 
+        # Only show last 4 digits for security
+        if hasattr(self, '_card_number'):
+            card_num = self._card_number
+            if card_num and len(card_num) >= 4:
+                return f"{self.bank_name} - {card_num[-4:]}"
+        return f"{self.bank_name} - ****" 

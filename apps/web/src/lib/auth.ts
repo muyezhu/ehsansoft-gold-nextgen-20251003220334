@@ -3,6 +3,7 @@ import { NextAuthOptions } from "next-auth";
 import Auth0Provider from "next-auth/providers/auth0";
 import { JWT } from "next-auth/jwt";
 import { Session } from "next-auth";
+import { cookies } from 'next/headers';
 
 // Define user roles
 export enum UserRole {
@@ -153,4 +154,22 @@ export function getUserDisplayName(user: Session['user'] | null | undefined): st
 export async function getServerSession() {
   const { auth } = await import("~/server/auth");
   return auth();
+}
+
+/**
+ * Get the user access token from cookies
+ */
+export async function getAccessToken(): Promise<string | null> {
+  const cookieStore = cookies();
+  const token = cookieStore.get('access_token');
+  return token?.value || null;
+}
+
+/**
+ * Get the admin access token from cookies
+ */
+export async function getAdminAccessToken(): Promise<string | null> {
+  const cookieStore = cookies();
+  const token = cookieStore.get('admin_access_token');
+  return token?.value || null;
 } 

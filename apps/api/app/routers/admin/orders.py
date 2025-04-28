@@ -9,7 +9,8 @@ from uuid import uuid4
 from app.db.session import get_db
 from app.models.orders import Order, OrderStatus
 from app.models.user import User
-from app.services.auth import get_current_user, require_admin
+from app.auth.admin import require_admin, get_current_admin_user
+from app.utils.admin_audit import AdminAuditLogger
 from app.models.audit import AuditLog, AuditActionType
 
 router = APIRouter(
@@ -76,8 +77,9 @@ async def list_orders(
     to_date: Optional[datetime] = Query(None, description="Filter by end date"),
     page: int = Query(1, ge=1, description="Page number"),
     per_page: int = Query(20, ge=1, le=100, description="Items per page"),
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    current_user: User = Depends(get_current_admin_user),
+    db: AsyncSession = Depends(get_db),
+    audit: dict = Depends(AdminAuditLogger(action="LIST", resource_type="orders"))
 ):
     """
     List orders with optional filtering.
@@ -115,14 +117,19 @@ async def list_orders(
     result = await db.execute(query)
     orders = result.scalars().all()
     
-    # Log audit
-    await log_audit(
-        db=db,
-        user_id=current_user.id,
-        action=AuditActionType.ADMIN_ACTION,
-        resource_type="orders",
-        resource_id="list", 
-        description=f"Admin viewed order list with filters: status={status}, user_id={user_id}"
+    # Log audit using our new audit logger
+    filter_details = {
+        "status": status,
+        "user_id": user_id,
+        "asset": asset,
+        "order_type": order_type,
+        "from_date": from_date.isoformat() if from_date else None,
+        "to_date": to_date.isoformat() if to_date else None,
+        "page": page,
+        "per_page": per_page
+    }
+    await audit["log_audit"](
+        details=filter_details
     )
     
     # Calculate pagination metadata
@@ -145,8 +152,9 @@ async def list_orders(
 @router.get("/{order_id}", response_model=OrderResponse)
 async def get_order(
     order_id: int,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    current_user: User = Depends(get_current_admin_user),
+    db: AsyncSession = Depends(get_db),
+    audit: dict = Depends(AdminAuditLogger(action="VIEW", resource_type="order"))
 ):
     """
     Get details of a specific order.
@@ -158,19 +166,20 @@ async def get_order(
     order = result.scalar_one_or_none()
     
     if not order:
+        await audit["log_audit"](
+            resource_id=str(order_id),
+            success=False,
+            details={"error": "Order not found"}
+        )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Order not found"
         )
     
     # Log audit
-    await log_audit(
-        db=db,
-        user_id=current_user.id,
-        action=AuditActionType.ADMIN_ACTION,
-        resource_type="order",
+    await audit["log_audit"](
         resource_id=str(order.id),
-        description=f"Admin viewed order details for order #{order.id}"
+        details={"user_id": str(order.user_id)}
     )
     
     return order
@@ -180,8 +189,9 @@ async def get_order(
 async def update_order_status(
     order_id: int,
     status: OrderStatus,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    current_user: User = Depends(get_current_admin_user),
+    db: AsyncSession = Depends(get_db),
+    audit: dict = Depends(AdminAuditLogger(action="UPDATE_STATUS", resource_type="order"))
 ):
     """
     Update the status of an order.
@@ -193,6 +203,11 @@ async def update_order_status(
     order = result.scalar_one_or_none()
     
     if not order:
+        await audit["log_audit"](
+            resource_id=str(order_id),
+            success=False,
+            details={"error": "Order not found"}
+        )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Order not found"
@@ -210,13 +225,13 @@ async def update_order_status(
     await db.refresh(order)
     
     # Log audit
-    await log_audit(
-        db=db,
-        user_id=current_user.id,
-        action=AuditActionType.ADMIN_ACTION,
-        resource_type="order",
+    await audit["log_audit"](
         resource_id=str(order.id),
-        description=f"Admin updated order #{order.id} status from {old_status} to {status.value}"
+        details={
+            "old_status": old_status,
+            "new_status": status.value,
+            "user_id": str(order.user_id)
+        }
     )
     
     return order 

@@ -297,99 +297,208 @@ async def sumsub_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
     x_sumsub_signature: str = Header(None),
+    db: AsyncSession = Depends(get_db),
+    redis_client: redis.Redis = Depends(get_redis_client)
 ):
     """
-    Webhook endpoint for receiving status updates from SumSub.
+    Handle webhook notifications from SumSub.
     
-    This endpoint is called by SumSub when there is a change in the verification
-    status of an applicant.
+    This endpoint receives verification status updates from SumSub,
+    validates the signature, and updates the user's verification status.
     """
-    # Read request body
+    if not x_sumsub_signature:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing SumSub signature"
+        )
+    
+    # Read the raw request body
     body = await request.body()
+    body_str = body.decode("utf-8")
     
-    # Verify signature
-    if SUMSUB_SECRET_KEY and x_sumsub_signature:
-        signature = hmac.new(
-            SUMSUB_SECRET_KEY.encode("utf-8"),
-            body,
-            hashlib.sha256
-        ).hexdigest()
-        
-        if signature != x_sumsub_signature:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Invalid signature"
-            )
+    # Verify the signature
+    webhook_secret = settings.SUMSUB_WEBHOOK_SECRET
+    expected_signature = hmac.new(
+        webhook_secret.encode("utf-8"),
+        body,
+        hashlib.sha1
+    ).hexdigest()
     
-    # Parse event data
+    # Verify the signature from SumSub
+    if expected_signature != x_sumsub_signature:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid signature"
+        )
+    
+    # Parse the webhook payload
     try:
-        event_data = json.loads(body)
-        event = KYCWebhookEvent(**event_data)
+        payload = json.loads(body_str)
+        webhook_data = WebhookRequest(**payload)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid event data: {str(e)}"
+            detail=f"Invalid webhook payload: {str(e)}"
         )
     
-    # Process different event types
-    if event.type == "applicantReviewed":
-        # Process review result
-        review_status = event.reviewStatus
-        user_id = event.externalUserId
-        applicant_id = event.applicantId
-        
-        # Get redis client
-        redis_client = await get_redis_client()
-        
-        # Update verification status in database
-        user = await User.get(user_id)
+    # Extract necessary data
+    applicant_id = webhook_data.applicant_id
+    external_user_id = webhook_data.external_user_id
+    event_type = webhook_data.event_type
+    
+    # Log webhook received
+    print(f"Received SumSub webhook: {event_type} for applicant {applicant_id}")
+    
+    # Get verification record
+    verification = await KYCVerification.get_by_applicant_id(db, applicant_id)
+    
+    # If no verification found, check if we can find the user
+    if not verification:
+        # Create a new verification record
+        user = await User.get_by_auth0_id(db, external_user_id)
         if not user:
             return {"status": "error", "message": "User not found"}
         
-        # Update user based on review result
-        if review_status == "approved":
-            user.has_completed_kyc = True
-            user.kyc_level = 2  # Advanced level
-            await user.save()
-            
-            # Remove any rejection reason
-            await redis_client.delete(f"kyc:rejection:{applicant_id}")
-            
-            # Create notification
-            background_tasks.add_task(
-                create_notification,
-                user_id=user_id,
-                title="احراز هویت تأیید شد",
-                content="احراز هویت شما با موفقیت تأیید شد. اکنون می‌توانید از تمامی امکانات پلتفرم استفاده کنید.",
-                notification_type="kyc",
-                reference_id=str(applicant_id)
-            )
-        elif review_status == "declined":
-            user.has_completed_kyc = False
-            await user.save()
-            
-            # Store rejection reason
-            rejection_reason = "احراز هویت شما تأیید نشد. لطفاً مجدداً تلاش کنید."
-            if event.reviewResult and "moderationComment" in event.reviewResult:
-                rejection_reason = event.reviewResult["moderationComment"]
-            
-            await redis_client.set(f"kyc:rejection:{applicant_id}", rejection_reason)
-            
-            # Create notification
-            background_tasks.add_task(
-                create_notification,
-                user_id=user_id,
-                title="احراز هویت تأیید نشد",
-                content=f"احراز هویت شما تأیید نشد. دلیل: {rejection_reason}",
-                notification_type="kyc",
-                reference_id=str(applicant_id)
-            )
-        
-        # Update last updated timestamp
-        await redis_client.set(f"kyc:updated:{user_id}", datetime.now().isoformat())
+        verification = KYCVerification(
+            id=str(uuid.uuid4()),
+            user_id=user.id,
+            applicant_id=applicant_id,
+            status=KYCVerificationStatus.PENDING,
+            level_name=SumSubLevelName.BASIC_KYC
+        )
     
-    # Always return a success response to acknowledge receipt
-    return {"status": "success"}
+    # Update verification status based on event type
+    if event_type == WebhookEventType.APPLICANT_REVIEWED:
+        # Get review status
+        review_status = webhook_data.review_status
+        
+        if review_status == "completed":
+            # Check review result
+            if webhook_data.review_result and "reviewAnswer" in webhook_data.review_result:
+                review_answer = webhook_data.review_result["reviewAnswer"]
+                
+                if review_answer == "GREEN":
+                    # Verification successful
+                    verification.status = KYCVerificationStatus.VERIFIED
+                    
+                    # Update user's KYC status
+                    user = await User.get(db, verification.user_id)
+                    user.has_completed_kyc = True
+                    user.kyc_level = 1  # Basic level
+                    
+                    # Save user
+                    db.add(user)
+                    
+                    # Send success notification
+                    background_tasks.add_task(
+                        create_notification,
+                        db=db,
+                        user_id=user.id,
+                        title="احراز هویت موفق",
+                        message="احراز هویت شما با موفقیت انجام شد.",
+                        type="success",
+                        action_url="/security/identity-verification"
+                    )
+                    
+                elif review_answer == "RED":
+                    # Verification rejected
+                    verification.status = KYCVerificationStatus.REJECTED
+                    
+                    # Get rejection reason
+                    rejection_reason = webhook_data.rejection_reason or "مدارک ارسالی تایید نشد."
+                    verification.rejection_reason = rejection_reason
+                    
+                    # Update user's KYC status
+                    user = await User.get(db, verification.user_id)
+                    user.has_completed_kyc = False
+                    
+                    # Save user
+                    db.add(user)
+                    
+                    # Send rejection notification
+                    background_tasks.add_task(
+                        create_notification,
+                        db=db,
+                        user_id=user.id,
+                        title="عدم تایید احراز هویت",
+                        message=f"احراز هویت شما تایید نشد. دلیل: {rejection_reason}",
+                        type="warning",
+                        action_url="/security/identity-verification"
+                    )
+        
+    elif event_type == WebhookEventType.APPLICANT_PENDING:
+        verification.status = KYCVerificationStatus.PENDING
+    
+    elif event_type == WebhookEventType.APPLICANT_APPROVED:
+        verification.status = KYCVerificationStatus.VERIFIED
+        
+        # Update user's KYC status
+        user = await User.get(db, verification.user_id)
+        user.has_completed_kyc = True
+        user.kyc_level = 1  # Basic level
+        
+        # Save user
+        db.add(user)
+        
+        # Send success notification
+        background_tasks.add_task(
+            create_notification,
+            db=db,
+            user_id=user.id,
+            title="احراز هویت موفق",
+            message="احراز هویت شما با موفقیت انجام شد.",
+            type="success",
+            action_url="/security/identity-verification"
+        )
+    
+    elif event_type == WebhookEventType.APPLICANT_REJECTED:
+        verification.status = KYCVerificationStatus.REJECTED
+        
+        # Get rejection reason
+        rejection_reason = webhook_data.rejection_reason or "مدارک ارسالی تایید نشد."
+        verification.rejection_reason = rejection_reason
+        
+        # Update user's KYC status
+        user = await User.get(db, verification.user_id)
+        user.has_completed_kyc = False
+        
+        # Save user
+        db.add(user)
+        
+        # Send rejection notification
+        background_tasks.add_task(
+            create_notification,
+            db=db,
+            user_id=user.id,
+            title="عدم تایید احراز هویت",
+            message=f"احراز هویت شما تایید نشد. دلیل: {rejection_reason}",
+            type="warning",
+            action_url="/security/identity-verification"
+        )
+    
+    # Save verification
+    db.add(verification)
+    await db.commit()
+    
+    # Update Redis cache for faster access
+    await redis_client.set(
+        f"kyc:status:{verification.user_id}",
+        verification.status.value
+    )
+    
+    if verification.status == KYCVerificationStatus.REJECTED and verification.rejection_reason:
+        await redis_client.set(
+            f"kyc:rejection:{applicant_id}",
+            verification.rejection_reason
+        )
+    
+    # Set last updated timestamp
+    await redis_client.set(
+        f"kyc:updated:{verification.user_id}",
+        datetime.utcnow().isoformat()
+    )
+    
+    return {"status": "success", "message": "Webhook processed successfully"}
 
 @router.post("/documents", status_code=201)
 async def upload_documents(

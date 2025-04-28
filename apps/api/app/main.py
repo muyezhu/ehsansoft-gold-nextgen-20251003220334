@@ -16,6 +16,7 @@ from app.lifetime import startup, shutdown, register_startup_and_shutdown_events
 from app.core.redis import setup_redis
 from app.core.kafka import setup_kafka
 from app.core.rate_limit import add_rate_limit_headers
+from app.middleware.admin_auth import AdminAuthMiddleware
 from app.services.prices import start_price_updater, router as prices_router, run_price_updater
 from app.services.auth import router as auth_router
 from app.services.users import router as users_router
@@ -37,6 +38,8 @@ from .api.metrics import router as metrics_router, metrics_middleware
 from app.database import engine
 from app.middleware import metrics
 from app.routers import health, prices, users, wallet, orders
+from app.services import market_data, payments, admin
+from app.middleware.rate_limit import RateLimitMiddleware
 
 # Configure logging
 logging.basicConfig(
@@ -129,6 +132,9 @@ def create_app() -> FastAPI:
     # Add GZip middleware for compression
     _app.add_middleware(GZipMiddleware, minimum_size=1000)
 
+    # Add Admin Auth middleware to enforce authentication for all admin routes
+    _app.add_middleware(AdminAuthMiddleware)
+
     # Add trusted host middleware if configured
     if settings.TRUSTED_HOSTS:
         _app.add_middleware(
@@ -141,6 +147,9 @@ def create_app() -> FastAPI:
 
     # Add metrics middleware
     _app.middleware("http")(metrics_middleware)
+
+    # Add rate limiting middleware
+    _app.add_middleware(RateLimitMiddleware)
 
     # Include routers
     _app.include_router(health_router, prefix="/api/v1")
@@ -161,6 +170,9 @@ def create_app() -> FastAPI:
     _app.include_router(kyc_router, prefix="/api/v1")
     _app.include_router(v1_router, prefix="/api/v1")
     _app.include_router(metrics_router)
+    _app.include_router(market_data.router, prefix="/api/v1")
+    _app.include_router(payments.router, prefix="/api/v1")
+    _app.include_router(admin.router, prefix="/api/v1")
 
     return _app
 

@@ -12,6 +12,9 @@ import logging
 from datetime import datetime, timedelta
 from decimal import Decimal
 import redis.asyncio as redis
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
+from sqlalchemy import desc, and_
 
 from app.core.config import settings
 from app.models import Order, Notification, WalletTransaction, AutoOrder
@@ -20,6 +23,11 @@ from app.services.notifications import get_redis_conn, create_notification
 from app.middleware.auth import get_current_user
 from app.utils.order_processor import process_buy_order, process_sell_order, cancel_order
 from app.services.sse import sse_manager
+from app.db.session import get_db
+from app.models.user import User
+from app.models.orders import OrderStatus, OrderType
+from app.models.transaction import Transaction, TransactionType, TransactionStatus
+from app.models.kyc import KYCVerification, KYCVerificationStatus
 
 # Setup logging
 logger = logging.getLogger(__name__)
@@ -27,6 +35,14 @@ logger = logging.getLogger(__name__)
 # Security scheme
 security = HTTPBearer()
 router = APIRouter(prefix="/orders", tags=["orders"])
+
+# Constants
+KYC_REQUIRED_THRESHOLD = Decimal("10000.00")  # IRT threshold requiring KYC
+MIN_ORDER_AMOUNT = Decimal("100.00")  # Minimum order amount in IRT
+MAX_ORDER_AMOUNT = Decimal("1000000.00")  # Maximum order amount in IRT
+
+# Redis keys
+TRADING_STATUS_KEY = "platform:trading:status"
 
 # Order-related models
 class OrderCreate(BaseModel):
@@ -162,13 +178,52 @@ async def check_wallet_balance(user_id: str, currency: str, amount: Decimal) -> 
     # For now, always return True for demo purposes
     return True
 
+# Add a helper function to check KYC status for large transactions
+async def check_kyc_requirements(user: User, amount: Decimal, db: AsyncSession) -> bool:
+    """
+    Check if a user meets KYC requirements for a transaction.
+    
+    Args:
+        user: The user making the transaction
+        amount: The transaction amount in IRT
+        db: Database session
+        
+    Returns:
+        bool: True if KYC requirements are met, False otherwise
+        
+    Raises:
+        HTTPException: If KYC verification is required but not completed
+    """
+    # For small transactions, no KYC required
+    if amount < KYC_REQUIRED_THRESHOLD:
+        return True
+        
+    # For amounts above threshold, check if user has completed KYC
+    if user.has_completed_kyc:
+        return True
+        
+    # Check if user has any pending KYC verification
+    verification = await KYCVerification.get_by_user_id(db, user.id)
+    if verification and verification.status == KYCVerificationStatus.PENDING:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="KYC verification is pending. Please wait for approval before making large transactions."
+        )
+        
+    # No KYC or verification is rejected
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=f"KYC verification required for transactions above {KYC_REQUIRED_THRESHOLD} IRT. Please complete identity verification."
+    )
+
 @router.post("", response_model=OrderResponse, status_code=201)
 async def create_order(
     request: OrderCreate,
     background_tasks: BackgroundTasks,
     credentials: HTTPAuthorizationCredentials = Depends(security),
     hmac_signature: Optional[str] = Header(None, alias="X-MelliGold-Signature"),
-    _: None = Depends(rate_limit(max_requests=10, period=60))
+    _: None = Depends(rate_limit(max_requests=10, period=60)),
+    db: AsyncSession = Depends(get_db)
 ):
     """
     Create a new buy or sell order.
@@ -183,6 +238,62 @@ async def create_order(
     For sell orders, gold is credited after processing.
     """
     user_id = await get_user_id_from_token(credentials.credentials)
+    
+    # Get Redis client
+    from app.core.redis import get_redis_client
+    redis_client = await get_redis_client()
+    
+    # Check if trading is paused
+    trading_status_data = await redis_client.get(TRADING_STATUS_KEY)
+    if trading_status_data:
+        trading_status = json.loads(trading_status_data)
+        
+        if trading_status.get("is_paused", False):
+            restriction_level = trading_status.get("restriction_level", "full")
+            reason = trading_status.get("reason", "Trading is currently paused for maintenance.")
+            
+            # Different behavior based on restriction level
+            if restriction_level == "full":
+                # Full trading pause - reject all orders
+                raise HTTPException(
+                    status_code=503,
+                    detail=reason or "Trading is currently paused. Please try again later."
+                )
+            elif restriction_level == "read_only":
+                # Read-only mode - allow viewing but no new orders
+                raise HTTPException(
+                    status_code=403,
+                    detail="Trading is in read-only mode. You can view current orders but cannot place new ones."
+                )
+            elif restriction_level == "amount_limited":
+                # Amount-limited mode - check against max allowed amount
+                max_order_amount = Decimal(str(trading_status.get("max_order_amount", 0)))
+                
+                # Get current price if not provided
+                price = request.price
+                if price is None:
+                    if request.asset == "XAU":
+                        price = await get_current_gold_price()
+                    else:  # XAG
+                        price = await get_current_silver_price()
+                
+                # Calculate total amount
+                total_amount = request.quantity * price
+                
+                # Check if order exceeds max allowed amount
+                if total_amount > max_order_amount:
+                    raise HTTPException(
+                        status_code=403,
+                        detail=f"Trading is limited to orders below {max_order_amount} IRT. Your order of {total_amount} IRT exceeds this limit."
+                    )
+                
+                # Log that order was allowed despite trading being partially paused
+                logger.info(
+                    f"Order allowed despite trading restrictions. "
+                    f"Restriction level: {restriction_level}, "
+                    f"Max allowed: {max_order_amount}, "
+                    f"Order amount: {total_amount}"
+                )
     
     # Verify HMAC signature
     if settings.VERIFY_ORDER_SIGNATURES:
@@ -217,6 +328,10 @@ async def create_order(
         has_funds = await check_wallet_balance(user_id, "IRT", total_amount)
         if not has_funds:
             raise HTTPException(status_code=400, detail="Insufficient funds")
+    
+    # Check KYC requirements for large transactions
+    current_user = await User.get(id=user_id, db=db)
+    await check_kyc_requirements(current_user, total_amount, db)
     
     # Create order record
     order_id = uuid.uuid4()
@@ -272,10 +387,6 @@ async def create_order(
     
     # Publish to Redis queue for async processing
     try:
-        # Get Redis client
-        from app.core.redis import get_redis_client
-        redis_client = await get_redis_client()
-        
         # Publish order to the appropriate queue
         queue_key = f"queue:orders:{request.order_type}"
         await redis_client.lpush(queue_key, json.dumps(order_data))
@@ -306,6 +417,7 @@ async def create_order(
             
             # Create notification in database
             await create_notification(
+                db=db,
                 user_id=user_id,
                 title=notification_title,
                 message=notification_message,

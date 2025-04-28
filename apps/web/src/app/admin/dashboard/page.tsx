@@ -1,24 +1,28 @@
 import { Metadata } from 'next';
-import AdminDashboard from '@/components/dashboard/AdminDashboard';
-import { getSession } from '@/lib/auth';
-import { redirect } from 'next/navigation';
+import { TradingControlCard } from '@/components/admin/TradingControlCard';
+import { TradingAuditLogCard } from '@/components/admin/TradingAuditLogCard';
 
 export const metadata: Metadata = {
-  title: 'Admin Dashboard | MelliGold Trading Platform',
-  description: 'Monitor key metrics and platform activity',
+  title: 'Admin Dashboard | MelliGold',
+  description: 'Admin control panel for MelliGold platform',
 };
 
-export default async function AdminDashboardPage() {
-  const session = await getSession();
-  
-  // Check if user is authenticated and is an admin
-  if (!session || session.user.role !== 'ADMIN') {
-    redirect('/login?callbackUrl=/admin/dashboard');
-  }
-  
+export default function AdminDashboardPage() {
   return (
-    <main>
-      <AdminDashboard />
-    </main>
+    <div className="container mx-auto p-6">
+      <h1 className="text-3xl font-bold mb-6">Admin Dashboard</h1>
+      
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+        {/* Trading Control Card */}
+        <TradingControlCard className="shadow-md" />
+        
+        {/* Add more admin cards here */}
+      </div>
+      
+      {/* Trading Audit Log Card (spans full width) */}
+      <div className="mt-8">
+        <TradingAuditLogCard className="shadow-md" />
+      </div>
+    </div>
   );
 } 
