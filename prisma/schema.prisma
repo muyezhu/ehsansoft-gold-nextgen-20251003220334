@@ -102,6 +102,9 @@ model User {
   
   // Admin Dashboard Settings
   adminDashboardSettings AdminDashboardSettings?
+  
+  // User Dashboard Settings
+  userDashboardSettings UserDashboardSettings?
 }
 
 // Two-Factor Authentication model
@@ -133,4 +136,17 @@ model AdminDashboardSettings {
   user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("admin_dashboard_settings")
+}
+
+// User Dashboard Settings for personalized widgets
+model UserDashboardSettings {
+  id             String         @id @default(cuid())
+  userId         String         @unique
+  widgetsConfig  String         @db.Text // JSON string of widget configuration
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_dashboard_settings")
 } 

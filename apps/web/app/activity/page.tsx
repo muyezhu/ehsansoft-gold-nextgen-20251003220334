@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Navbar } from "../../components/Navbar";
-import { Sidebar } from "../../components/Sidebar";
+import Navbar from "../../components/Navbar";
+import Sidebar from "../../components/Sidebar";
 import { AlertCircle, ArrowDown, ArrowUp, Calendar, Download, Filter, Search } from "lucide-react";
 
 export default function ActivityReportPage() {

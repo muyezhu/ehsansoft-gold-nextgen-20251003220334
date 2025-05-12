@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Navbar } from "../../components/Navbar";
-import { Sidebar } from "../../components/Sidebar";
+import Navbar from "../../components/Navbar";
+import Sidebar from "../../components/Sidebar";
 import { CreditCard, PlusCircle, Trash2, CheckCircle, AlertCircle, Loader2 } from "lucide-react";
 
 export default function CardsPage() {

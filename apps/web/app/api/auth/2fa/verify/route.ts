@@ -1,108 +1,96 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { twoFactorService } from '../../../../../lib/services/twoFactorService';
-import { getSession } from '@auth0/nextjs-auth0/edge';
-import { prisma } from '../../../../../lib/db';
+import { getServerSession } from 'next-auth';
+import { prisma } from '@/lib/db';
+import { authOptions } from '@/lib/auth';
+import { verifyTOTP, generateRecoveryCodes } from '@/lib/mfa';
 
+/**
+ * POST /api/auth/2fa/verify
+ * Verify the 2FA code and enable 2FA if valid
+ */
 export async function POST(req: NextRequest) {
   try {
-    // Get the authenticated user
-    const session = await getSession();
-    const user = session?.user;
+    const session = await getServerSession(authOptions);
     
-    if (!user || !user.sub) {
+    if (!session?.user?.id) {
       return NextResponse.json(
         { error: 'Authentication required' },
         { status: 401 }
       );
     }
     
-    // Parse the request body
-    const body = await req.json();
-    const { token, method = 'APP' } = body;
+    const { code } = await req.json();
     
-    if (!token) {
+    if (!code || typeof code !== 'string' || code.length !== 6) {
       return NextResponse.json(
-        { error: 'Verification token is required' },
+        { error: 'Invalid verification code' },
         { status: 400 }
       );
     }
     
-    // Get user from database
-    const dbUser = await prisma.user.findUnique({
-      where: { auth0Id: user.sub },
-      select: { 
-        id: true, 
-        twoFactorEnabled: true, 
-        twoFactorSecret: true, 
-        tempTwoFactorSecret: true 
-      }
+    const userId = session.user.id;
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        twoFactorEnabled: true,
+        twoFactorSecret: true,
+      },
     });
     
-    if (!dbUser) {
+    if (!user) {
       return NextResponse.json(
         { error: 'User not found' },
         { status: 404 }
       );
     }
-
-    let ip = req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || 'unknown';
-    if (Array.isArray(ip)) {
-      ip = ip[0];
-    }
     
-    const userAgent = req.headers.get('user-agent') || 'unknown';
-    
-    // Verify the token against the stored secret
-    const secret = dbUser.twoFactorEnabled
-      ? dbUser.twoFactorSecret
-      : dbUser.tempTwoFactorSecret;
-    
-    if (!secret) {
+    // Check if 2FA is already enabled
+    if (user.twoFactorEnabled) {
       return NextResponse.json(
-        { error: 'Two-factor setup not initiated' },
+        { error: 'Two-factor authentication is already enabled' },
         { status: 400 }
       );
     }
     
-    // Verify token
-    const isValid = twoFactorService.verifyToken(secret, token);
+    // Check if we have a secret
+    if (!user.twoFactorSecret) {
+      return NextResponse.json(
+        { error: 'Two-factor authentication setup not initialized' },
+        { status: 400 }
+      );
+    }
     
-    // Log the attempt
-    await twoFactorService.logAuthAttempt(dbUser.id, ip as string, userAgent, isValid);
+    // Verify the code
+    const isValid = verifyTOTP(code, user.twoFactorSecret);
     
     if (!isValid) {
       return NextResponse.json(
-        { error: 'Invalid verification token' },
+        { error: 'Invalid verification code' },
         { status: 400 }
       );
     }
     
-    // If 2FA is not enabled yet, enable it
-    if (!dbUser.twoFactorEnabled) {
-      const recoveryCodes = await twoFactorService.enableTwoFactor(dbUser.id, secret, method);
-      
-      return NextResponse.json({
-        success: true,
-        message: 'Two-factor authentication enabled successfully',
-        recoveryCodes
-      });
-    }
+    // Generate recovery codes
+    const recoveryCodes = generateRecoveryCodes();
     
-    // Update last verified timestamp
+    // Enable 2FA and store recovery codes
     await prisma.user.update({
-      where: { id: dbUser.id },
-      data: { twoFactorLastVerified: new Date() }
+      where: { id: userId },
+      data: {
+        twoFactorEnabled: true,
+        twoFactorRecoveryCodes: recoveryCodes,
+      },
     });
     
     return NextResponse.json({
       success: true,
-      message: 'Verification successful'
+      recoveryCodes,
     });
-    
   } catch (error) {
-    console.error('Error verifying 2FA token:', error);
+    console.error('Error verifying 2FA:', error);
     return NextResponse.json(
-      { error: 'Failed to verify token' },
+      { error: 'Failed to verify two-factor authentication' },
       { status: 500 }
     );
   }

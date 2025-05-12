@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { Navbar } from "../../components/Navbar";
-import { Sidebar } from "../../components/Sidebar";
+import Navbar from "../../components/Navbar";
+import Sidebar from "../../components/Sidebar";
 import { MapPin, Phone, Mail, MessageSquare, Check, Loader2 } from "lucide-react";
 import Link from "next/link";
 

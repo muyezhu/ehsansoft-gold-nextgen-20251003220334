@@ -1,65 +1,63 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Input } from '../ui/Input';
+'use client';
 
-type VerificationCodeInputProps = {
+import { useRef, useState, useEffect, KeyboardEvent, ClipboardEvent } from 'react';
+import { Input } from '@/components/ui/input';
+
+export interface VerificationCodeInputProps {
   length?: number;
-  onComplete: (code: string) => void;
+  onChange: (code: string) => void;
+  autoFocus?: boolean;
+  className?: string;
   disabled?: boolean;
-};
+}
 
 export function VerificationCodeInput({
   length = 6,
-  onComplete,
-  disabled = false,
+  onChange,
+  autoFocus = true,
+  className = '',
+  disabled = false
 }: VerificationCodeInputProps) {
   const [code, setCode] = useState<string[]>(Array(length).fill(''));
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
-  
-  // Initialize the refs array
+
   useEffect(() => {
+    // Initialize refs array
     inputRefs.current = inputRefs.current.slice(0, length);
-  }, [length]);
-  
-  // Focus first input on mount
-  useEffect(() => {
-    if (!disabled && inputRefs.current[0]) {
+    
+    // Auto-focus the first input when component mounts
+    if (autoFocus && inputRefs.current[0]) {
       inputRefs.current[0].focus();
     }
-  }, [disabled]);
-  
-  // Handle input change
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>, index: number) => {
-    const value = e.target.value;
-    
-    // Only accept numbers
-    if (!/^[0-9]*$/.test(value)) return;
-    
-    // Update the code array
+  }, [length, autoFocus]);
+
+  useEffect(() => {
+    // Notify parent component when code changes
+    onChange(code.join(''));
+  }, [code, onChange]);
+
+  const handleChange = (value: string, index: number) => {
+    // Only allow digits
+    if (!/^\d*$/.test(value)) return;
+
     const newCode = [...code];
-    
-    // Take only the last character if multiple were pasted
-    newCode[index] = value.substring(value.length - 1);
+    // Keep only the first character if multiple were somehow entered
+    newCode[index] = value.substring(0, 1);
     setCode(newCode);
-    
-    // Auto-focus next input
+
+    // Auto advance to next input when a digit is entered
     if (value && index < length - 1 && inputRefs.current[index + 1]) {
       inputRefs.current[index + 1].focus();
     }
-    
-    // Call onComplete callback if all digits are filled
-    if (newCode.every(digit => digit !== '')) {
-      onComplete(newCode.join(''));
-    }
   };
-  
-  // Handle key down events
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>, index: number) => {
-    // Move focus to previous input on backspace if current input is empty
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>, index: number) => {
+    // Handle backspace - move to previous input if current is empty
     if (e.key === 'Backspace' && !code[index] && index > 0 && inputRefs.current[index - 1]) {
       inputRefs.current[index - 1].focus();
     }
     
-    // Move focus on arrow keys
+    // Handle arrow keys for navigation
     if (e.key === 'ArrowLeft' && index > 0 && inputRefs.current[index - 1]) {
       e.preventDefault();
       inputRefs.current[index - 1].focus();
@@ -70,52 +68,48 @@ export function VerificationCodeInput({
       inputRefs.current[index + 1].focus();
     }
   };
-  
-  // Handle paste event
-  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>, index: number) => {
+
+  const handlePaste = (e: ClipboardEvent<HTMLInputElement>) => {
     e.preventDefault();
     const pastedData = e.clipboardData.getData('text/plain').trim();
     
-    // Only accept numbers
-    if (!/^[0-9]*$/.test(pastedData)) return;
+    // Only process if the pasted content looks like a verification code
+    if (!/^\d+$/.test(pastedData)) return;
+    
+    const pastedCode = pastedData.substring(0, length).split('');
+    const newCode = [...code];
     
     // Fill the code array with pasted digits
-    const newCode = [...code];
-    for (let i = 0; i < Math.min(pastedData.length, length - index); i++) {
-      newCode[index + i] = pastedData[i];
+    for (let i = 0; i < pastedCode.length; i++) {
+      newCode[i] = pastedCode[i];
     }
     
     setCode(newCode);
     
-    // Focus the appropriate input
-    const focusIndex = Math.min(index + pastedData.length, length - 1);
-    if (inputRefs.current[focusIndex]) {
-      inputRefs.current[focusIndex].focus();
-    }
-    
-    // Call onComplete callback if all digits are filled
-    if (newCode.every(digit => digit !== '')) {
-      onComplete(newCode.join(''));
+    // Focus the next empty input or the last one
+    const lastFilledIndex = Math.min(pastedCode.length, length - 1);
+    if (inputRefs.current[lastFilledIndex]) {
+      inputRefs.current[lastFilledIndex].focus();
     }
   };
-  
+
   return (
-    <div className="flex gap-2 justify-center">
-      {Array.from({ length }, (_, index) => (
+    <div className={`flex items-center justify-between gap-2 ${className}`}>
+      {Array.from({ length }).map((_, index) => (
         <Input
           key={index}
-          ref={el => (inputRefs.current[index] = el)}
+          ref={el => inputRefs.current[index] = el}
           type="text"
-          value={code[index]}
-          onChange={e => handleChange(e, index)}
-          onKeyDown={e => handleKeyDown(e, index)}
-          onPaste={e => handlePaste(e, index)}
-          maxLength={1}
-          className="w-12 h-12 text-center text-lg font-mono"
           inputMode="numeric"
-          autoComplete="one-time-code"
+          pattern="\d*"
+          maxLength={1}
+          value={code[index] || ''}
+          onChange={e => handleChange(e.target.value, index)}
+          onKeyDown={e => handleKeyDown(e, index)}
+          onPaste={handlePaste}
+          className="w-12 h-12 text-center text-xl font-medium"
           disabled={disabled}
-          aria-label={`Digit ${index + 1}`}
+          aria-label={`Digit ${index + 1} of verification code`}
         />
       ))}
     </div>

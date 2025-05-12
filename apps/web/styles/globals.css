@@ -1,0 +1,142 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    /* Base colors */
+    --background: 0 0% 100%;
+    --foreground: 222.2 84% 4.9%;
+
+    /* Card colors */
+    --card: 0 0% 100%;
+    --card-foreground: 222.2 84% 4.9%;
+    
+    /* Popover colors */
+    --popover: 0 0% 100%;
+    --popover-foreground: 222.2 84% 4.9%;
+    
+    /* Primary colors */
+    --primary: 47 95% 50%;
+    --primary-foreground: 210 40% 98%;
+    
+    /* Secondary colors */
+    --secondary: 210 40% 96.1%;
+    --secondary-foreground: 222.2 47.4% 11.2%;
+    
+    /* Muted colors */
+    --muted: 210 40% 96.1%;
+    --muted-foreground: 215.4 16.3% 46.9%;
+    
+    /* Accent colors */
+    --accent: 47 95% 97%;
+    --accent-foreground: 47 95% 10%;
+    
+    /* Destructive colors */
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 210 40% 98%;
+
+    /* Success colors */
+    --success: 142 76% 36%;
+    --success-foreground: 210 40% 98%;
+    
+    /* Warning colors */
+    --warning: 38 92% 50%;
+    --warning-foreground: 210 40% 98%;
+    
+    /* Info colors */
+    --info: 217 91% 60%;
+    --info-foreground: 210 40% 98%;
+    
+    /* Border */
+    --border: 214.3 31.8% 91.4%;
+    
+    /* Input */
+    --input: 214.3 31.8% 91.4%;
+    
+    /* Ring colors */
+    --ring: 47 95% 50%;
+    
+    /* Gold theme specific */
+    --gold-100: 50 100% 95%;
+    --gold-200: 50 100% 90%;
+    --gold-300: 50 100% 80%;
+    --gold-400: 49 100% 70%;
+    --gold-500: 47 95% 50%;
+    --gold-600: 41 90% 45%;
+    --gold-700: 36 85% 40%;
+    --gold-800: 32 80% 30%;
+    --gold-900: 28 75% 25%;
+
+    /* Radius */
+    --radius: 0.5rem;
+  }
+ 
+  .dark {
+    /* Base colors */
+    --background: 222.2 84% 4.9%;
+    --foreground: 210 40% 98%;
+    
+    /* Card colors */
+    --card: 222.2 84% 8%;
+    --card-foreground: 210 40% 98%;
+    
+    /* Popover colors */
+    --popover: 222.2 84% 8%;
+    --popover-foreground: 210 40% 98%;
+    
+    /* Primary colors - gold themed */
+    --primary: 47 85% 50%;
+    --primary-foreground: 222.2 47.4% 11.2%;
+    
+    /* Secondary colors */
+    --secondary: 217.2 32.6% 17.5%;
+    --secondary-foreground: 210 40% 98%;
+    
+    /* Muted colors */
+    --muted: 217.2 32.6% 17.5%;
+    --muted-foreground: 215 20.2% 65.1%;
+    
+    /* Accent colors */
+    --accent: 47 75% 15%;
+    --accent-foreground: 47 95% 70%;
+    
+    /* Destructive colors */
+    --destructive: 0 62.8% 50.6%;
+    --destructive-foreground: 210 40% 98%;
+
+    /* Success colors */
+    --success: 142 76% 36%;
+    --success-foreground: 210 40% 98%;
+    
+    /* Warning colors */
+    --warning: 38 92% 50%;
+    --warning-foreground: 210 40% 98%;
+    
+    /* Info colors */
+    --info: 217 91% 60%;
+    --info-foreground: 210 40% 98%;
+    
+    /* Border */
+    --border: 217.2 32.6% 17.5%;
+    
+    /* Input */
+    --input: 217.2 32.6% 17.5%;
+    
+    /* Ring colors */
+    --ring: 47 95% 50%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+}
+
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+}

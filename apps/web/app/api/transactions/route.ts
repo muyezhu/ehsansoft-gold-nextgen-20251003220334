@@ -2,6 +2,7 @@ import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { Database } from '../../../lib/supabase/database.types';
+import { TransactionPubSub } from '@/lib/services/transaction-pubsub';
 
 // GET transaction history
 export async function GET(request: Request) {
@@ -188,33 +189,54 @@ export async function POST(request: Request) {
     }
     
     if (type === 'buy') {
-      // Add to gold balance (cash amount divided by gold price gives gold amount)
-      const goldAmount = Number(amount) / Number(gold_price);
+      // Calculate gold amount based on price
+      const goldAmount = amount / gold_price;
       newGoldBalance += goldAmount;
     }
-    else if (type === 'sell' || type === 'delivery') {
-      // Subtract from gold balance
-      newGoldBalance -= Number(amount);
+    else if (type === 'sell') {
+      // Gold amount is directly specified in the transaction
+      newGoldBalance -= amount;
     }
     
-    // Update the wallet with new balances
+    // Update wallet balances
     const { error: walletUpdateError } = await supabase
       .from('wallets')
-      .update({ 
+      .update({
         cash_balance: newCashBalance,
         gold_balance: newGoldBalance,
-        updated_at: timestamp 
+        updated_at: timestamp
       })
       .eq('user_id', userId);
     
     if (walletUpdateError) throw walletUpdateError;
+
+    // Publish real-time transaction update
+    await TransactionPubSub.publishTransaction(userId, {
+      id: transaction.id,
+      userId: transaction.user_id,
+      type: transaction.type,
+      amount: transaction.amount,
+      currency: transaction.type === 'buy' || transaction.type === 'sell' ? 'GOLD' : 'FIAT',
+      status: transaction.status,
+      reference: transaction.description,
+      createdAt: transaction.created_at,
+      updatedAt: transaction.updated_at,
+      metadata: {
+        goldPrice: transaction.gold_price,
+        fee: transaction.fee
+      }
+    }, 'create');
     
+    // Return the created transaction
     return NextResponse.json({
-      success: true,
-      transaction
+      transaction,
+      wallet: {
+        cash_balance: newCashBalance,
+        gold_balance: newGoldBalance
+      }
     });
   } catch (error) {
-    console.error('Error in transaction operation:', error);
-    return NextResponse.json({ error: 'Failed to complete transaction' }, { status: 500 });
+    console.error('Error in transaction processing:', error);
+    return NextResponse.json({ error: 'Transaction creation failed' }, { status: 500 });
   }
 } 

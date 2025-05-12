@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Navbar } from "../../../components/Navbar";
-import { Sidebar } from "../../../components/Sidebar";
+import Navbar from "../../../components/Navbar";
+import Sidebar from "../../../components/Sidebar";
 import { Plus, Copy, CreditCard, CheckCircle, AlertCircle, Loader2 } from "lucide-react";
 import { useSupabase } from "../../../hooks/useSupabase";
 import { useNotifications } from "../../../components/Notification";

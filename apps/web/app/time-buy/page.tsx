@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Navbar } from "../../components/Navbar";
-import { Sidebar } from "../../components/Sidebar";
+import Navbar from "../../components/Navbar";
+import Sidebar from "../../components/Sidebar";
 import { Calendar, Clock, DollarSign, TrendingUp, AlertCircle, ArrowLeftRight, Loader2 } from "lucide-react";
 
 export default function TimeBuyPage() {

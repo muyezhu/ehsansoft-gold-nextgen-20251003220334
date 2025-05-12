@@ -1,254 +1,128 @@
-import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Transaction, TransactionsResponse, WalletBalance, depositFunds, getTransactionHistory, getWalletBalance, withdrawFunds } from '@/lib/api/wallet';
+import { useState } from 'react';
+import { toast } from '@/components/ui/use-toast';
 
-interface WalletData {
-  irt_wallet: {
-    balance: number;
-    available_balance: number;
-    pending_deposits: number;
-  };
-  gold_wallet: {
-    balance_grams: number;
-    balance_sout: number;
-    current_value: number;
-  };
+// Query keys
+export const walletKeys = {
+  all: ['wallet'] as const,
+  balance: () => [...walletKeys.all, 'balance'] as const,
+  transactions: (params?: { page?: number; pageSize?: number }) => 
+    [...walletKeys.all, 'transactions', params] as const,
+};
+
+/**
+ * Hook for accessing and managing wallet balance
+ */
+export function useWalletBalance() {
+  return useQuery<WalletBalance, Error>(
+    walletKeys.balance(),
+    () => getWalletBalance(),
+    {
+      staleTime: 30000, // Consider data fresh for 30 seconds
+      refetchOnWindowFocus: true,
+      retry: 3,
+    }
+  );
 }
 
-interface Transaction {
-  id: string;
-  type: "deposit" | "withdraw" | "buy" | "sell";
-  amount: number;
-  status: "pending" | "completed" | "failed";
-  date: string;
-  price?: number; // For gold transactions
-}
-
-interface WalletError {
-  message: string;
-}
-
-interface WalletResponse {
-  success: boolean;
-  error?: WalletError;
-}
-
-export function useWallet() {
-  const [walletData, setWalletData] = useState<WalletData>({
-    irt_wallet: {
-      balance: 12500000,
-      available_balance: 12000000,
-      pending_deposits: 500000,
-    },
-    gold_wallet: {
-      balance_grams: 2.545,
-      balance_sout: 2545,
-      current_value: 8500000,
-    },
-  });
-
-  const [transactions, setTransactions] = useState<Transaction[]>([
+/**
+ * Hook for fetching transaction history with pagination
+ */
+export function useTransactionHistory(page = 1, pageSize = 10) {
+  const [totalPages, setTotalPages] = useState(1);
+  
+  const query = useQuery<TransactionsResponse, Error>(
+    walletKeys.transactions({ page, pageSize }),
+    () => getTransactionHistory(page, pageSize),
     {
-      id: "1",
-      type: "deposit",
-      amount: 5000000,
-      status: "completed",
-      date: "1402/08/15",
-    },
-    {
-      id: "2",
-      type: "withdraw",
-      amount: 2000000,
-      status: "completed",
-      date: "1402/08/14",
-    },
-    {
-      id: "3",
-      type: "buy",
-      amount: 0.5,
-      price: 2500000,
-      status: "completed",
-      date: "1402/08/15",
-    },
-    {
-      id: "4",
-      type: "sell",
-      amount: 0.25,
-      price: 1200000,
-      status: "completed",
-      date: "1402/08/14",
-    },
-  ]);
-
-  const deposit = async (amount: number): Promise<WalletResponse> => {
-    try {
-      // TODO: Implement API call
-      setWalletData((prev) => ({
-        ...prev,
-        irt_wallet: {
-          ...prev.irt_wallet,
-          balance: prev.irt_wallet.balance + amount,
-          pending_deposits: prev.irt_wallet.pending_deposits + amount,
-        },
-      }));
-
-      setTransactions((prev) => [
-        {
-          id: String(Date.now()),
-          type: "deposit",
-          amount,
-          status: "pending",
-          date: new Date().toLocaleDateString("fa-IR"),
-        },
-        ...prev,
-      ]);
-
-      return { success: true };
-    } catch (error) {
-      return { 
-        success: false, 
-        error: { 
-          message: error instanceof Error ? error.message : "خطا در انجام عملیات" 
-        } 
-      };
+      keepPreviousData: true,
+      staleTime: 30000,
+      onSuccess: (data) => {
+        const total = Math.ceil(data.totalCount / pageSize);
+        setTotalPages(total > 0 ? total : 1);
+      },
     }
-  };
-
-  const withdraw = async (amount: number): Promise<WalletResponse> => {
-    try {
-      if (amount > walletData.irt_wallet.available_balance) {
-        throw new Error("موجودی کافی نیست");
-      }
-
-      // TODO: Implement API call
-      setWalletData((prev) => ({
-        ...prev,
-        irt_wallet: {
-          ...prev.irt_wallet,
-          balance: prev.irt_wallet.balance - amount,
-          available_balance: prev.irt_wallet.available_balance - amount,
-        },
-      }));
-
-      setTransactions((prev) => [
-        {
-          id: String(Date.now()),
-          type: "withdraw",
-          amount,
-          status: "completed",
-          date: new Date().toLocaleDateString("fa-IR"),
-        },
-        ...prev,
-      ]);
-
-      return { success: true };
-    } catch (error) {
-      return { 
-        success: false, 
-        error: { 
-          message: error instanceof Error ? error.message : "خطا در انجام عملیات" 
-        } 
-      };
-    }
-  };
-
-  const buyGold = async (amount: number, price: number): Promise<WalletResponse> => {
-    try {
-      const totalCost = amount * price;
-      if (totalCost > walletData.irt_wallet.available_balance) {
-        throw new Error("موجودی کافی نیست");
-      }
-
-      // TODO: Implement API call
-      setWalletData((prev) => ({
-        ...prev,
-        irt_wallet: {
-          ...prev.irt_wallet,
-          balance: prev.irt_wallet.balance - totalCost,
-          available_balance: prev.irt_wallet.available_balance - totalCost,
-        },
-        gold_wallet: {
-          ...prev.gold_wallet,
-          balance_grams: prev.gold_wallet.balance_grams + amount,
-          balance_sout: prev.gold_wallet.balance_sout + amount * 1000,
-          current_value: prev.gold_wallet.current_value + totalCost,
-        },
-      }));
-
-      setTransactions((prev) => [
-        {
-          id: String(Date.now()),
-          type: "buy",
-          amount,
-          price,
-          status: "completed",
-          date: new Date().toLocaleDateString("fa-IR"),
-        },
-        ...prev,
-      ]);
-
-      return { success: true };
-    } catch (error) {
-      return { 
-        success: false, 
-        error: { 
-          message: error instanceof Error ? error.message : "خطا در انجام عملیات" 
-        } 
-      };
-    }
-  };
-
-  const sellGold = async (amount: number, price: number): Promise<WalletResponse> => {
-    try {
-      if (amount > walletData.gold_wallet.balance_grams) {
-        throw new Error("موجودی طلای کافی نیست");
-      }
-
-      const totalValue = amount * price;
-
-      // TODO: Implement API call
-      setWalletData((prev) => ({
-        ...prev,
-        irt_wallet: {
-          ...prev.irt_wallet,
-          balance: prev.irt_wallet.balance + totalValue,
-          available_balance: prev.irt_wallet.available_balance + totalValue,
-        },
-        gold_wallet: {
-          ...prev.gold_wallet,
-          balance_grams: prev.gold_wallet.balance_grams - amount,
-          balance_sout: prev.gold_wallet.balance_sout - amount * 1000,
-          current_value: prev.gold_wallet.current_value - totalValue,
-        },
-      }));
-
-      setTransactions((prev) => [
-        {
-          id: String(Date.now()),
-          type: "sell",
-          amount,
-          price,
-          status: "completed",
-          date: new Date().toLocaleDateString("fa-IR"),
-        },
-        ...prev,
-      ]);
-
-      return { success: true };
-    } catch (error) {
-      return { 
-        success: false, 
-        error: { 
-          message: error instanceof Error ? error.message : "خطا در انجام عملیات" 
-        } 
-      };
-    }
-  };
-
+  );
+  
   return {
-    walletData,
-    transactions,
-    deposit,
-    withdraw,
-    buyGold,
-    sellGold,
+    ...query,
+    page,
+    pageSize,
+    totalPages,
+    hasNextPage: page < totalPages,
+    hasPreviousPage: page > 1,
+    nextPage: () => Math.min(page + 1, totalPages),
+    previousPage: () => Math.max(page - 1, 1),
   };
+}
+
+/**
+ * Hook for depositing funds into the wallet
+ */
+export function useDeposit() {
+  const queryClient = useQueryClient();
+  
+  return useMutation<
+    Transaction,
+    Error,
+    { amount: number; currency: 'GOLD' | 'FIAT' }
+  >(
+    ({ amount, currency }) => depositFunds(amount, currency),
+    {
+      onSuccess: () => {
+        // Invalidate wallet balance query to refetch updated balance
+        queryClient.invalidateQueries(walletKeys.balance());
+        // Show success message
+        toast({
+          title: 'Deposit successful',
+          description: 'Your funds have been added to your wallet.',
+          variant: 'default',
+        });
+      },
+      onError: (error) => {
+        // Show error message
+        toast({
+          title: 'Deposit failed',
+          description: error.message || 'Unable to deposit funds. Please try again.',
+          variant: 'destructive',
+        });
+      },
+    }
+  );
+}
+
+/**
+ * Hook for withdrawing funds from the wallet
+ */
+export function useWithdraw() {
+  const queryClient = useQueryClient();
+  
+  return useMutation<
+    Transaction,
+    Error,
+    { amount: number; currency: 'GOLD' | 'FIAT'; address?: string }
+  >(
+    ({ amount, currency, address }) => withdrawFunds(amount, currency, address),
+    {
+      onSuccess: () => {
+        // Invalidate wallet balance query to refetch updated balance
+        queryClient.invalidateQueries(walletKeys.balance());
+        // Show success message
+        toast({
+          title: 'Withdrawal initiated',
+          description: 'Your withdrawal request has been submitted.',
+          variant: 'default',
+        });
+      },
+      onError: (error) => {
+        // Show error message
+        toast({
+          title: 'Withdrawal failed',
+          description: error.message || 'Unable to process withdrawal. Please try again.',
+          variant: 'destructive',
+        });
+      },
+    }
+  );
 } 

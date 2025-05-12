@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Navbar } from "../../components/Navbar";
-import { Sidebar } from "../../components/Sidebar";
+import Navbar from "../../components/Navbar";
+import Sidebar from "../../components/Sidebar";
 import { Search, Clock, ArrowLeft, Calendar, User, MessageCircle, Tag } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";

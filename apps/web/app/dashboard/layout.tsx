@@ -1,6 +1,6 @@
 import { Breadcrumb } from "../../components/dashboard/Breadcrumb";
-import { Sidebar } from "../../components/dashboard/Sidebar";
-import { Navbar } from "../../components/dashboard/Navbar";
+import Sidebar from "../../components/dashboard/Sidebar";
+import Navbar from "../../components/dashboard/Navbar";
 import { DashboardHeader } from "../../components/dashboard/Header";
 
 export default function DashboardLayout({

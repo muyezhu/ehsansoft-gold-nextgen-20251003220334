@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Navbar } from "../../components/Navbar";
-import { Sidebar } from "../../components/Sidebar";
+import Navbar from "../../components/Navbar";
+import Sidebar from "../../components/Sidebar";
 import { MessageSquare, Plus, Check, AlertCircle, Loader2, Clock, ChevronDown, ChevronUp } from "lucide-react";
 
 export default function TicketPage() {

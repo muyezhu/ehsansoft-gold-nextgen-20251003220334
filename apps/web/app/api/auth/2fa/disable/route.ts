@@ -1,82 +1,84 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { twoFactorService } from '../../../../../lib/services/twoFactorService';
-import { getSession } from '../../../../../lib/auth';
-import { prisma } from '../../../../../lib/db';
+import { getServerSession } from 'next-auth';
+import { prisma } from '@/lib/db';
+import { authOptions } from '@/lib/auth';
 
+/**
+ * POST /api/auth/2fa/disable
+ * Disable two-factor authentication for the authenticated user
+ */
 export async function POST(req: NextRequest) {
   try {
-    // Get the authenticated user
-    const session = await getSession();
-    const user = session?.user;
+    const session = await getServerSession(authOptions);
     
-    if (!user || !user.sub) {
+    if (!session?.user?.id) {
       return NextResponse.json(
         { error: 'Authentication required' },
         { status: 401 }
       );
     }
     
-    // Parse the request body
-    const body = await req.json();
-    const { token, recoveryCode } = body;
+    // Require confirmation of password or current 2FA code for disabling
+    const { code } = await req.json();
     
-    if (!token && !recoveryCode) {
+    if (!code) {
       return NextResponse.json(
-        { error: 'Verification token or recovery code is required' },
+        { error: 'Verification code required to disable 2FA' },
         { status: 400 }
       );
     }
     
-    // Get user from database
-    const dbUser = await prisma.user.findUnique({
-      where: { auth0Id: user.sub },
-      select: { 
-        id: true, 
-        twoFactorEnabled: true, 
+    const userId = session.user.id;
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        twoFactorEnabled: true,
         twoFactorSecret: true,
-        twoFactorRecoveryCodes: true
-      }
+      },
     });
     
-    if (!dbUser) {
+    if (!user) {
       return NextResponse.json(
         { error: 'User not found' },
         { status: 404 }
       );
     }
     
-    // Check if 2FA is enabled
-    if (!dbUser.twoFactorEnabled) {
+    // Check if 2FA is already disabled
+    if (!user.twoFactorEnabled) {
       return NextResponse.json(
         { error: 'Two-factor authentication is not enabled' },
         { status: 400 }
       );
     }
     
-    let isAuthenticated = false;
+    // Verify the code (in a production app, you might want to verify code or password)
+    // This is a simplified version
+    const { verifyTOTP } = await import('@/lib/mfa');
+    const isValid = user.twoFactorSecret && verifyTOTP(code, user.twoFactorSecret);
     
-    // Verify using token or recovery code
-    if (token && dbUser.twoFactorSecret) {
-      isAuthenticated = twoFactorService.verifyToken(dbUser.twoFactorSecret, token);
-    } else if (recoveryCode) {
-      isAuthenticated = await twoFactorService.verifyRecoveryCode(dbUser.id, recoveryCode);
-    }
-    
-    if (!isAuthenticated) {
+    if (!isValid) {
       return NextResponse.json(
-        { error: 'Invalid verification token or recovery code' },
+        { error: 'Invalid verification code' },
         { status: 400 }
       );
     }
     
     // Disable 2FA
-    await twoFactorService.disableTwoFactor(dbUser.id);
+    await prisma.user.update({
+      where: { id: userId },
+      data: {
+        twoFactorEnabled: false,
+        twoFactorSecret: null,
+        twoFactorRecoveryCodes: null,
+      },
+    });
     
     return NextResponse.json({
       success: true,
-      message: 'Two-factor authentication disabled successfully'
+      message: 'Two-factor authentication has been disabled',
     });
-    
   } catch (error) {
     console.error('Error disabling 2FA:', error);
     return NextResponse.json(

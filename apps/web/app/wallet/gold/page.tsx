@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Navbar } from "../../../components/Navbar";
-import { Sidebar } from "../../../components/Sidebar";
+import Navbar from "../../../components/Navbar";
+import Sidebar from "../../../components/Sidebar";
 import { useSupabase } from "../../../hooks/useSupabase";
 import { ArrowUp, ArrowDown, TrendingUp, ChevronDown, ChevronUp, ShoppingCart, Download, Package } from "lucide-react";
 import Link from "next/link";

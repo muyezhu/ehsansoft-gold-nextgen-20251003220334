@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { Navbar } from "../../components/Navbar";
-import { Sidebar } from "../../components/Sidebar";
+import Navbar from "../../components/Navbar";
+import Sidebar from "../../components/Sidebar";
 import { Award, Users, BookOpen, Shield, DollarSign, Clock, Gem, Target, BarChart2, Shuffle } from "lucide-react";
 import Image from "next/image";
 

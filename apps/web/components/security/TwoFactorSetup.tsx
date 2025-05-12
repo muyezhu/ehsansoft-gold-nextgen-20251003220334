@@ -1,40 +1,62 @@
-import { useState } from 'react';
-import Image from 'next/image';
-import { Button } from '@/components/ui/Button';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/Card';
-import { Input } from '@/components/ui/Input';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
-import { Alert, AlertDescription } from '@/components/ui/Alert';
-import { CopyButton } from '@/components/ui/CopyButton';
+'use client';
 
-enum SetupStep {
-  INIT = 'init',
-  SCAN = 'scan',
-  VERIFY = 'verify',
-  RECOVERY = 'recovery',
-  COMPLETE = 'complete',
-}
+import { useState, useEffect } from 'react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { AlertTriangle, Shield, Loader2, CheckCircle } from 'lucide-react';
+import { toast } from '@/components/ui/use-toast';
+import { TwoFactorVerificationForm } from './TwoFactorVerificationForm';
+import { RecoveryCodesComponent } from './RecoveryCodesComponent';
 
-type TwoFactorSetupProps = {
-  onComplete: () => void;
-  onCancel: () => void;
-};
+type Step = 'intro' | 'verification' | 'recovery';
 
-export function TwoFactorSetup({ onComplete, onCancel }: TwoFactorSetupProps) {
-  const [currentStep, setCurrentStep] = useState<SetupStep>(SetupStep.INIT);
+export function TwoFactorSetup() {
+  const [currentStep, setCurrentStep] = useState<Step>('intro');
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
-  const [secret, setSecret] = useState<string>('');
-  const [verificationCode, setVerificationCode] = useState<string>('');
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
-  const [errorMessage, setErrorMessage] = useState<string>('');
-  const [isLoading, setIsLoading] = useState(false);
-  
-  // Initiate 2FA setup
-  const startSetup = async () => {
-    setIsLoading(true);
-    setErrorMessage('');
+  const [is2FAEnabled, setIs2FAEnabled] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isDisabling, setIsDisabling] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Check if 2FA is already enabled
+  useEffect(() => {
+    const check2FAStatus = async () => {
+      try {
+        setIsLoading(true);
+        setErrorMsg(null);
+        
+        const response = await fetch('/api/auth/2fa/status');
+        
+        if (!response.ok) {
+          throw new Error('Failed to fetch 2FA status');
+        }
+        
+        const data = await response.json();
+        setIs2FAEnabled(data.twoFactorEnabled);
+      } catch (error) {
+        console.error('Error checking 2FA status:', error);
+        setErrorMsg('Failed to load 2FA status. Please try again.');
+        toast({
+          title: 'Error',
+          description: 'Failed to load 2FA status',
+          variant: 'destructive',
+        });
+      } finally {
+        setIsLoading(false);
+      }
+    };
     
+    check2FAStatus();
+  }, []);
+
+  const handleStartSetup = async () => {
     try {
+      setIsLoading(true);
+      setErrorMsg(null);
+      
       const response = await fetch('/api/auth/2fa/setup', {
         method: 'POST',
         headers: {
@@ -42,194 +64,280 @@ export function TwoFactorSetup({ onComplete, onCancel }: TwoFactorSetupProps) {
         },
       });
       
-      const data = await response.json();
-      
       if (!response.ok) {
+        const data = await response.json();
         throw new Error(data.error || 'Failed to start 2FA setup');
       }
       
-      setQrCodeUrl(data.qrCode);
-      setSecret(data.secret);
-      setCurrentStep(SetupStep.SCAN);
+      const data = await response.json();
+      setQrCodeUrl(data.qrCodeUrl);
+      setCurrentStep('verification');
     } catch (error) {
-      setErrorMessage(error.message);
+      console.error('Setup error:', error);
+      setErrorMsg(error instanceof Error ? error.message : 'Failed to start 2FA setup');
+      toast({
+        title: 'Setup failed',
+        description: error instanceof Error ? error.message : 'Failed to start 2FA setup',
+        variant: 'destructive',
+      });
     } finally {
       setIsLoading(false);
     }
   };
-  
-  // Verify the 2FA token
-  const verifyToken = async () => {
-    setIsLoading(true);
-    setErrorMessage('');
+
+  const handleVerificationComplete = (codes: string[]) => {
+    setRecoveryCodes(codes);
+    setCurrentStep('recovery');
+  };
+
+  const handleSetupComplete = () => {
+    setIs2FAEnabled(true);
+    setCurrentStep('intro');
+    toast({
+      title: 'Setup complete',
+      description: 'Two-factor authentication has been enabled successfully',
+    });
+  };
+
+  const handleDisable2FA = async () => {
+    // In a real app, you might want to ask for confirmation
+    const confirmDisable = window.confirm(
+      'Are you sure you want to disable two-factor authentication? This will make your account less secure.'
+    );
+    
+    if (!confirmDisable) return;
     
     try {
-      const response = await fetch('/api/auth/2fa/verify', {
+      setIsDisabling(true);
+      
+      // This is a simplified version. In production, you'd want to
+      // ask for the current 2FA code or password before disabling
+      const verificationCode = prompt('Please enter your current 2FA code to confirm:');
+      
+      if (!verificationCode) {
+        setIsDisabling(false);
+        return;
+      }
+      
+      const response = await fetch('/api/auth/2fa/disable', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          token: verificationCode,
-          method: 'APP',
-        }),
+        body: JSON.stringify({ code: verificationCode }),
       });
       
-      const data = await response.json();
-      
       if (!response.ok) {
-        throw new Error(data.error || 'Invalid verification code');
+        const data = await response.json();
+        throw new Error(data.error || 'Failed to disable 2FA');
       }
       
-      setRecoveryCodes(data.recoveryCodes);
-      setCurrentStep(SetupStep.RECOVERY);
+      setIs2FAEnabled(false);
+      toast({
+        title: 'Success',
+        description: 'Two-factor authentication has been disabled',
+      });
     } catch (error) {
-      setErrorMessage(error.message);
+      console.error('Error disabling 2FA:', error);
+      toast({
+        title: 'Error',
+        description: error instanceof Error ? error.message : 'Failed to disable 2FA',
+        variant: 'destructive',
+      });
     } finally {
-      setIsLoading(false);
+      setIsDisabling(false);
     }
   };
-  
-  // Copy recovery codes
-  const copyRecoveryCodes = () => {
-    navigator.clipboard.writeText(recoveryCodes.join('\n'));
+
+  const handleBack = () => {
+    if (currentStep === 'verification') {
+      setCurrentStep('intro');
+    } else if (currentStep === 'recovery') {
+      setCurrentStep('verification');
+    }
   };
-  
-  // Complete setup
-  const completeSetup = () => {
-    setCurrentStep(SetupStep.COMPLETE);
-    onComplete();
-  };
-  
+
+  // Show loading state
+  if (isLoading && currentStep === 'intro') {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Two-Factor Authentication</CardTitle>
+          <CardDescription>Loading authentication settings...</CardDescription>
+        </CardHeader>
+        <CardContent className="flex justify-center py-10">
+          <Loader2 className="h-8 w-8 animate-spin" />
+        </CardContent>
+      </Card>
+    );
+  }
+
+  // Show error state
+  if (errorMsg && currentStep === 'intro') {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Two-Factor Authentication</CardTitle>
+          <CardDescription>Something went wrong</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Alert variant="destructive">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertDescription>{errorMsg}</AlertDescription>
+          </Alert>
+          <Button 
+            onClick={() => window.location.reload()} 
+            className="mt-4 w-full"
+          >
+            Try Again
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  // Show verification step
+  if (currentStep === 'verification') {
+    return (
+      <TwoFactorVerificationForm
+        qrCodeUrl={qrCodeUrl}
+        onComplete={handleVerificationComplete}
+        onBack={handleBack}
+      />
+    );
+  }
+
+  // Show recovery codes step
+  if (currentStep === 'recovery') {
+    return (
+      <RecoveryCodesComponent
+        recoveryCodes={recoveryCodes}
+        onFinish={handleSetupComplete}
+      />
+    );
+  }
+
+  // Default: show intro step with current status
   return (
-    <Card className="w-full max-w-md mx-auto">
+    <Card>
       <CardHeader>
         <CardTitle>Two-Factor Authentication</CardTitle>
         <CardDescription>
-          Enhance your account security with two-factor authentication
+          Add an extra layer of security to your account with time-based one-time passwords
         </CardDescription>
       </CardHeader>
-      
       <CardContent>
-        {errorMessage && (
-          <Alert variant="destructive" className="mb-4">
-            <AlertDescription>{errorMessage}</AlertDescription>
-          </Alert>
-        )}
-        
-        {currentStep === SetupStep.INIT && (
-          <div className="space-y-4">
-            <p>
-              Two-factor authentication adds an extra layer of security to your account.
-              Once enabled, you'll need to provide a verification code from your
-              authentication app in addition to your password when signing in.
-            </p>
-            <Button onClick={startSetup} disabled={isLoading}>
-              {isLoading ? 'Setting up...' : 'Set Up Two-Factor Authentication'}
-            </Button>
-          </div>
-        )}
-        
-        {currentStep === SetupStep.SCAN && (
-          <div className="space-y-6">
-            <div className="text-center">
-              <p className="mb-2">
-                Scan this QR code with your authentication app (like Google Authenticator, 
-                Microsoft Authenticator, or Authy).
-              </p>
-              <div className="flex justify-center my-4">
-                {qrCodeUrl && (
-                  <div className="border border-gray-200 p-2 rounded-md">
-                    <Image
-                      src={qrCodeUrl}
-                      alt="QR Code for 2FA setup"
-                      width={200}
-                      height={200}
-                    />
-                  </div>
-                )}
+        <Tabs defaultValue="status" className="w-full">
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="status">Status</TabsTrigger>
+            <TabsTrigger value="about">About 2FA</TabsTrigger>
+          </TabsList>
+          
+          <TabsContent value="status" className="space-y-4">
+            <div className="flex items-center justify-between rounded-lg border p-4">
+              <div className="flex items-center space-x-4">
+                <Shield className={is2FAEnabled ? "text-green-500" : "text-muted-foreground"} />
+                <div>
+                  <p className="text-sm font-medium leading-none">
+                    Two-Factor Authentication is {is2FAEnabled ? 'enabled' : 'disabled'}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {is2FAEnabled
+                      ? 'Your account has an extra layer of security'
+                      : 'Enable 2FA for better account security'}
+                  </p>
+                </div>
               </div>
+              
+              {is2FAEnabled ? (
+                <Button 
+                  variant="destructive" 
+                  onClick={handleDisable2FA}
+                  disabled={isDisabling}
+                >
+                  {isDisabling ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Disabling...
+                    </>
+                  ) : (
+                    'Disable'
+                  )}
+                </Button>
+              ) : (
+                <Button 
+                  onClick={handleStartSetup}
+                  disabled={isLoading}
+                >
+                  {isLoading ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Loading...
+                    </>
+                  ) : (
+                    'Enable'
+                  )}
+                </Button>
+              )}
+            </div>
+            
+            {is2FAEnabled && (
+              <Alert>
+                <CheckCircle className="h-4 w-4" />
+                <AlertTitle>Protected</AlertTitle>
+                <AlertDescription>
+                  Your account is protected with two-factor authentication. You will need your authenticator app each time you sign in.
+                </AlertDescription>
+              </Alert>
+            )}
+            
+            {!is2FAEnabled && (
+              <Alert variant="warning">
+                <AlertTriangle className="h-4 w-4" />
+                <AlertTitle>Recommended</AlertTitle>
+                <AlertDescription>
+                  Two-factor authentication is strongly recommended for all accounts to protect your assets and personal information.
+                </AlertDescription>
+              </Alert>
+            )}
+          </TabsContent>
+          
+          <TabsContent value="about" className="space-y-4">
+            <Alert>
+              <AlertTitle>What is Two-Factor Authentication?</AlertTitle>
+              <AlertDescription>
+                Two-factor authentication (2FA) adds an additional layer of security to your account by requiring both something you know (your password) and something you have (a code from your mobile device).
+              </AlertDescription>
+            </Alert>
+            
+            <div className="space-y-2">
+              <h3 className="font-medium">How it works:</h3>
+              <ul className="list-disc pl-5 space-y-1">
+                <li>You'll set up an authenticator app on your mobile device</li>
+                <li>When signing in, you'll be asked for a temporary code from your app</li>
+                <li>This prevents unauthorized access even if your password is compromised</li>
+                <li>Recovery codes are provided as backup if you lose access to your device</li>
+              </ul>
             </div>
             
             <div className="space-y-2">
-              <p className="text-sm text-gray-500">
-                If you can't scan the QR code, you can manually enter this code:
-              </p>
-              <div className="flex">
-                <Input
-                  type="text"
-                  readOnly
-                  value={secret}
-                  className="font-mono text-xs"
-                />
-                <CopyButton value={secret} className="ml-2" />
-              </div>
+              <h3 className="font-medium">Recommended apps:</h3>
+              <ul className="list-disc pl-5 space-y-1">
+                <li>Google Authenticator (iOS, Android)</li>
+                <li>Authy (iOS, Android, Desktop)</li>
+                <li>Microsoft Authenticator (iOS, Android)</li>
+                <li>1Password (iOS, Android, Desktop)</li>
+              </ul>
             </div>
-            
-            <div className="space-y-2 pt-4">
-              <p>Enter the 6-digit code from your authentication app:</p>
-              <Input
-                type="text"
-                value={verificationCode}
-                onChange={(e) => setVerificationCode(e.target.value)}
-                maxLength={6}
-                pattern="[0-9]*"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                placeholder="000000"
-                className="text-center font-mono text-lg"
-              />
-              <div className="flex justify-between pt-2">
-                <Button variant="outline" onClick={() => setCurrentStep(SetupStep.INIT)}>
-                  Back
-                </Button>
-                <Button 
-                  onClick={verifyToken} 
-                  disabled={isLoading || verificationCode.length !== 6}
-                >
-                  {isLoading ? 'Verifying...' : 'Verify Code'}
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
-        
-        {currentStep === SetupStep.RECOVERY && (
-          <div className="space-y-4">
-            <p>
-              <strong>Save these recovery codes</strong> in a secure place. If you lose access
-              to your authentication app, you can use these codes to sign in.
-            </p>
-            
-            <div className="bg-gray-50 p-3 rounded-md overflow-auto max-h-48">
-              <pre className="text-xs font-mono">
-                {recoveryCodes.map((code, index) => (
-                  <div key={index} className="py-1">
-                    {code}
-                  </div>
-                ))}
-              </pre>
-            </div>
-            
-            <div className="flex justify-between">
-              <Button variant="outline" onClick={copyRecoveryCodes}>
-                Copy Codes
-              </Button>
-              <Button onClick={completeSetup}>
-                I've Saved These Codes
-              </Button>
-            </div>
-          </div>
-        )}
+          </TabsContent>
+        </Tabs>
       </CardContent>
       
-      {currentStep === SetupStep.INIT && (
-        <CardFooter>
-          <Button variant="ghost" onClick={onCancel} className="w-full">
-            Maybe Later
-          </Button>
-        </CardFooter>
-      )}
+      <CardFooter className="flex justify-between">
+        <div className="text-xs text-muted-foreground">
+          Last verified: {new Date().toLocaleDateString()}
+        </div>
+      </CardFooter>
     </Card>
   );
 } 
