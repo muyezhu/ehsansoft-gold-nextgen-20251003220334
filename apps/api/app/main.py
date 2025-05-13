@@ -15,6 +15,8 @@ from app.core.config import settings
 from app.lifetime import startup, shutdown, register_startup_and_shutdown_events
 from app.core.redis import setup_redis
 from app.core.kafka import setup_kafka
+from app.core.metrics import setup_metrics_instrumentator
+from app.core.logger import LoggingMiddleware
 from app.core.rate_limit import add_rate_limit_headers
 from app.middleware.admin_auth import AdminAuthMiddleware
 from app.services.prices import start_price_updater, router as prices_router, run_price_updater
@@ -33,8 +35,10 @@ from app.routers.contact import router as contact_router
 from app.routers.balance_history import router as balance_history_router
 from app.routers.sensitive_data import router as sensitive_data_router
 from app.routers.sse import router as sse_router
+from app.routers.deposit import router as deposit_router
+from app.routers.withdrawal import router as withdrawal_router
 from .api import v1_router
-from .api.metrics import router as metrics_router, metrics_middleware
+from .api.metrics import router as metrics_router
 from app.database import engine
 from app.middleware import metrics
 from app.routers import health, prices, users, wallet, orders
@@ -120,6 +124,13 @@ def create_app() -> FastAPI:
     # Start the price updater
     _app.on_event("startup")(start_price_updater)
 
+    # Set up enhanced Prometheus metrics
+    instrumentator = setup_metrics_instrumentator()
+    instrumentator.instrument(_app).expose(_app, include_in_schema=False, endpoint="/metrics")
+
+    # Add logging middleware for request tracing
+    _app.add_middleware(LoggingMiddleware)
+
     # Add CORS middleware
     _app.add_middleware(
         CORSMiddleware,
@@ -145,9 +156,6 @@ def create_app() -> FastAPI:
     # Add rate limit headers middleware
     _app.middleware("http")(add_rate_limit_headers)
 
-    # Add metrics middleware
-    _app.middleware("http")(metrics_middleware)
-
     # Add rate limiting middleware
     _app.add_middleware(RateLimitMiddleware)
 
@@ -165,11 +173,12 @@ def create_app() -> FastAPI:
     _app.include_router(balance_history_router, prefix="/api/v1")
     _app.include_router(sensitive_data_router, prefix="/api/v1")
     _app.include_router(sse_router, prefix="/api/v1")
+    _app.include_router(deposit_router, prefix="/api/v1")
+    _app.include_router(withdrawal_router, prefix="/api/v1")
     _app.include_router(ws_router, prefix="/ws")
     _app.include_router(security_router, prefix="/api/v1")
     _app.include_router(kyc_router, prefix="/api/v1")
     _app.include_router(v1_router, prefix="/api/v1")
-    _app.include_router(metrics_router)
     _app.include_router(market_data.router, prefix="/api/v1")
     _app.include_router(payments.router, prefix="/api/v1")
     _app.include_router(admin.router, prefix="/api/v1")

@@ -1,11 +1,16 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  swcMinify: true,
+  poweredByHeader: false,
+  compress: true,
   experimental: {
     optimizeCss: true,
+    optimizePackageImports: ['react-icons', '@heroicons/react'],
+    scrollRestoration: true,
   },
   i18n: {
-    locales: ['en', 'fa'],
+    locales: ['en', 'fa', 'ar', 'tr', 'de', 'fr'],
     defaultLocale: 'en',
     localeDetection: true,
   },
@@ -29,6 +34,42 @@ const nextConfig = {
       }
     ];
   },
+  async headers() {
+    return [
+      {
+        source: '/(.*)',
+        headers: [
+          {
+            key: 'X-DNS-Prefetch-Control',
+            value: 'on',
+          },
+          {
+            key: 'X-XSS-Protection',
+            value: '1; mode=block',
+          },
+          {
+            key: 'X-Content-Type-Options',
+            value: 'nosniff',
+          },
+        ],
+      },
+      {
+        source: '/static/(.*)',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=31536000, immutable',
+          },
+        ],
+      },
+    ];
+  },
 };
 
-export default nextConfig; 
+// In production with Sentry, apply Sentry config
+let configToExport = nextConfig;
+
+// Process for applying Sentry in production would be here
+// Since we can't use require in ESM, we'll skip Sentry integration for now
+
+export default configToExport; 

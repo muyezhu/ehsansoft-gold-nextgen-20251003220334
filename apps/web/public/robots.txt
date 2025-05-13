@@ -1,0 +1,36 @@
+# MelliGold NextGen - robots.txt
+# https://melligold.com/
+
+# Allow all crawlers to access most content
+User-agent: *
+Allow: /
+Allow: /about
+Allow: /faq
+Allow: /contact
+Allow: /academy
+Allow: /terms
+Allow: /privacy
+Allow: /legal
+Allow: /blog
+
+# Disallow admin, API, and sensitive areas
+Disallow: /admin/
+Disallow: /api/
+Disallow: /auth/
+Disallow: /dashboard/
+Disallow: /wallet/
+Disallow: /trading/
+Disallow: /profile/
+Disallow: /settings/
+Disallow: /kyc/
+Disallow: /security/
+Disallow: /_next/
+Disallow: /*?*
+
+# Disallow test and development areas
+Disallow: /dev/
+Disallow: /test/
+Disallow: /staging/
+
+# Sitemap location
+Sitemap: https://melligold.com/sitemap.xml 

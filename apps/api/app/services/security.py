@@ -6,6 +6,11 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from typing import Dict, Optional, List, Any
 import logging
+from sqlmodel import select, or_
+from datetime import datetime, timedelta
+import ipinfo
+import pycountry
+import os
 
 from app.auth.auth0 import (
     get_token_data, 
@@ -17,10 +22,15 @@ from app.auth.auth0 import (
 )
 from app.core.rate_limit import rate_limit
 from app.models import User
+from app.models.audit import AuditLog, AuditActionType
 from app.services.notifications import create_notification
+from app.db.session import get_db
 
 # Setup logging
 logger = logging.getLogger(__name__)
+
+# Setup IP info
+ipinfo_handler = ipinfo.getHandler(os.getenv("IPINFO_TOKEN"))
 
 # Security scheme
 security = HTTPBearer()
@@ -41,6 +51,15 @@ class MFARequest(BaseModel):
     """Request to enable/disable MFA."""
     action: str  # "enable" or "disable"
     enrollment_id: Optional[str] = None  # Required for disable
+
+class SecurityActivityItem(BaseModel):
+    """Security activity item for a user."""
+    type: str
+    ip_address: Optional[str] = None
+    user_agent: Optional[str] = None
+    location: Optional[str] = None
+    timestamp: datetime
+    details: Optional[Dict[str, Any]] = None
 
 
 @router.get("/mfa/status", response_model=MFAStatus)
@@ -152,42 +171,79 @@ async def manage_mfa(
         )
 
 
-@router.get("/activity", response_model=List[Dict[str, Any]])
+@router.get("/activity", response_model=List[SecurityActivityItem])
 async def get_security_activity(
     credentials: HTTPAuthorizationCredentials = Depends(security),
+    db = Depends(get_db),
+    limit: int = 10,
+    offset: int = 0,
     _: None = Depends(rate_limit(max_requests=10, period=60))
 ):
     """
     Get security-related activity for the user, such as login history,
     password changes, and MFA events.
     
-    In a real implementation, this would fetch from an audit log table.
+    Fetches real data from the audit log table.
     """
     token_data = await get_token_data(credentials)
     user_id = get_user_id_from_token(token_data)
     
-    # This would normally come from a database
-    # For now, return dummy data
-    return [
-        {
-            "type": "login",
-            "ip_address": "192.168.1.1",
-            "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            "location": "Tehran, Iran",
-            "timestamp": "2025-04-25T12:34:56Z"
-        },
-        {
-            "type": "password_change",
-            "ip_address": "192.168.1.1",
-            "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            "location": "Tehran, Iran",
-            "timestamp": "2025-04-20T10:15:30Z"
-        },
-        {
-            "type": "mfa_enabled",
-            "ip_address": "192.168.1.1",
-            "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            "location": "Tehran, Iran",
-            "timestamp": "2025-04-15T14:22:10Z"
-        }
-    ] 
+    # Define security-related action types
+    security_actions = [
+        AuditActionType.LOGIN, 
+        AuditActionType.LOGOUT,
+        AuditActionType.FAILED_LOGIN,
+        AuditActionType.PASSWORD_CHANGE,
+        AuditActionType.EMAIL_CHANGE,
+        AuditActionType.PERMISSION_CHANGE
+    ]
+    
+    try:
+        # Query audit logs for this user with security-related actions
+        query = (
+            select(AuditLog)
+            .where(
+                AuditLog.user_id == user_id,
+                AuditLog.action.in_(security_actions)
+            )
+            .order_by(AuditLog.timestamp.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+        
+        results = await db.execute(query)
+        audit_logs = results.all()
+        
+        # Transform audit logs to security activity items
+        activity_items = []
+        for log in audit_logs:
+            location = None
+            if log.ip_address:
+                try:
+                    # Get location info from IP
+                    ip_details = ipinfo_handler.getDetails(log.ip_address)
+                    if ip_details.country and ip_details.city:
+                        country_name = pycountry.countries.get(alpha_2=ip_details.country).name
+                        location = f"{ip_details.city}, {country_name}"
+                except Exception as e:
+                    logger.warning(f"Error getting location for IP {log.ip_address}: {str(e)}")
+            
+            activity_items.append(
+                SecurityActivityItem(
+                    type=log.action.value,
+                    ip_address=log.ip_address,
+                    user_agent=log.user_agent,
+                    location=location,
+                    timestamp=log.timestamp,
+                    details=log.event_metadata
+                )
+            )
+        
+        return activity_items
+        
+    except Exception as e:
+        logger.error(f"Error fetching security activity: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not fetch security activity"
+        ) 

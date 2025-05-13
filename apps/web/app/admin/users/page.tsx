@@ -50,157 +50,97 @@ import {
   PaginationPrevious,
 } from '@/components/ui/pagination';
 import { Badge } from '@/components/ui/badge';
+import { toast } from '@/components/ui/use-toast';
 
-// Mock user data - in a real app this would come from your API
-const MOCK_USERS = [
-  {
-    id: '1',
-    name: 'Ali Rezaei',
-    email: 'ali.rezaei@example.com',
-    phone: '+98 912 345 6789',
-    status: 'active',
-    kycStatus: 'verified',
-    role: 'user',
-    lastLogin: '2023-05-12T09:45:00Z',
-    createdAt: '2023-01-05T08:30:00Z'
-  },
-  {
-    id: '2',
-    name: 'Sara Mohammadi',
-    email: 'sara.m@example.com',
-    phone: '+98 935 687 1234',
-    status: 'active',
-    kycStatus: 'pending',
-    role: 'user',
-    lastLogin: '2023-05-10T14:20:00Z',
-    createdAt: '2023-02-15T11:45:00Z'
-  },
-  {
-    id: '3',
-    name: 'Mohammad Ahmadi',
-    email: 'mohammad.a@example.com',
-    phone: '+98 901 234 5678',
-    status: 'suspended',
-    kycStatus: 'rejected',
-    role: 'user',
-    lastLogin: '2023-04-25T16:30:00Z',
-    createdAt: '2023-01-20T09:15:00Z'
-  },
-  {
-    id: '4',
-    name: 'Zahra Karimi',
-    email: 'zahra.k@example.com',
-    phone: '+98 919 876 5432',
-    status: 'active',
-    kycStatus: 'verified',
-    role: 'admin',
-    lastLogin: '2023-05-11T10:10:00Z',
-    createdAt: '2022-11-05T07:30:00Z'
-  },
-  {
-    id: '5',
-    name: 'Reza Hosseini',
-    email: 'reza.h@example.com',
-    phone: '+98 930 123 4567',
-    status: 'inactive',
-    kycStatus: 'not_submitted',
-    role: 'user',
-    lastLogin: '2023-04-01T11:25:00Z',
-    createdAt: '2023-03-10T14:20:00Z'
-  },
-  {
-    id: '6',
-    name: 'Fatima Jafari',
-    email: 'fatima.j@example.com',
-    phone: '+98 912 987 6543',
-    status: 'active',
-    kycStatus: 'verified',
-    role: 'user',
-    lastLogin: '2023-05-09T17:40:00Z',
-    createdAt: '2022-12-15T13:10:00Z'
-  },
-  {
-    id: '7',
-    name: 'Amir Rasooli',
-    email: 'amir.r@example.com',
-    phone: '+98 901 876 5432',
-    status: 'active',
-    kycStatus: 'pending',
-    role: 'user',
-    lastLogin: '2023-05-10T08:55:00Z',
-    createdAt: '2023-02-25T10:05:00Z'
-  },
-  {
-    id: '8',
-    name: 'Maryam Najafi',
-    email: 'maryam.n@example.com',
-    phone: '+98 935 432 1098',
-    status: 'active',
-    kycStatus: 'verified',
-    role: 'user',
-    lastLogin: '2023-05-11T15:30:00Z',
-    createdAt: '2023-03-05T09:40:00Z'
-  }
-];
+// Interface for user data
+interface User {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  status: string;
+  kycStatus: string;
+  role: string;
+  lastLogin: string | null;
+  createdAt: string;
+}
 
 export default function AdminUsersPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   
-  const [users, setUsers] = useState(MOCK_USERS);
-  const [filteredUsers, setFilteredUsers] = useState(MOCK_USERS);
+  // State for filters and data
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [kycFilter, setKycFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
-  const [selectedUser, setSelectedUser] = useState(null);
+  const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
   
-  const usersPerPage = 5;
+  // Data state
+  const [users, setUsers] = useState<User[]>([]);
+  const [totalUsers, setTotalUsers] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<Error | null>(null);
   
-  // Apply filters
-  useEffect(() => {
+  // Fetch users data
+  const fetchUsers = async () => {
     setIsLoading(true);
+    setError(null);
     
-    let result = [...users];
-    
-    // Search filter
-    if (searchTerm) {
-      const term = searchTerm.toLowerCase();
-      result = result.filter(user => 
-        user.name.toLowerCase().includes(term) || 
-        user.email.toLowerCase().includes(term) || 
-        user.phone.includes(term)
-      );
-    }
-    
-    // Status filter
-    if (statusFilter !== 'all') {
-      result = result.filter(user => user.status === statusFilter);
-    }
-    
-    // KYC filter
-    if (kycFilter !== 'all') {
-      result = result.filter(user => user.kycStatus === kycFilter);
-    }
-    
-    setFilteredUsers(result);
-    setCurrentPage(1);
-    
-    // Simulate API latency
-    setTimeout(() => {
+    try {
+      const params = new URLSearchParams();
+      if (searchTerm) params.append('search', searchTerm);
+      if (statusFilter !== 'all') params.append('status', statusFilter);
+      if (kycFilter !== 'all') params.append('kycStatus', kycFilter);
+      params.append('page', currentPage.toString());
+      params.append('per', '5'); // Items per page
+      
+      const response = await fetch(`/api/admin/users?${params.toString()}`);
+      
+      if (!response.ok) {
+        throw new Error('Failed to fetch users');
+      }
+      
+      const data = await response.json();
+      setUsers(data.users || []);
+      setTotalUsers(data.total || 0);
+      setTotalPages(data.totalPages || 0);
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error('Unknown error'));
+      toast({
+        title: "Error",
+        description: "Failed to load users. Please try again.",
+        variant: "destructive",
+      });
+      console.error('Error loading users:', err);
+    } finally {
       setIsLoading(false);
-    }, 300);
-  }, [users, searchTerm, statusFilter, kycFilter]);
-
-  // Calculate pagination
-  const totalPages = Math.ceil(filteredUsers.length / usersPerPage);
-  const indexOfLastUser = currentPage * usersPerPage;
-  const indexOfFirstUser = indexOfLastUser - usersPerPage;
-  const currentUsers = filteredUsers.slice(indexOfFirstUser, indexOfLastUser);
+    }
+  };
   
-  const formatDate = (dateString) => {
+  // Handle search input change with simple timeout-based debounce
+  const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setSearchTerm(e.target.value);
+  };
+  
+  // Fetch users when filters change
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchUsers();
+    }, 300);
+    
+    return () => clearTimeout(timer);
+  }, [searchTerm, statusFilter, kycFilter, currentPage]);
+  
+  // Reset page when filters change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, statusFilter, kycFilter]);
+  
+  const formatDate = (dateString: string | null) => {
+    if (!dateString) return 'Never';
     return new Date(dateString).toLocaleDateString('en-US', {
       year: 'numeric',
       month: 'short',
@@ -210,7 +150,7 @@ export default function AdminUsersPage() {
     });
   };
   
-  const getStatusBadge = (status) => {
+  const getStatusBadge = (status: string) => {
     switch (status) {
       case 'active':
         return <Badge className="bg-green-100 text-green-800 hover:bg-green-200">Active</Badge>;
@@ -223,13 +163,16 @@ export default function AdminUsersPage() {
     }
   };
   
-  const getKycBadge = (kycStatus) => {
+  const getKycBadge = (kycStatus: string) => {
     switch (kycStatus) {
       case 'verified':
+      case 'VERIFIED':
         return <Badge className="bg-green-100 text-green-800 hover:bg-green-200">Verified</Badge>;
       case 'pending':
+      case 'PENDING':
         return <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-200">Pending</Badge>;
       case 'rejected':
+      case 'REJECTED':
         return <Badge className="bg-red-100 text-red-800 hover:bg-red-200">Rejected</Badge>;
       case 'not_submitted':
         return <Badge className="bg-gray-100 text-gray-800 hover:bg-gray-200">Not Submitted</Badge>;
@@ -238,7 +181,7 @@ export default function AdminUsersPage() {
     }
   };
   
-  const openUserDetails = (user) => {
+  const openUserDetails = (user: User) => {
     setSelectedUser(user);
     setIsDetailModalOpen(true);
   };
@@ -264,7 +207,7 @@ export default function AdminUsersPage() {
                 placeholder="Search users..."
                 className="pl-9"
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={handleSearchChange}
               />
             </div>
             
@@ -289,9 +232,9 @@ export default function AdminUsersPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All KYC Statuses</SelectItem>
-                  <SelectItem value="verified">Verified</SelectItem>
-                  <SelectItem value="pending">Pending</SelectItem>
-                  <SelectItem value="rejected">Rejected</SelectItem>
+                  <SelectItem value="VERIFIED">Verified</SelectItem>
+                  <SelectItem value="PENDING">Pending</SelectItem>
+                  <SelectItem value="REJECTED">Rejected</SelectItem>
                   <SelectItem value="not_submitted">Not Submitted</SelectItem>
                 </SelectContent>
               </Select>
@@ -308,14 +251,14 @@ export default function AdminUsersPage() {
       {/* Users Table */}
       <Card>
         <CardHeader>
-          <CardTitle>Users ({filteredUsers.length})</CardTitle>
+          <CardTitle>Users ({totalUsers})</CardTitle>
         </CardHeader>
         <CardContent>
           {isLoading ? (
             <div className="flex justify-center items-center h-48">
               <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-gray-900"></div>
             </div>
-          ) : filteredUsers.length === 0 ? (
+          ) : users.length === 0 ? (
             <div className="text-center py-8 text-gray-500">
               No users found matching your filters
             </div>
@@ -333,7 +276,7 @@ export default function AdminUsersPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {currentUsers.map((user) => (
+                  {users.map((user: User) => (
                     <tr key={user.id} className="border-b hover:bg-gray-50">
                       <td className="p-3">
                         <div className="font-medium">{user.name}</div>
@@ -404,7 +347,7 @@ export default function AdminUsersPage() {
           )}
           
           {/* Pagination */}
-          {filteredUsers.length > 0 && (
+          {users.length > 0 && totalPages > 0 && (
             <Pagination className="mt-6">
               <PaginationContent>
                 <PaginationItem>

@@ -29,9 +29,9 @@ module.exports = {
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
         primary: {
-          DEFAULT: "#FFB000",
+          DEFAULT: "#E69D00",
           light: "#FFD580",
-          dark: "#CC8C00",
+          dark: "#B87000",
           foreground: 'hsl(var(--primary-foreground))',
         },
         secondary: {
@@ -43,21 +43,21 @@ module.exports = {
           foreground: 'hsl(var(--destructive-foreground))',
         },
         success: {
-          DEFAULT: "#10B981",
+          DEFAULT: "#0D9A6D",
           light: "#D1FAE5",
           foreground: 'hsl(var(--success-foreground))',
         },
         warning: {
-          DEFAULT: "#FBBF24",
+          DEFAULT: "#E0A800",
           light: "#FEF3C7",
           foreground: 'hsl(var(--warning-foreground))',
         },
         error: {
-          DEFAULT: "#EF4444",
+          DEFAULT: "#D32F2F",
           light: "#FEE2E2",
         },
         info: {
-          DEFAULT: "#3B82F6",
+          DEFAULT: "#2563EB",
           light: "#DBEAFE",
           foreground: 'hsl(var(--info-foreground))',
         },
@@ -94,8 +94,8 @@ module.exports = {
           DEFAULT: "#333333",
           200: "#4D4D4D",
           300: "#666666",
-          400: "#999999",
-          500: "#B3B3B3",
+          400: "#808080",
+          500: "#8A8A8A",
           900: "#E6E6E6",
         },
       },

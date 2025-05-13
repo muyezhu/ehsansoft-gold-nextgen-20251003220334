@@ -1,17 +1,23 @@
 ---
-- name: PostgreSQL Backup and WAL Archiving Setup
+- name: PostgreSQL Backup and Disaster Recovery Setup
   hosts: db_servers
   become: true
   vars:
     postgres_user: postgres
     postgres_db: melligold
+    postgres_version: "14"
     wal_g_version: "2.0.1"
     s3_bucket: "melligold-backups"
     s3_prefix: "wal-g/postgres"
-    backup_retention_days: 7
-    backup_schedule: "0 2 * * *"  # 2AM daily
+    backup_retention_days: 30  # Keep backups for 30 days
+    daily_backup_schedule: "0 2 * * *"  # 2AM daily
+    weekly_backup_schedule: "0 3 * * 0"  # 3AM on Sundays
+    monthly_backup_schedule: "0 4 1 * *"  # 4AM on the 1st of each month
+    backup_test_schedule: "0 5 * * 1"  # 5AM on Mondays
     archive_command: "wal-g wal-push %p"
     restore_command: "wal-g wal-fetch %f %p"
+    notification_email: "alerts@melligold.com"
+    standby_servers: ["db02.melligold.com"]  # Standby/replica servers
 
   tasks:
     - name: Install required packages
@@ -21,12 +27,16 @@
           - lzop
           - pv
           - git
+          - awscli
+          - jq
+          - mailutils
+          - postgresql-client-{{ postgres_version }}
         state: present
         update_cache: yes
 
     - name: Install WAL-G
       get_url:
-        url: "https://github.com/wal-g/wal-g/releases/download/v{{ wal_g_version }}/wal-g-pg-ubuntu-18.04-amd64"
+        url: "https://github.com/wal-g/wal-g/releases/download/v{{ wal_g_version }}/wal-g-pg-ubuntu-20.04-amd64"
         dest: /usr/local/bin/wal-g
         mode: '0755'
 
@@ -48,20 +58,50 @@
 
     - name: Update PostgreSQL configuration for WAL archiving
       blockinfile:
-        path: /etc/postgresql/12/main/postgresql.conf
+        path: "/etc/postgresql/{{ postgres_version }}/main/postgresql.conf"
         block: |
           wal_level = replica
           archive_mode = on
           archive_command = '{{ archive_command }}'
           archive_timeout = 60
           restore_command = '{{ restore_command }}'
+          max_wal_senders = 10
+          wal_keep_size = 1GB
+          hot_standby = on
+          wal_log_hints = on
         marker: "# {mark} WAL-G ARCHIVING CONFIGURATION"
       notify: Restart PostgreSQL
 
-    - name: Create backup script
+    - name: Create primary server identification file
+      copy:
+        content: "node_name=primary\n"
+        dest: "/var/lib/postgresql/{{ postgres_version }}/main/recovery.conf.d/primary.conf"
+        owner: "{{ postgres_user }}"
+        group: "{{ postgres_user }}"
+        mode: '0640'
+      when: inventory_hostname not in standby_servers
+      notify: Restart PostgreSQL
+
+    - name: Create backup scripts directory
+      file:
+        path: /usr/local/sbin/backup-scripts
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Create full backup script
       template:
-        src: templates/backup.sh.j2
-        dest: /usr/local/bin/pg-backup
+        src: templates/full-backup.sh.j2
+        dest: /usr/local/sbin/backup-scripts/full-backup.sh
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Create incremental backup script
+      template:
+        src: templates/incremental-backup.sh.j2
+        dest: /usr/local/sbin/backup-scripts/incremental-backup.sh
         owner: root
         group: root
         mode: '0755'
@@ -69,29 +109,152 @@
     - name: Create backup verification script
       template:
         src: templates/verify-backup.sh.j2
-        dest: /usr/local/bin/pg-verify-backup
+        dest: /usr/local/sbin/backup-scripts/verify-backup.sh
         owner: root
         group: root
         mode: '0755'
 
-    - name: Schedule nightly backups
+    - name: Create backup rotation script
+      template:
+        src: templates/rotate-backups.sh.j2
+        dest: /usr/local/sbin/backup-scripts/rotate-backups.sh
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Create restore testing script
+      template:
+        src: templates/test-restore.sh.j2
+        dest: /usr/local/sbin/backup-scripts/test-restore.sh
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Create notification script
+      template:
+        src: templates/notify.sh.j2
+        dest: /usr/local/sbin/backup-scripts/notify.sh
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Create failover script
+      template:
+        src: templates/failover.sh.j2
+        dest: /usr/local/sbin/backup-scripts/failover.sh
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Create disaster recovery documentation
+      template:
+        src: templates/disaster-recovery.md.j2
+        dest: /usr/local/share/doc/melligold/disaster-recovery.md
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Schedule daily backups
       cron:
-        name: "PostgreSQL WAL-G Backup"
-        minute: "{{ backup_schedule.split(' ')[0] }}"
-        hour: "{{ backup_schedule.split(' ')[1] }}"
-        day: "{{ backup_schedule.split(' ')[2] }}"
-        month: "{{ backup_schedule.split(' ')[3] }}"
-        weekday: "{{ backup_schedule.split(' ')[4] }}"
+        name: "PostgreSQL Daily Backup"
+        minute: "{{ daily_backup_schedule.split(' ')[0] }}"
+        hour: "{{ daily_backup_schedule.split(' ')[1] }}"
+        day: "{{ daily_backup_schedule.split(' ')[2] }}"
+        month: "{{ daily_backup_schedule.split(' ')[3] }}"
+        weekday: "{{ daily_backup_schedule.split(' ')[4] }}"
         user: "{{ postgres_user }}"
-        job: "/usr/local/bin/pg-backup"
+        job: "/usr/local/sbin/backup-scripts/incremental-backup.sh daily >> /var/log/postgres/backups.log 2>&1"
+
+    - name: Schedule weekly backups
+      cron:
+        name: "PostgreSQL Weekly Backup"
+        minute: "{{ weekly_backup_schedule.split(' ')[0] }}"
+        hour: "{{ weekly_backup_schedule.split(' ')[1] }}"
+        day: "{{ weekly_backup_schedule.split(' ')[2] }}"
+        month: "{{ weekly_backup_schedule.split(' ')[3] }}"
+        weekday: "{{ weekly_backup_schedule.split(' ')[4] }}"
+        user: "{{ postgres_user }}"
+        job: "/usr/local/sbin/backup-scripts/full-backup.sh weekly >> /var/log/postgres/backups.log 2>&1"
+
+    - name: Schedule monthly backups
+      cron:
+        name: "PostgreSQL Monthly Backup"
+        minute: "{{ monthly_backup_schedule.split(' ')[0] }}"
+        hour: "{{ monthly_backup_schedule.split(' ')[1] }}"
+        day: "{{ monthly_backup_schedule.split(' ')[2] }}"
+        month: "{{ monthly_backup_schedule.split(' ')[3] }}"
+        weekday: "{{ monthly_backup_schedule.split(' ')[4] }}"
+        user: "{{ postgres_user }}"
+        job: "/usr/local/sbin/backup-scripts/full-backup.sh monthly >> /var/log/postgres/backups.log 2>&1"
 
     - name: Schedule backup verification
       cron:
         name: "PostgreSQL Backup Verification"
         minute: "30"
-        hour: "3"
+        hour: "8"  # 8:30 AM
+        day: "*"
+        month: "*"
+        weekday: "*"
         user: "{{ postgres_user }}"
-        job: "/usr/local/bin/pg-verify-backup"
+        job: "/usr/local/sbin/backup-scripts/verify-backup.sh >> /var/log/postgres/backup-verify.log 2>&1"
+
+    - name: Schedule backup rotation
+      cron:
+        name: "PostgreSQL Backup Rotation"
+        minute: "0"
+        hour: "1"  # 1:00 AM
+        day: "*"
+        month: "*"
+        weekday: "*"
+        user: "{{ postgres_user }}"
+        job: "/usr/local/sbin/backup-scripts/rotate-backups.sh {{ backup_retention_days }} >> /var/log/postgres/backup-rotate.log 2>&1"
+
+    - name: Schedule backup restore testing
+      cron:
+        name: "PostgreSQL Restore Testing"
+        minute: "{{ backup_test_schedule.split(' ')[0] }}"
+        hour: "{{ backup_test_schedule.split(' ')[1] }}"
+        day: "{{ backup_test_schedule.split(' ')[2] }}"
+        month: "{{ backup_test_schedule.split(' ')[3] }}"
+        weekday: "{{ backup_test_schedule.split(' ')[4] }}"
+        user: "{{ postgres_user }}"
+        job: "/usr/local/sbin/backup-scripts/test-restore.sh >> /var/log/postgres/restore-test.log 2>&1"
+
+    - name: Create log directory for backup operations
+      file:
+        path: /var/log/postgres
+        state: directory
+        owner: "{{ postgres_user }}"
+        group: "{{ postgres_user }}"
+        mode: '0750'
+
+    - name: Configure log rotation for backup logs
+      copy:
+        content: |
+          /var/log/postgres/*.log {
+            daily
+            rotate 14
+            compress
+            delaycompress
+            missingok
+            notifempty
+            create 0640 postgres postgres
+          }
+        dest: /etc/logrotate.d/postgres-backups
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Configure replication for standby servers
+      blockinfile:
+        path: "/etc/postgresql/{{ postgres_version }}/main/pg_hba.conf"
+        block: |
+          # Allow replication connections from standby servers
+          host replication {{ postgres_user }} {{ item }} md5
+        marker: "# {mark} REPLICATION CONFIGURATION FOR {{ item }}"
+      with_items: "{{ standby_servers }}"
+      when: inventory_hostname not in standby_servers
+      notify: Restart PostgreSQL
 
   handlers:
     - name: Restart PostgreSQL

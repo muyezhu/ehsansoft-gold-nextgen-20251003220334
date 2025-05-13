@@ -72,6 +72,11 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
+    # Price feed configuration
+    PRIMARY_PRICE_API_URL: Optional[str] = "https://api.metals.dev/v1/spot"
+    SECONDARY_PRICE_API_URL: Optional[str] = "https://api.goldapi.io/api/XAU/USD"
+    TERTIARY_PRICE_API_URL: Optional[str] = "https://api.metalpriceapi.com/v1/latest"
+
     BACKEND_CORS_ORIGINS: List[AnyHttpUrl] = ["http://localhost:3000"]  # Default for local development
 
     @validator("BACKEND_CORS_ORIGINS", pre=True)

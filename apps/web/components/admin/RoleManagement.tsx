@@ -87,100 +87,72 @@ const roleFormSchema = z.object({
 
 type RoleFormValues = z.infer<typeof roleFormSchema>;
 
-// Mock API functions (to be replaced with real API calls)
+// Replace mock API functions with real API calls
 const fetchRoles = async (): Promise<Role[]> => {
-  // In a real implementation, this would call your API
-  return [
-    {
-      id: 1,
-      name: 'SUPER_ADMIN',
-      description: 'Full access to all features and data',
-      is_system_role: true,
-      permissions: [
-        { id: 1, name: 'user:admin', description: 'Full access to user management', resource_type: 'user', permission_type: 'admin' },
-        { id: 2, name: 'system:admin', description: 'Full access to system settings', resource_type: 'system', permission_type: 'admin' }
-      ]
-    },
-    {
-      id: 2,
-      name: 'ADMIN',
-      description: 'Administrative access to most platform features',
-      is_system_role: true,
-      permissions: [
-        { id: 1, name: 'user:admin', description: 'Full access to user management', resource_type: 'user', permission_type: 'admin' },
-        { id: 3, name: 'content:admin', description: 'Full access to content management', resource_type: 'content', permission_type: 'admin' }
-      ]
-    },
-    {
-      id: 3,
-      name: 'CONTENT_EDITOR',
-      description: 'Can create and edit content',
-      is_system_role: false,
-      permissions: [
-        { id: 4, name: 'content:read', description: 'View content', resource_type: 'content', permission_type: 'read' },
-        { id: 5, name: 'content:write', description: 'Create or edit content', resource_type: 'content', permission_type: 'write' }
-      ]
-    }
-  ];
+  const response = await fetch('/api/admin/roles');
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error || 'Failed to fetch roles');
+  }
+  return await response.json();
 };
 
 const fetchPermissions = async (): Promise<Permission[]> => {
-  // In a real implementation, this would call your API
-  return [
-    { id: 1, name: 'user:admin', description: 'Full access to user management', resource_type: 'user', permission_type: 'admin' },
-    { id: 2, name: 'system:admin', description: 'Full access to system settings', resource_type: 'system', permission_type: 'admin' },
-    { id: 3, name: 'content:admin', description: 'Full access to content management', resource_type: 'content', permission_type: 'admin' },
-    { id: 4, name: 'content:read', description: 'View content', resource_type: 'content', permission_type: 'read' },
-    { id: 5, name: 'content:write', description: 'Create or edit content', resource_type: 'content', permission_type: 'write' },
-    { id: 6, name: 'analytics:read', description: 'View analytics', resource_type: 'analytics', permission_type: 'read' }
-  ];
+  const response = await fetch('/api/admin/permissions');
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error || 'Failed to fetch permissions');
+  }
+  return await response.json();
 };
 
 const createRole = async (roleData: RoleFormValues): Promise<Role> => {
-  // In a real implementation, this would call your API
-  console.log("Creating role:", roleData);
-  return {
-    id: 4,
-    name: roleData.name,
-    description: roleData.description,
-    is_system_role: false,
-    permissions: roleData.permissions.map(pName => {
-      // This is a mock function, in reality we would get the permission details from the API
-      return {
-        id: Math.floor(Math.random() * 1000),
-        name: pName,
-        description: `Description for ${pName}`,
-        resource_type: pName.split(':')[0],
-        permission_type: pName.split(':')[1]
-      };
-    })
-  };
+  const response = await fetch('/api/admin/roles', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(roleData),
+  });
+  
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error || 'Failed to create role');
+  }
+  
+  return await response.json();
 };
 
 const updateRole = async (roleId: number, roleData: RoleFormValues): Promise<Role> => {
-  // In a real implementation, this would call your API
-  console.log(`Updating role ${roleId}:`, roleData);
-  return {
-    id: roleId,
-    name: roleData.name,
-    description: roleData.description,
-    is_system_role: false,
-    permissions: roleData.permissions.map(pName => {
-      // This is a mock function, in reality we would get the permission details from the API
-      return {
-        id: Math.floor(Math.random() * 1000),
-        name: pName,
-        description: `Description for ${pName}`,
-        resource_type: pName.split(':')[0],
-        permission_type: pName.split(':')[1]
-      };
-    })
-  };
+  const response = await fetch(`/api/admin/roles/${roleId}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(roleData),
+  });
+  
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error || 'Failed to update role');
+  }
+  
+  return await response.json();
 };
 
 const deleteRole = async (roleId: number): Promise<boolean> => {
-  // In a real implementation, this would call your API
-  console.log(`Deleting role ${roleId}`);
+  const response = await fetch(`/api/admin/roles/${roleId}`, {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  });
+  
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error || 'Failed to delete role');
+  }
+  
   return true;
 };
 

@@ -19,6 +19,7 @@ import { PricesService } from '@/lib/services/prices';
 import { WalletService, WalletDetails } from '@/lib/services/wallet';
 import { toast } from '@/components/ui/use-toast';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { Spinner } from '@repo/ui/spinner';
 
 // Available assets
 const AVAILABLE_ASSETS: Asset[] = ['XAU', 'XAG'];
@@ -93,6 +94,16 @@ export function MultiStepTradeFlow({
     refreshingPrice: false
   });
   
+  // Order response from server
+  const [orderResponse, setOrderResponse] = useState<Order | null>(null);
+  
+  // Error states
+  const [errors, setErrors] = useState({
+    wallet: '',
+    price: '',
+    order: ''
+  });
+  
   // Check if we're on mobile using our custom hook
   const isMobile = useMediaQuery('(max-width: 640px)');
   
@@ -108,9 +119,16 @@ export function MultiStepTradeFlow({
       try {
         // Fetch wallet
         setIsLoading(prev => ({ ...prev, wallet: true }));
-        const walletData = await WalletService.getWallet();
-        setWallet(walletData);
-        setIsLoading(prev => ({ ...prev, wallet: false }));
+        setErrors(prev => ({ ...prev, wallet: '' }));
+        
+        try {
+          const walletData = await WalletService.getWallet();
+          setWallet(walletData);
+        } catch (err: any) {
+          setErrors(prev => ({ ...prev, wallet: err.message || 'Failed to load wallet data' }));
+        } finally {
+          setIsLoading(prev => ({ ...prev, wallet: false }));
+        }
         
         // Fetch price
         await refreshPrice();
@@ -133,14 +151,16 @@ export function MultiStepTradeFlow({
   
   // Refresh price
   const refreshPrice = async () => {
-    setIsLoading(prev => ({ ...prev, refreshingPrice: true }));
+    setIsLoading(prev => ({ ...prev, refreshingPrice: true, prices: true }));
+    setErrors(prev => ({ ...prev, price: '' }));
     
     try {
       const priceData = await PricesService.getCurrentPrice(selectedAsset);
       setPrice(priceData.price);
     } catch (err: any) {
+      setErrors(prev => ({ ...prev, price: err.message || 'Failed to update price' }));
       toast({
-        title: 'Error',
+        title: 'Price Error',
         description: err.message || 'Failed to update price',
         variant: 'destructive'
       });
@@ -187,6 +207,7 @@ export function MultiStepTradeFlow({
   // Submit order
   const submitOrder = async () => {
     setIsLoading(prev => ({ ...prev, submitting: true }));
+    setErrors(prev => ({ ...prev, order: '' }));
     
     try {
       const numAmount = parseFloat(amount);
@@ -222,6 +243,9 @@ export function MultiStepTradeFlow({
         price: orderType === 'sell' ? price : undefined
       });
       
+      // Save order response
+      setOrderResponse(order);
+      
       // Show success message
       toast({
         title: 'Success',
@@ -234,11 +258,15 @@ export function MultiStepTradeFlow({
         onComplete(order);
       }
       
+      // Update wallet data to reflect the changes
+      await refreshWalletData();
+      
       // Go to final confirmation step
       setCurrentStep(4);
     } catch (err: any) {
+      setErrors(prev => ({ ...prev, order: err.message || 'Failed to submit order' }));
       toast({
-        title: 'Error',
+        title: 'Order Error',
         description: err.message || 'Failed to submit order',
         variant: 'destructive'
       });
@@ -247,447 +275,427 @@ export function MultiStepTradeFlow({
     }
   };
   
-  // Determine if can go to next step
-  const canGoNext = useMemo(() => {
-    switch (currentStep) {
-      case 0: // Select order type
-        return Boolean(orderType);
-      case 1: // Select asset
-        return Boolean(selectedAsset);
-      case 2: // Enter amount
-        return Boolean(amount) && parseFloat(amount) > 0;
-      case 3: // Review
-        return true;
-      default:
-        return false;
+  const refreshWalletData = async () => {
+    try {
+      const walletData = await WalletService.getWallet();
+      setWallet(walletData);
+    } catch (err) {
+      console.error('Failed to refresh wallet data:', err);
     }
-  }, [currentStep, orderType, selectedAsset, amount]);
+  };
   
-  // Handle next step
+  // Determine if can go to next step
+  const canGoNext = () => {
+    switch (currentStep) {
+      case 0: // Order type
+        return !!orderType;
+      case 1: // Asset selection
+        return !!selectedAsset;
+      case 2: // Amount
+        if (!amount || parseFloat(amount) <= 0) return false;
+        if (orderType === 'buy' && total <= 0) return false;
+        return true;
+      case 3: // Review
+        return !isLoading.submitting;
+      default:
+        return true;
+    }
+  };
+  
   const handleNext = () => {
-    if (currentStep < TRADE_STEPS.length - 1) {
+    if (canGoNext() && currentStep < TRADE_STEPS.length - 1) {
       setCurrentStep(currentStep + 1);
     }
   };
   
-  // Handle previous step
   const handlePrevious = () => {
     if (currentStep > 0) {
       setCurrentStep(currentStep - 1);
     }
   };
   
-  // Handle order submission from review step
   const handleSubmit = () => {
     if (currentStep === 3) {
       submitOrder();
+    } else {
+      handleNext();
     }
   };
   
-  // Reset the form
   const handleReset = () => {
-    setOrderType('buy');
-    setSelectedAsset('XAU');
-    setAmount('');
     setCurrentStep(0);
+    setAmount('');
+    setOrderResponse(null);
+    setErrors({
+      wallet: '',
+      price: '',
+      order: ''
+    });
   };
   
-  // Render step content
   const renderStepContent = () => {
     switch (currentStep) {
-      case 0: // Select order type
+      case 0: // Order type
         return (
-          <div className="space-y-6">
-            <h2 className="text-2xl font-bold">Select Order Type</h2>
-            <p className="text-gray-500">Choose whether you want to buy or sell</p>
-            
-            <div className="grid grid-cols-2 gap-4 mt-4">
+          <div className="space-y-4">
+            <h3 className="text-lg font-medium">Select order type</h3>
+            <div className="grid grid-cols-2 gap-4">
               <Button
-                size="lg"
                 variant={orderType === 'buy' ? 'default' : 'outline'}
-                className="h-24 flex flex-col items-center justify-center gap-2"
+                className="h-20 flex flex-col items-center justify-center"
                 onClick={() => setOrderType('buy')}
               >
-                <Wallet className="h-6 w-6" />
+                <ArrowRight className="mb-2" />
                 <span>Buy</span>
               </Button>
-              
               <Button
-                size="lg"
                 variant={orderType === 'sell' ? 'default' : 'outline'}
-                className="h-24 flex flex-col items-center justify-center gap-2"
+                className="h-20 flex flex-col items-center justify-center"
                 onClick={() => setOrderType('sell')}
               >
-                <ArrowRight className="h-6 w-6" />
+                <ArrowRight className="mb-2 transform rotate-180" />
                 <span>Sell</span>
               </Button>
             </div>
           </div>
         );
-        
-      case 1: // Select asset
+      
+      case 1: // Asset selection
         return (
-          <div className="space-y-6">
-            <h2 className="text-2xl font-bold">Select Asset</h2>
-            <p className="text-gray-500">Choose the asset you want to {orderType}</p>
-            
-            <div className="grid grid-cols-2 gap-4 mt-4">
-              {AVAILABLE_ASSETS.map((asset) => (
+          <div className="space-y-4">
+            <h3 className="text-lg font-medium">Select asset</h3>
+            <div className="grid grid-cols-2 gap-4">
+              {AVAILABLE_ASSETS.map(asset => (
                 <Button
                   key={asset}
-                  size="lg"
                   variant={selectedAsset === asset ? 'default' : 'outline'}
-                  className="h-24 flex flex-col items-center justify-center gap-2"
+                  className="h-20 flex flex-col items-center justify-center"
                   onClick={() => setSelectedAsset(asset)}
                 >
-                  <span className="text-2xl font-bold">{asset}</span>
-                  <span>{asset === 'XAU' ? 'Gold' : 'Silver'}</span>
+                  <span className="mb-2">{asset}</span>
+                  <span className="text-xs opacity-70">
+                    {asset === 'XAU' ? 'Gold' : 'Silver'}
+                  </span>
                 </Button>
               ))}
             </div>
-            
-            <div className="mt-6">
-              <p className="text-sm text-gray-500">Available balance:</p>
-              <div className="grid grid-cols-2 gap-4 mt-2">
-                <div className="bg-gray-100 rounded-lg p-4">
-                  <p className="text-sm text-gray-500">IRT</p>
-                  <p className="text-lg font-bold">{getBalance('IRT').toLocaleString()} IRT</p>
-                </div>
-                <div className="bg-gray-100 rounded-lg p-4">
-                  <p className="text-sm text-gray-500">{selectedAsset}</p>
-                  <p className="text-lg font-bold">{getBalance(selectedAsset).toLocaleString()} {selectedAsset}</p>
-                </div>
-              </div>
-            </div>
           </div>
         );
-        
-      case 2: // Enter amount
+      
+      case 2: // Amount
         return (
-          <div className="space-y-6">
-            <h2 className="text-2xl font-bold">Enter Amount</h2>
-            <p className="text-gray-500">Specify the amount you want to {orderType}</p>
+          <div className="space-y-4">
+            <h3 className="text-lg font-medium">Enter amount</h3>
             
-            <div className="flex items-center justify-between mt-6">
-              <p className="text-sm font-medium">Current Price</p>
-              <div className="flex items-center">
-                <span className="font-bold">{price.toLocaleString()} IRT</span>
-                <Button 
-                  variant="ghost" 
-                  size="icon" 
-                  onClick={refreshPrice}
-                  disabled={isLoading.refreshingPrice}
-                  className="ml-2 h-8 w-8"
-                >
-                  <RefreshCw className={cn("h-4 w-4", isLoading.refreshingPrice && "animate-spin")} />
-                </Button>
+            {isLoading.wallet ? (
+              <div className="flex items-center justify-center p-4">
+                <Spinner className="mr-2" />
+                <span>Loading wallet...</span>
               </div>
-            </div>
+            ) : errors.wallet ? (
+              <div className="text-destructive flex items-center p-4 border border-destructive rounded-md">
+                <AlertCircle className="mr-2" size={16} />
+                <span>{errors.wallet}</span>
+              </div>
+            ) : (
+              <div className="p-4 border rounded-md">
+                <div className="flex justify-between mb-2">
+                  <span>Available {orderType === 'buy' ? 'IRT' : selectedAsset}:</span>
+                  <span className="font-medium">
+                    {orderType === 'buy' 
+                      ? getBalance('IRT').toLocaleString() + ' IRT'
+                      : getBalance(selectedAsset).toLocaleString() + ' ' + selectedAsset}
+                  </span>
+                </div>
+              </div>
+            )}
             
-            <div className="mt-4">
+            <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label htmlFor="amount" className="text-sm font-medium">
-                  Amount ({selectedAsset})
-                </label>
+                <label htmlFor="amount">Amount ({selectedAsset})</label>
                 <Button 
                   variant="ghost" 
                   size="sm" 
                   onClick={handleMaxClick}
-                  className="h-6 px-2 text-xs"
+                  disabled={isLoading.wallet || !!errors.wallet}
                 >
                   Max
                 </Button>
               </div>
-              <div className="mt-1 relative">
-                <Input
-                  id="amount"
-                  type="text"
-                  placeholder="0.00"
-                  value={amount}
-                  onChange={(e) => handleAmountChange(e.target.value)}
-                  className="pr-16"
-                />
-                <div className="absolute inset-y-0 right-3 flex items-center pointer-events-none">
-                  <span className="text-gray-500">{selectedAsset}</span>
-                </div>
-              </div>
+              <Input
+                id="amount"
+                value={amount}
+                onChange={(e) => handleAmountChange(e.target.value)}
+                placeholder={`Enter ${selectedAsset} amount`}
+                disabled={isLoading.wallet || !!errors.wallet}
+              />
             </div>
             
-            <div className="mt-4 bg-gray-100 rounded-lg p-4">
+            <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <p className="text-sm font-medium">Total</p>
-                <p className="font-bold">{total.toLocaleString()} IRT</p>
+                <label>Current price</label>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={refreshPrice}
+                  disabled={isLoading.refreshingPrice}
+                >
+                  {isLoading.refreshingPrice ? (
+                    <Spinner className="mr-2" size={14} />
+                  ) : (
+                    <RefreshCw size={14} className="mr-2" />
+                  )}
+                  Refresh
+                </Button>
               </div>
+              
+              {isLoading.prices && !isLoading.refreshingPrice ? (
+                <div className="flex items-center justify-center p-2">
+                  <Spinner className="mr-2" size={14} />
+                  <span>Loading price...</span>
+                </div>
+              ) : errors.price ? (
+                <div className="text-destructive flex items-center p-2 border border-destructive rounded-md">
+                  <AlertCircle className="mr-2" size={14} />
+                  <span>{errors.price}</span>
+                </div>
+              ) : (
+                <div className="p-2 border rounded-md">
+                  <span className="font-medium">
+                    {price.toLocaleString()} IRT per {selectedAsset}
+                  </span>
+                </div>
+              )}
             </div>
             
-            <div className="mt-2">
-              <p className="text-sm text-gray-500">Available balance:</p>
-              <div className="grid grid-cols-2 gap-4 mt-2">
-                <div className="bg-gray-100 rounded-lg p-4">
-                  <p className="text-sm text-gray-500">IRT</p>
-                  <p className="text-lg font-bold">{getBalance('IRT').toLocaleString()} IRT</p>
-                </div>
-                <div className="bg-gray-100 rounded-lg p-4">
-                  <p className="text-sm text-gray-500">{selectedAsset}</p>
-                  <p className="text-lg font-bold">{getBalance(selectedAsset).toLocaleString()} {selectedAsset}</p>
+            {orderType === 'buy' && amount && price > 0 && (
+              <div className="p-4 border rounded-md bg-muted/30">
+                <div className="flex justify-between">
+                  <span>Total cost:</span>
+                  <span className="font-medium">{total.toLocaleString()} IRT</span>
                 </div>
               </div>
-            </div>
+            )}
           </div>
         );
-        
+      
       case 3: // Review
         return (
-          <div className="space-y-6">
-            <h2 className="text-2xl font-bold">Review Order</h2>
-            <p className="text-gray-500">Please confirm your order details</p>
+          <div className="space-y-4">
+            <h3 className="text-lg font-medium">Review your order</h3>
             
-            <Card className="mt-6 p-6">
-              <div className="space-y-4">
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Order Type</span>
-                  <Badge variant={orderType === 'buy' ? 'default' : 'secondary'}>
-                    {orderType.toUpperCase()}
-                  </Badge>
-                </div>
-                
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Asset</span>
-                  <span className="font-medium">{selectedAsset}</span>
-                </div>
-                
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Amount</span>
-                  <span className="font-medium">{parseFloat(amount).toFixed(6)} {selectedAsset}</span>
-                </div>
-                
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Price</span>
-                  <span className="font-medium">{price.toLocaleString()} IRT</span>
-                </div>
-                
-                <div className="border-t border-gray-200 pt-4 mt-4">
-                  <div className="flex justify-between">
-                    <span className="font-medium">Total</span>
-                    <span className="font-bold">{total.toLocaleString()} IRT</span>
-                  </div>
-                </div>
+            <div className="space-y-4 p-4 border rounded-md">
+              <div className="flex justify-between">
+                <span>Order type:</span>
+                <Badge variant={orderType === 'buy' ? 'default' : 'secondary'}>
+                  {orderType === 'buy' ? 'Buy' : 'Sell'}
+                </Badge>
               </div>
-            </Card>
-            
-            <div className="mt-4 bg-amber-50 border border-amber-200 rounded-lg p-4 flex">
-              <AlertCircle className="h-5 w-5 text-amber-500 mr-2 flex-shrink-0" />
-              <p className="text-sm text-amber-800">
-                Please review your order details carefully. Once confirmed, your order will be processed immediately.
-              </p>
+              
+              <div className="flex justify-between">
+                <span>Asset:</span>
+                <span className="font-medium">{selectedAsset}</span>
+              </div>
+              
+              <div className="flex justify-between">
+                <span>Amount:</span>
+                <span className="font-medium">{parseFloat(amount).toLocaleString()} {selectedAsset}</span>
+              </div>
+              
+              <div className="flex justify-between">
+                <span>Price per {selectedAsset}:</span>
+                <span className="font-medium">{price.toLocaleString()} IRT</span>
+              </div>
+              
+              {orderType === 'buy' && (
+                <div className="flex justify-between font-medium pt-2 border-t">
+                  <span>Total cost:</span>
+                  <span>{total.toLocaleString()} IRT</span>
+                </div>
+              )}
             </div>
+            
+            {errors.order && (
+              <div className="text-destructive flex items-center p-4 border border-destructive rounded-md">
+                <AlertCircle className="mr-2" size={16} />
+                <span>{errors.order}</span>
+              </div>
+            )}
           </div>
         );
-        
+      
       case 4: // Confirmation
         return (
-          <div className="space-y-6 text-center">
-            <div className="mx-auto bg-green-100 rounded-full p-3 w-16 h-16 flex items-center justify-center">
-              <Check className="h-8 w-8 text-green-600" />
+          <div className="space-y-4">
+            <div className="flex flex-col items-center justify-center py-8">
+              <div className="rounded-full bg-green-100 p-4 mb-4">
+                <Check className="h-10 w-10 text-green-600" />
+              </div>
+              
+              <h3 className="text-xl font-medium text-center">
+                {orderType === 'buy' ? 'Purchase' : 'Sale'} Successful!
+              </h3>
+              
+              <p className="text-center text-muted-foreground">
+                Your {orderType} order has been placed successfully.
+              </p>
             </div>
             
-            <h2 className="text-2xl font-bold">Order Submitted</h2>
-            <p className="text-gray-500">
-              Your {orderType} order for {parseFloat(amount).toFixed(6)} {selectedAsset} has been submitted successfully
-            </p>
-            
-            <Card className="mt-6 p-6">
-              <div className="space-y-4">
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Order Type</span>
-                  <Badge variant={orderType === 'buy' ? 'default' : 'secondary'}>
-                    {orderType.toUpperCase()}
-                  </Badge>
-                </div>
-                
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Asset</span>
-                  <span className="font-medium">{selectedAsset}</span>
-                </div>
-                
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Amount</span>
-                  <span className="font-medium">{parseFloat(amount).toFixed(6)} {selectedAsset}</span>
-                </div>
-                
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Total</span>
-                  <span className="font-bold">{total.toLocaleString()} IRT</span>
-                </div>
+            <div className="space-y-4 p-4 border rounded-md">
+              <div className="flex justify-between">
+                <span>Order ID:</span>
+                <span className="font-medium">{orderResponse?.order_id || 'N/A'}</span>
               </div>
-            </Card>
-            
-            <div className="mt-6 flex gap-4">
-              <Button variant="outline" className="flex-1" onClick={handleReset}>
-                New Order
-              </Button>
-              <Button className="flex-1" onClick={() => onComplete && onComplete({} as Order)}>
-                View Orders
-              </Button>
+              
+              <div className="flex justify-between">
+                <span>Order type:</span>
+                <Badge variant={orderType === 'buy' ? 'default' : 'secondary'}>
+                  {orderType === 'buy' ? 'Buy' : 'Sell'}
+                </Badge>
+              </div>
+              
+              <div className="flex justify-between">
+                <span>Asset:</span>
+                <span className="font-medium">{selectedAsset}</span>
+              </div>
+              
+              <div className="flex justify-between">
+                <span>Status:</span>
+                <Badge variant="outline" className="bg-yellow-50 text-yellow-700 border-yellow-200">
+                  {orderResponse?.status || 'Pending'}
+                </Badge>
+              </div>
+              
+              <div className="flex justify-between">
+                <span>Amount:</span>
+                <span className="font-medium">
+                  {(orderResponse?.quantity || parseFloat(amount)).toLocaleString()} {selectedAsset}
+                </span>
+              </div>
+              
+              {orderType === 'buy' && (
+                <div className="flex justify-between font-medium pt-2 border-t">
+                  <span>Total cost:</span>
+                  <span>{(orderResponse?.total_amount || total).toLocaleString()} IRT</span>
+                </div>
+              )}
             </div>
           </div>
         );
-        
+      
       default:
         return null;
     }
   };
   
-  // Simplified steps for mobile view
-  const visibleSteps = useMemo(() => {
-    if (isMobile) {
-      // On mobile, only show the current step, previous and next if they exist
-      return TRADE_STEPS.filter((_, index) => {
-        if (currentStep === 0) return index <= 1; // Current and next
-        if (currentStep === TRADE_STEPS.length - 1) return index >= TRADE_STEPS.length - 2; // Previous and current
-        return index >= currentStep - 1 && index <= currentStep + 1; // Previous, current, and next
-      });
-    }
-    
-    return TRADE_STEPS;
-  }, [isMobile, currentStep]);
-  
-  return (
-    <div className="w-full max-w-2xl mx-auto">
-      {/* Progress Indicator */}
-      <div className="mb-8">
-        {/* Mobile Step Indicator */}
-        {isMobile && (
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm text-gray-500">
-              Step {currentStep + 1} of {TRADE_STEPS.length}
-            </span>
-            <span className="text-sm font-medium">
-              {TRADE_STEPS[currentStep].title}
-            </span>
-          </div>
-        )}
-        
-        {/* Progress Bar (simplified for mobile) */}
-        <div className="w-full bg-gray-200 rounded-full h-2 mb-4">
-          <div 
-            className="bg-primary h-2 rounded-full transition-all duration-300"
-            style={{ 
-              width: `${(currentStep / (TRADE_STEPS.length - 1)) * 100}%` 
-            }}
-          ></div>
-        </div>
-        
-        {/* Desktop Step Circles */}
-        <div className={cn("flex items-center justify-between", isMobile && "hidden sm:flex")}>
-          {TRADE_STEPS.map((step, index) => (
-            <div 
-              key={step.id} 
-              className={cn(
-                "flex items-center",
-                index !== TRADE_STEPS.length - 1 && "flex-1",
-              )}
-            >
-              <div
-                className={cn(
-                  "relative z-10 flex h-8 w-8 sm:h-10 sm:w-10 items-center justify-center rounded-full border-2",
-                  currentStep === index
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : currentStep > index
-                    ? "border-primary bg-primary/20 text-primary"
-                    : "border-gray-300 bg-gray-100 text-gray-500"
-                )}
-              >
-                {currentStep > index ? (
-                  <Check className="h-4 w-4 sm:h-5 sm:w-5" />
-                ) : (
-                  <span className="text-xs sm:text-sm">{index + 1}</span>
-                )}
-              </div>
-              
-              {index !== TRADE_STEPS.length - 1 && (
-                <div 
-                  className={cn(
-                    "h-0.5 w-full",
-                    currentStep > index ? "bg-primary" : "bg-gray-300"
-                  )}
-                />
-              )}
-            </div>
-          ))}
-        </div>
-        
-        {/* Step Labels (hidden on mobile) */}
-        <div className="mt-4 hidden md:flex justify-between">
-          {TRADE_STEPS.map((step, index) => (
-            <div 
-              key={`label-${step.id}`}
-              className={cn(
-                "text-center text-xs flex-1",
-                currentStep === index
-                  ? "text-primary font-medium"
-                  : currentStep > index
-                  ? "text-primary/80"
-                  : "text-gray-500"
-              )}
-            >
-              {step.title}
-            </div>
-          ))}
-        </div>
-      </div>
-      
-      {/* Step Content */}
-      <div className="bg-white rounded-xl border border-gray-200 p-4 sm:p-6 min-h-[350px] sm:min-h-[400px]">
-        {renderStepContent()}
-      </div>
-      
-      {/* Navigation Buttons */}
-      {currentStep < 4 && (
-        <div className="mt-6 flex justify-between">
+  const renderActionButtons = () => {
+    return (
+      <div className="flex justify-between pt-6">
+        {currentStep > 0 && currentStep < 4 ? (
           <Button
             variant="outline"
             onClick={handlePrevious}
-            disabled={currentStep === 0}
-            className="flex items-center"
-            size={isMobile ? "default" : "default"}
+            disabled={isLoading.submitting}
           >
-            <ChevronLeft className="mr-1 h-4 w-4" />
-            {!isMobile && "Back"}
+            <ChevronLeft className="mr-2 h-4 w-4" />
+            Back
           </Button>
-          
-          {currentStep === 3 ? (
-            <Button
-              onClick={handleSubmit}
-              disabled={!canGoNext || isLoading.submitting}
-              className="flex items-center"
-              size={isMobile ? "lg" : "default"}
-            >
-              {isLoading.submitting ? (
-                <>
-                  <RefreshCw className="mr-1 h-4 w-4 animate-spin" />
-                  {isMobile ? "Submit" : "Submitting..."}
-                </>
-              ) : (
-                <>
-                  {isMobile ? "Confirm" : "Confirm Order"}
-                  <Check className="ml-1 h-4 w-4" />
-                </>
+        ) : (
+          <div></div>
+        )}
+        
+        {currentStep < 4 ? (
+          <Button
+            onClick={handleSubmit}
+            disabled={!canGoNext() || isLoading.submitting}
+          >
+            {isLoading.submitting ? (
+              <>
+                <Spinner className="mr-2 h-4 w-4" />
+                Processing...
+              </>
+            ) : currentStep === 3 ? (
+              <>
+                Confirm Order
+                <Check className="ml-2 h-4 w-4" />
+              </>
+            ) : (
+              <>
+                Next
+                <ChevronRight className="ml-2 h-4 w-4" />
+              </>
+            )}
+          </Button>
+        ) : (
+          <Button onClick={handleReset} className="w-full">
+            Place Another Order
+          </Button>
+        )}
+      </div>
+    );
+  };
+  
+  // Render step indicators
+  const renderStepIndicators = () => {
+    return (
+      <div className="flex items-center justify-center mb-6">
+        {TRADE_STEPS.map((step, index) => (
+          <div key={step.id} className="flex items-center">
+            <div
+              className={cn(
+                "flex items-center justify-center w-8 h-8 rounded-full transition-colors",
+                index === currentStep
+                  ? "bg-primary text-primary-foreground"
+                  : index < currentStep
+                  ? "bg-primary/20 text-primary"
+                  : "bg-muted text-muted-foreground"
               )}
-            </Button>
-          ) : (
-            <Button
-              onClick={handleNext}
-              disabled={!canGoNext}
-              className="flex items-center"
-              size={isMobile ? "default" : "default"}
             >
-              {!isMobile && "Next"}
-              <ChevronRight className="ml-1 h-4 w-4" />
-            </Button>
-          )}
+              {index < currentStep ? (
+                <Check className="h-4 w-4" />
+              ) : (
+                <span>{index + 1}</span>
+              )}
+            </div>
+            
+            {index < TRADE_STEPS.length - 1 && (
+              <div 
+                className={cn(
+                  "w-8 h-1 mx-1",
+                  index < currentStep
+                    ? "bg-primary/20"
+                    : "bg-muted"
+                )}
+              />
+            )}
+          </div>
+        ))}
+      </div>
+    );
+  };
+  
+  return (
+    <Card className="p-6">
+      {/* Only show step indicators on larger screens */}
+      {!isMobile && renderStepIndicators()}
+      
+      {/* Show only the step title on mobile */}
+      {isMobile && (
+        <div className="text-center mb-4">
+          <h3 className="font-medium">{TRADE_STEPS[currentStep].title}</h3>
+          <p className="text-sm text-muted-foreground">
+            Step {currentStep + 1} of {TRADE_STEPS.length}
+          </p>
         </div>
       )}
-    </div>
+      
+      {/* Step content */}
+      <div className="min-h-[400px]">
+        {renderStepContent()}
+      </div>
+      
+      {/* Action buttons */}
+      {renderActionButtons()}
+    </Card>
   );
 } 

@@ -1,38 +1,137 @@
 groups:
   - name: melligold_alerts
     rules:
-      - alert: HighRequestLatency
-        expr: http_request_duration_seconds{quantile="0.9"} > 1
-        for: 10m
-        labels:
-          severity: warning
-        annotations:
-          summary: "High request latency on {{ $labels.instance }}"
-          description: "{{ $labels.instance }} has a 90th percentile latency of {{ $value }} seconds"
-
-      - alert: APIEndpointDown
-        expr: up{job="melligold_api"} == 0
+      - alert: HighErrorRate
+        expr: sum(rate(melligold_api_http_requests_total{status_code=~"5.."}[5m])) / sum(rate(melligold_api_http_requests_total[5m])) * 100 > 2
         for: 5m
         labels:
           severity: critical
         annotations:
-          summary: "API endpoint down"
-          description: "API endpoint {{ $labels.instance }} has been down for more than 5 minutes."
+          summary: "High error rate on API"
+          description: "The API has a {{ $value | printf \"%.2f\" }}% error rate over the last 5 minutes."
+
+      - alert: HighRequestLatency
+        expr: histogram_quantile(0.95, sum(rate(melligold_api_http_request_duration_seconds_bucket[5m])) by (le, endpoint)) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High request latency on {{ $labels.endpoint }}"
+          description: "Endpoint {{ $labels.endpoint }} has a 95th percentile latency of {{ $value | printf \"%.2f\" }} seconds."
+
+      - alert: APIServiceDown
+        expr: up{job="melligold_api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MelliGold API service down"
+          description: "API service at {{ $labels.instance }} has been down for more than 2 minutes."
+
+      - alert: DatabaseConnectionsFailing
+        expr: sum(rate(melligold_api_db_query_duration_seconds_count{status="error"}[5m])) > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Database connections failing"
+          description: "Database connections are failing. Check database server status."
+
+      - alert: RedisConnectionFailing
+        expr: redis_up{instance=~".*melligold.*"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis connection failing"
+          description: "Redis instance at {{ $labels.instance }} is unreachable."
 
       - alert: HighMemoryUsage
         expr: (node_memory_MemTotal_bytes - node_memory_MemFree_bytes - node_memory_Buffers_bytes - node_memory_Cached_bytes) / node_memory_MemTotal_bytes * 100 > 85
-        for: 5m
+        for: 10m
         labels:
           severity: warning
         annotations:
           summary: "High memory usage on {{ $labels.instance }}"
-          description: "{{ $labels.instance }} has memory usage of {{ $value }}%"
+          description: "{{ $labels.instance }} has memory usage of {{ $value | printf \"%.2f\" }}%"
+
+      - alert: CriticalMemoryUsage
+        expr: (node_memory_MemTotal_bytes - node_memory_MemFree_bytes - node_memory_Buffers_bytes - node_memory_Cached_bytes) / node_memory_MemTotal_bytes * 100 > 95
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical memory usage on {{ $labels.instance }}"
+          description: "{{ $labels.instance }} has critically high memory usage of {{ $value | printf \"%.2f\" }}%"
 
       - alert: HighCPULoad
         expr: 100 - (avg by(instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
-        for: 5m
+        for: 10m
         labels:
           severity: warning
         annotations:
           summary: "High CPU load on {{ $labels.instance }}"
-          description: "{{ $labels.instance }} has CPU usage of {{ $value }}%" 
+          description: "{{ $labels.instance }} has CPU usage of {{ $value | printf \"%.2f\" }}%"
+
+      - alert: CriticalCPULoad
+        expr: 100 - (avg by(instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 95
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical CPU load on {{ $labels.instance }}"
+          description: "{{ $labels.instance }} has critically high CPU usage of {{ $value | printf \"%.2f\" }}%"
+
+      - alert: DiskSpaceLow
+        expr: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} * 100 < 15
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Low disk space on {{ $labels.instance }}"
+          description: "{{ $labels.instance }} has only {{ $value | printf \"%.2f\" }}% free disk space."
+
+      - alert: TooManyFailedLogins
+        expr: sum(increase(melligold_api_user_login_total{success="false"}[15m])) > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Excessive failed login attempts"
+          description: "There have been {{ $value }} failed login attempts in the last 15 minutes. Possible brute force attack."
+
+      - alert: GoldPriceUpdateFailure
+        expr: time() - max(melligold_api_gold_price_updates_total_timestamp_seconds) > 600
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Gold price feed update failure"
+          description: "Gold price feed has not been updated for {{ $value | printf \"%.0f\" }} seconds. Check price feed services."
+
+      - alert: HighRateLimit
+        expr: sum(increase(melligold_api_http_requests_total{status_code="429"}[5m])) > 50
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High rate limiting activity"
+          description: "{{ $value }} requests have been rate-limited in the last 5 minutes. Possible DoS attack or misconfigured client."
+
+      - alert: TradingServiceLatency
+        expr: histogram_quantile(0.95, sum(rate(melligold_api_http_request_duration_seconds_bucket{endpoint=~"/api/v1/orders.*"}[5m])) by (le)) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High trading service latency"
+          description: "Trading service has 95th percentile latency of {{ $value | printf \"%.2f\" }} seconds."
+
+      - alert: PriceSourceFailover
+        expr: melligold_api_price_source_fallback_total > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Price source fallback occurred"
+          description: "Primary price source failed, using fallback source {{ $value }} times in the last 5 minutes." 

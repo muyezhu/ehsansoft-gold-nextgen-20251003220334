@@ -7,12 +7,18 @@ security settings, and preferences.
 
 import uuid
 import logging
+import os
+import base64
+import pyotp
+import qrcode
+import io
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, status, Query, BackgroundTasks
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, EmailStr, validator
 from tortoise.exceptions import DoesNotExist
+from cryptography.fernet import Fernet
 
 from app.core.config import settings
 from app.models import User
@@ -26,6 +32,10 @@ logger = logging.getLogger(__name__)
 # Security scheme
 security = HTTPBearer()
 router = APIRouter(prefix="/profile", tags=["profile"])
+
+# Encryption key for storing TOTP secrets
+ENCRYPTION_KEY = os.environ.get("TOTP_ENCRYPTION_KEY", settings.ENCRYPTION_KEY)
+fernet = Fernet(base64.urlsafe_b64encode(ENCRYPTION_KEY.encode()[:32].ljust(32, b'\0')))
 
 # Profile schemas
 class UserBasicInfo(BaseModel):
@@ -130,6 +140,16 @@ class UserProfileResponse(BaseModel):
     preferences: Optional[UserPreferences] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
+
+# 2FA response models
+class TwoFactorSetupResponse(BaseModel):
+    """Response for 2FA setup"""
+    secret: str
+    qr_code_url: str
+    
+class TwoFactorStatusResponse(BaseModel):
+    """Response for 2FA status"""
+    enabled: bool
 
 # Get authenticated user ID from token
 async def get_user_id_from_token(token: str) -> str:
@@ -401,91 +421,231 @@ async def revoke_all_sessions(
         logger.error(f"Error revoking all sessions: {str(e)}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error revoking sessions")
 
-@router.patch("/2fa/enable")
+@router.patch("/2fa/enable", response_model=TwoFactorSetupResponse)
 async def enable_two_factor(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     _: None = Depends(rate_limit(max_requests=5, period=300))
 ):
-    """Enable two-factor authentication."""
+    """
+    Enable two-factor authentication for the user.
+    
+    Generates a TOTP secret and returns it along with a QR code URL.
+    The user must verify a code before 2FA is fully enabled.
+    """
     try:
         user_id = await get_user_id_from_token(credentials.credentials)
         
-        # Validate user exists
+        # Get user from database
         user = await User.filter(id=user_id).first()
         if not user:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
         
-        # In a real implementation, we would generate a TOTP secret, create a QR code, etc.
-        # For demonstration, just return mock data
+        # Check if 2FA is already enabled
+        if getattr(user, "two_factor_enabled", False):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, 
+                detail="Two-factor authentication is already enabled"
+            )
         
-        return {
-            "secret": "ABCDEFGHIJKLMNOP",
-            "qr_code_url": "https://api.qrserver.com/v1/create-qr-code/?data=otpauth://totp/MelliGold:user@example.com?secret=ABCDEFGHIJKLMNOP&issuer=MelliGold&algorithm=SHA1&digits=6&period=30"
-        }
+        # Generate a new TOTP secret
+        secret = pyotp.random_base32()
+        
+        # Encrypt the secret before storing
+        encrypted_secret = fernet.encrypt(secret.encode()).decode()
+        
+        # Store the secret temporarily (user needs to verify it)
+        user.two_factor_secret_temp = encrypted_secret
+        await user.save()
+        
+        # Generate QR code URI
+        totp = pyotp.TOTP(secret)
+        provisioning_uri = totp.provisioning_uri(
+            name=user.email, 
+            issuer_name="MelliGold"
+        )
+        
+        # Generate a QR code URL
+        qr = qrcode.QRCode(
+            version=1,
+            error_correction=qrcode.constants.ERROR_CORRECT_L,
+            box_size=10,
+            border=4,
+        )
+        qr.add_data(provisioning_uri)
+        qr.make(fit=True)
+        
+        img = qr.make_image(fill_color="black", back_color="white")
+        img_io = io.BytesIO()
+        img.save(img_io, format='PNG')
+        img_io.seek(0)
+        
+        # In a production environment, you would upload this image to a storage service
+        # and return the URL. For now, we can return a base64 data URI.
+        qr_code_url = f"data:image/png;base64,{base64.b64encode(img_io.getvalue()).decode()}"
+        
+        return TwoFactorSetupResponse(
+            secret=secret,
+            qr_code_url=qr_code_url
+        )
     except Exception as e:
         logger.error(f"Error enabling 2FA: {str(e)}")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error enabling two-factor authentication")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, 
+            detail="Error enabling two-factor authentication"
+        )
 
-@router.post("/2fa/verify")
+@router.post("/2fa/verify", response_model=TwoFactorStatusResponse)
 async def verify_two_factor(
     code: str = Query(..., min_length=6, max_length=6),
     credentials: HTTPAuthorizationCredentials = Depends(security),
+    background_tasks: BackgroundTasks = None,
     _: None = Depends(rate_limit(max_requests=5, period=300))
 ):
-    """Verify two-factor authentication code during setup."""
+    """
+    Verify a TOTP code to complete 2FA setup.
+    
+    If the code is valid, 2FA is fully enabled for the user.
+    """
     try:
         user_id = await get_user_id_from_token(credentials.credentials)
         
-        # Validate user exists
+        # Get user from database
         user = await User.filter(id=user_id).first()
         if not user:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
         
-        # In a real implementation, we would validate the TOTP code
-        # For demonstration, we'll accept any 6-digit code
+        # Check if 2FA is already enabled
+        if getattr(user, "two_factor_enabled", False):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, 
+                detail="Two-factor authentication is already enabled"
+            )
         
-        if not code.isdigit() or len(code) != 6:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid code format")
+        # Check if we have a temporary secret
+        if not hasattr(user, "two_factor_secret_temp") or not user.two_factor_secret_temp:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, 
+                detail="Two-factor authentication setup not initialized"
+            )
         
-        # Create notification
-        await create_notification(
-            user_id=user_id,
-            title="Two-Factor Authentication Enabled",
-            message="Your account is now protected with two-factor authentication.",
-            type="security"
-        )
+        # Decrypt the secret
+        encrypted_secret = user.two_factor_secret_temp
+        secret = fernet.decrypt(encrypted_secret.encode()).decode()
         
-        return {"message": "Two-factor authentication enabled successfully"}
+        # Verify the code
+        totp = pyotp.TOTP(secret)
+        if not totp.verify(code):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, 
+                detail="Invalid verification code"
+            )
+        
+        # Code is valid, enable 2FA
+        user.two_factor_enabled = True
+        user.two_factor_secret = encrypted_secret
+        user.two_factor_secret_temp = None  # Clear temporary secret
+        await user.save()
+        
+        # Send notification
+        if background_tasks:
+            background_tasks.add_task(
+                create_notification,
+                user_id=user_id,
+                title="Two-Factor Authentication Enabled",
+                message="Two-factor authentication has been successfully enabled for your account.",
+                type="security"
+            )
+        
+        return TwoFactorStatusResponse(enabled=True)
     except Exception as e:
-        logger.error(f"Error verifying 2FA code: {str(e)}")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error verifying two-factor authentication")
+        logger.error(f"Error verifying 2FA: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, 
+            detail="Error verifying two-factor authentication"
+        )
 
-@router.delete("/2fa")
+@router.delete("/2fa", response_model=TwoFactorStatusResponse)
 async def disable_two_factor(
+    code: str = Query(..., min_length=6, max_length=6),
     credentials: HTTPAuthorizationCredentials = Depends(security),
+    background_tasks: BackgroundTasks = None,
     _: None = Depends(rate_limit(max_requests=5, period=300))
 ):
-    """Disable two-factor authentication."""
+    """
+    Disable two-factor authentication for the user.
+    
+    Requires a valid 2FA code for confirmation.
+    """
     try:
         user_id = await get_user_id_from_token(credentials.credentials)
         
-        # Validate user exists
+        # Get user from database
         user = await User.filter(id=user_id).first()
         if not user:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
         
-        # In a real implementation, we would disable 2FA in the database
-        # For demonstration, just return a success message
+        # Check if 2FA is enabled
+        if not getattr(user, "two_factor_enabled", False):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, 
+                detail="Two-factor authentication is not enabled"
+            )
         
-        # Create notification
-        await create_notification(
-            user_id=user_id,
-            title="Two-Factor Authentication Disabled",
-            message="Two-factor authentication has been disabled for your account.",
-            type="security"
-        )
+        # Decrypt the secret
+        encrypted_secret = user.two_factor_secret
+        secret = fernet.decrypt(encrypted_secret.encode()).decode()
         
-        return {"message": "Two-factor authentication disabled successfully"}
+        # Verify the code
+        totp = pyotp.TOTP(secret)
+        if not totp.verify(code):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, 
+                detail="Invalid verification code"
+            )
+        
+        # Code is valid, disable 2FA
+        user.two_factor_enabled = False
+        user.two_factor_secret = None
+        await user.save()
+        
+        # Send notification
+        if background_tasks:
+            background_tasks.add_task(
+                create_notification,
+                user_id=user_id,
+                title="Two-Factor Authentication Disabled",
+                message="Two-factor authentication has been disabled for your account.",
+                type="security"
+            )
+        
+        return TwoFactorStatusResponse(enabled=False)
     except Exception as e:
         logger.error(f"Error disabling 2FA: {str(e)}")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error disabling two-factor authentication") 
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, 
+            detail="Error disabling two-factor authentication"
+        )
+
+@router.get("/2fa/status", response_model=TwoFactorStatusResponse)
+async def get_two_factor_status(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    _: None = Depends(rate_limit(max_requests=20, period=60))
+):
+    """Get the current 2FA status for the user."""
+    try:
+        user_id = await get_user_id_from_token(credentials.credentials)
+        
+        # Get user from database
+        user = await User.filter(id=user_id).first()
+        if not user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        
+        return TwoFactorStatusResponse(
+            enabled=getattr(user, "two_factor_enabled", False)
+        )
+    except Exception as e:
+        logger.error(f"Error getting 2FA status: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, 
+            detail="Error fetching two-factor authentication status"
+        ) 

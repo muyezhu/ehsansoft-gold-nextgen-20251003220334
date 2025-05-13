@@ -1,6 +1,14 @@
 name: CI
 
-on: [push]
+on:
+  push:
+    branches:
+      - main
+      - release/*
+  pull_request:
+    branches: 
+      - main
+      - release/*
 
 jobs:
   build:
@@ -10,6 +18,10 @@ jobs:
       - uses: pnpm/action-setup@v2
         with:
           version: 8
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
       - uses: actions/setup-python@v4
         with:
           python-version: '3.11'
@@ -32,3 +44,61 @@ jobs:
         run: pnpm turbo lint test build --filter=!api
       - name: Run backend tests
         run: pnpm --filter api run test
+
+  quick-security-scan:
+    runs-on: ubuntu-latest
+    needs: build
+    # Only run on main branch or release/* branches
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
+    steps:
+      - uses: actions/checkout@v4
+      
+      # Check dependencies for vulnerabilities
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: 8
+      - name: Install dependencies
+        run: pnpm install
+      
+      # Run npm audit
+      - name: Run npm audit
+        run: pnpm audit --audit-level=critical
+        continue-on-error: true
+      
+      # Run Python dependency check
+      - name: Setup Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+      - name: Install safety
+        run: pip install safety
+      - name: Check Python dependencies
+        run: safety check -r apps/api/requirements.txt --full-report
+        continue-on-error: true
+        
+      # Run SAST scan on critical files
+      - name: Run CodeQL Analysis
+        uses: github/codeql-action/init@v2
+        with:
+          languages: javascript, python
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v2
+        with:
+          category: "/language:javascript,python"
+
+  trigger-full-security-scan:
+    runs-on: ubuntu-latest
+    needs: build
+    # Only run for release branches or scheduled workflows
+    if: startsWith(github.ref, 'refs/heads/release/')
+    steps:
+      - name: Trigger full security scan workflow
+        uses: peter-evans/repository-dispatch@v2
+        with:
+          token: ${{ secrets.PAT_TOKEN }}
+          event-type: run-security-scan

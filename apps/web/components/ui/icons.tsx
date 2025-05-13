@@ -7,9 +7,11 @@ import React from 'react';
 
 interface IconProps {
   className?: string;
+  ariaLabel?: string;
+  ariaHidden?: boolean;
 }
 
-export function BellIcon({ className = '' }: IconProps) {
+export function BellIcon({ className = '', ariaLabel, ariaHidden = !ariaLabel }: IconProps) {
   return (
     <svg 
       xmlns="http://www.w3.org/2000/svg" 
@@ -20,6 +22,9 @@ export function BellIcon({ className = '' }: IconProps) {
       strokeWidth="2" 
       strokeLinecap="round" 
       strokeLinejoin="round"
+      aria-label={ariaLabel}
+      aria-hidden={ariaHidden}
+      role={ariaLabel ? 'img' : undefined}
     >
       <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
       <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
@@ -27,7 +32,7 @@ export function BellIcon({ className = '' }: IconProps) {
   );
 }
 
-export function CheckCircleIcon({ className = '' }: IconProps) {
+export function CheckCircleIcon({ className = '', ariaLabel, ariaHidden = !ariaLabel }: IconProps) {
   return (
     <svg 
       xmlns="http://www.w3.org/2000/svg" 
@@ -38,6 +43,9 @@ export function CheckCircleIcon({ className = '' }: IconProps) {
       strokeWidth="2" 
       strokeLinecap="round" 
       strokeLinejoin="round"
+      aria-label={ariaLabel}
+      aria-hidden={ariaHidden}
+      role={ariaLabel ? 'img' : undefined}
     >
       <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
       <polyline points="22 4 12 14.01 9 11.01"></polyline>
@@ -45,7 +53,7 @@ export function CheckCircleIcon({ className = '' }: IconProps) {
   );
 }
 
-export function ExclamationCircleIcon({ className = '' }: IconProps) {
+export function ExclamationCircleIcon({ className = '', ariaLabel, ariaHidden = !ariaLabel }: IconProps) {
   return (
     <svg 
       xmlns="http://www.w3.org/2000/svg" 
@@ -56,6 +64,9 @@ export function ExclamationCircleIcon({ className = '' }: IconProps) {
       strokeWidth="2" 
       strokeLinecap="round" 
       strokeLinejoin="round"
+      aria-label={ariaLabel}
+      aria-hidden={ariaHidden}
+      role={ariaLabel ? 'img' : undefined}
     >
       <circle cx="12" cy="12" r="10"></circle>
       <line x1="12" y1="8" x2="12" y2="12"></line>
@@ -64,7 +75,7 @@ export function ExclamationCircleIcon({ className = '' }: IconProps) {
   );
 }
 
-export function InformationCircleIcon({ className = '' }: IconProps) {
+export function InformationCircleIcon({ className = '', ariaLabel, ariaHidden = !ariaLabel }: IconProps) {
   return (
     <svg 
       xmlns="http://www.w3.org/2000/svg" 
@@ -75,6 +86,9 @@ export function InformationCircleIcon({ className = '' }: IconProps) {
       strokeWidth="2" 
       strokeLinecap="round" 
       strokeLinejoin="round"
+      aria-label={ariaLabel}
+      aria-hidden={ariaHidden}
+      role={ariaLabel ? 'img' : undefined}
     >
       <circle cx="12" cy="12" r="10"></circle>
       <line x1="12" y1="16" x2="12" y2="12"></line>
@@ -83,13 +97,16 @@ export function InformationCircleIcon({ className = '' }: IconProps) {
   );
 }
 
-export function ShieldCheckIcon({ className = "", ...props }: IconProps) {
+export function ShieldCheckIcon({ className = "", ariaLabel, ariaHidden = !ariaLabel, ...props }: IconProps) {
   return (
     <svg 
       xmlns="http://www.w3.org/2000/svg" 
       viewBox="0 0 24 24" 
       fill="currentColor" 
       className={`w-6 h-6 ${className}`} 
+      aria-label={ariaLabel}
+      aria-hidden={ariaHidden}
+      role={ariaLabel ? 'img' : undefined}
       {...props}
     >
       <path fillRule="evenodd" d="M12.516 2.17a.75.75 0 0 0-1.032 0 11.209 11.209 0 0 1-7.877 3.08.75.75 0 0 0-.722.515A12.74 12.74 0 0 0 2.25 9.75c0 5.942 4.064 10.933 9.563 12.348a.75.75 0 0 0 .374 0c5.499-1.415 9.563-6.406 9.563-12.348 0-1.39-.223-2.73-.635-3.985a.75.75 0 0 0-.722-.516l-.143.001c-2.996 0-5.717-1.17-7.734-3.08Zm3.094 8.016a.75.75 0 1 0-1.22-.872l-3.236 4.53L9.53 12.22a.75.75 0 0 0-1.06 1.06l2.25 2.25a.75.75 0 0 0 1.14-.094l3.75-5.25Z" clipRule="evenodd" />
@@ -97,13 +114,16 @@ export function ShieldCheckIcon({ className = "", ...props }: IconProps) {
   );
 }
 
-export function BanknotesIcon({ className = "", ...props }: IconProps) {
+export function BanknotesIcon({ className = "", ariaLabel, ariaHidden = !ariaLabel, ...props }: IconProps) {
   return (
     <svg 
       xmlns="http://www.w3.org/2000/svg" 
       viewBox="0 0 24 24" 
       fill="currentColor" 
-      className={`w-6 h-6 ${className}`} 
+      className={`w-6 h-6 ${className}`}
+      aria-label={ariaLabel}
+      aria-hidden={ariaHidden}
+      role={ariaLabel ? 'img' : undefined}
       {...props}
     >
       <path d="M12 7.5a2.25 2.25 0 1 0 0 4.5 2.25 2.25 0 0 0 0-4.5Z" />
@@ -113,7 +133,7 @@ export function BanknotesIcon({ className = "", ...props }: IconProps) {
   );
 }
 
-export function XMarkIcon({ className = '' }: IconProps) {
+export function XMarkIcon({ className = '', ariaLabel, ariaHidden = !ariaLabel }: IconProps) {
   return (
     <svg 
       xmlns="http://www.w3.org/2000/svg" 
@@ -124,6 +144,9 @@ export function XMarkIcon({ className = '' }: IconProps) {
       strokeWidth="2" 
       strokeLinecap="round" 
       strokeLinejoin="round"
+      aria-label={ariaLabel}
+      aria-hidden={ariaHidden}
+      role={ariaLabel ? 'img' : undefined}
     >
       <line x1="18" y1="6" x2="6" y2="18"></line>
       <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -132,13 +155,16 @@ export function XMarkIcon({ className = '' }: IconProps) {
 }
 
 // Add more icons as needed for the application
-export function UserIcon({ className = "", ...props }: IconProps) {
+export function UserIcon({ className = "", ariaLabel, ariaHidden = !ariaLabel, ...props }: IconProps) {
   return (
     <svg 
       xmlns="http://www.w3.org/2000/svg" 
       viewBox="0 0 24 24" 
       fill="currentColor" 
-      className={`w-6 h-6 ${className}`} 
+      className={`w-6 h-6 ${className}`}
+      aria-label={ariaLabel}
+      aria-hidden={ariaHidden}
+      role={ariaLabel ? 'img' : undefined}
       {...props}
     >
       <path fillRule="evenodd" d="M7.5 6a4.5 4.5 0 1 1 9 0 4.5 4.5 0 0 1-9 0ZM3.751 20.105a8.25 8.25 0 0 1 16.498 0 .75.75 0 0 1-.437.695A18.683 18.683 0 0 1 12 22.5c-2.786 0-5.433-.608-7.812-1.7a.75.75 0 0 1-.437-.695Z" clipRule="evenodd" />
@@ -146,13 +172,16 @@ export function UserIcon({ className = "", ...props }: IconProps) {
   );
 }
 
-export function HomeIcon({ className = "", ...props }: IconProps) {
+export function HomeIcon({ className = "", ariaLabel, ariaHidden = !ariaLabel, ...props }: IconProps) {
   return (
     <svg 
       xmlns="http://www.w3.org/2000/svg" 
       viewBox="0 0 24 24" 
       fill="currentColor" 
-      className={`w-6 h-6 ${className}`} 
+      className={`w-6 h-6 ${className}`}
+      aria-label={ariaLabel}
+      aria-hidden={ariaHidden}
+      role={ariaLabel ? 'img' : undefined}
       {...props}
     >
       <path d="M11.47 3.84a.75.75 0 0 1 1.06 0l8.69 8.69a.75.75 0 1 0 1.06-1.06l-8.689-8.69a2.25 2.25 0 0 0-3.182 0l-8.69 8.69a.75.75 0 0 0 1.061 1.06l8.69-8.69Z" />
@@ -161,13 +190,16 @@ export function HomeIcon({ className = "", ...props }: IconProps) {
   );
 }
 
-export function CreditCardIcon({ className = "", ...props }: IconProps) {
+export function CreditCardIcon({ className = "", ariaLabel, ariaHidden = !ariaLabel, ...props }: IconProps) {
   return (
     <svg 
       xmlns="http://www.w3.org/2000/svg" 
       viewBox="0 0 24 24" 
       fill="currentColor" 
-      className={`w-6 h-6 ${className}`} 
+      className={`w-6 h-6 ${className}`}
+      aria-label={ariaLabel}
+      aria-hidden={ariaHidden}
+      role={ariaLabel ? 'img' : undefined}
       {...props}
     >
       <path d="M4.5 3.75a3 3 0 0 0-3 3v.75h21v-.75a3 3 0 0 0-3-3h-15Z" />
@@ -176,13 +208,16 @@ export function CreditCardIcon({ className = "", ...props }: IconProps) {
   );
 }
 
-export function GoldIcon({ className = "", ...props }: IconProps) {
+export function GoldIcon({ className = "", ariaLabel, ariaHidden = !ariaLabel, ...props }: IconProps) {
   return (
     <svg 
       xmlns="http://www.w3.org/2000/svg" 
       viewBox="0 0 24 24" 
       fill="currentColor" 
-      className={`w-6 h-6 ${className}`} 
+      className={`w-6 h-6 ${className}`}
+      aria-label={ariaLabel}
+      aria-hidden={ariaHidden}
+      role={ariaLabel ? 'img' : undefined}
       {...props}
     >
       <path fillRule="evenodd" d="M12 1.5a5.25 5.25 0 0 0-5.25 5.25v3a3 3 0 0 0-3 3v6.75a3 3 0 0 0 3 3h10.5a3 3 0 0 0 3-3v-6.75a3 3 0 0 0-3-3v-3c0-2.9-2.35-5.25-5.25-5.25Zm3.75 8.25v-3a3.75 3.75 0 1 0-7.5 0v3h7.5Z" clipRule="evenodd" />

@@ -2,74 +2,76 @@ import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 
-// GET /api/dashboard/settings - Retrieve user dashboard settings
+// GET /api/dashboard/settings - Retrieve user's dashboard settings
 export async function GET() {
   try {
+    // Get authenticated user
     const session = await getSession();
     
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     
-    const settings = await prisma.userDashboardSettings.findUnique({
+    const userId = session.user.id;
+    
+    // Retrieve dashboard settings from database
+    const dashboardSettings = await prisma.userDashboardSettings.findUnique({
       where: {
-        userId: session.user.id
+        userId: userId
       }
     });
     
-    if (!settings) {
-      return NextResponse.json({ widgetsConfig: null }, { status: 200 });
-    }
-    
+    // Return the dashboard settings, or an empty object if none exist
     return NextResponse.json({
-      widgetsConfig: settings.widgetsConfig
-    }, { status: 200 });
+      widgetsConfig: dashboardSettings?.widgetsConfig || '{}'
+    });
+    
   } catch (error) {
-    console.error('Error fetching user dashboard settings:', error);
-    return NextResponse.json({ error: 'Failed to fetch dashboard settings' }, { status: 500 });
+    console.error('Error fetching dashboard settings:', error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
-// POST /api/dashboard/settings - Save user dashboard settings
+// POST /api/dashboard/settings - Save user's dashboard settings
 export async function POST(request: Request) {
   try {
+    // Get authenticated user
     const session = await getSession();
     
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     
+    const userId = session.user.id;
+    
+    // Parse request body
     const data = await request.json();
     
-    if (!data || !data.widgetsConfig) {
-      return NextResponse.json({ error: 'Invalid settings data' }, { status: 400 });
+    if (!data.widgetsConfig) {
+      return NextResponse.json({ error: 'Missing widgets configuration' }, { status: 400 });
     }
     
-    const widgetsConfig = typeof data.widgetsConfig === 'string' 
-      ? data.widgetsConfig 
-      : JSON.stringify(data.widgetsConfig);
-    
-    // Use upsert to create or update
-    const settings = await prisma.userDashboardSettings.upsert({
+    // Update or create dashboard settings
+    const dashboardSettings = await prisma.userDashboardSettings.upsert({
       where: {
-        userId: session.user.id
+        userId: userId
       },
       update: {
-        widgetsConfig: widgetsConfig,
-        updatedAt: new Date()
+        widgetsConfig: data.widgetsConfig
       },
       create: {
-        userId: session.user.id,
-        widgetsConfig: widgetsConfig
+        userId: userId,
+        widgetsConfig: data.widgetsConfig
       }
     });
     
-    return NextResponse.json({ 
+    return NextResponse.json({
       success: true,
-      settings
-    }, { status: 200 });
+      message: 'Dashboard settings saved successfully'
+    });
+    
   } catch (error) {
-    console.error('Error saving user dashboard settings:', error);
-    return NextResponse.json({ error: 'Failed to save dashboard settings' }, { status: 500 });
+    console.error('Error saving dashboard settings:', error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 } 

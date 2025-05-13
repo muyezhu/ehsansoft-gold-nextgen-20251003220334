@@ -1,90 +1,218 @@
-name: Security Scan
+name: Security Scans
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
   schedule:
-    - cron: '0 0 * * 1' # Run weekly on Mondays at midnight
+    - cron: '0 0 * * 0'  # Run weekly on Sunday at midnight
+  workflow_dispatch:  # Allow manual triggering
 
 jobs:
-  zap-baseline:
-    name: OWASP ZAP Baseline Scan
+  zap-scan:
+    name: OWASP ZAP Scan
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v3
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: 18
-          cache: 'npm'
-          cache-dependency-path: 'apps/web/package-lock.json'
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: 8
 
       - name: Install dependencies
-        run: |
-          cd apps/web
-          npm ci
+        run: pnpm install
 
-      - name: Build web application
-        run: |
-          cd apps/web
-          npm run build
+      - name: Build application
+        run: pnpm --filter web build
 
-      - name: Start web application
+      - name: Start application in background
         run: |
-          cd apps/web
-          npm run start & 
-          sleep 10 # Give the server time to start
+          pnpm --filter web start &
+          echo "Waiting for app to start..."
+          sleep 30  # Give app time to start
 
-      - name: ZAP Baseline Scan
-        uses: zaproxy/action-baseline@v0.9.0
+      - name: ZAP Full Scan
+        uses: zaproxy/action-full-scan@v0.7.0
         with:
           target: 'http://localhost:3000'
-          rules_file_name: '.zap/rules.tsv'
-          cmd_options: '-a -j -T 10'
-          allow_issue_writing: false
+          rules_file_name: '.github/workflows/zap-rules.tsv'
+          cmd_options: '-a'
+          allow_issue_writing: true
+          fail_action: true  # Fail the workflow if high-severity issues are found
+          issue_title: 'ZAP Security Scan Report'
+          token: ${{ secrets.GITHUB_TOKEN }}
 
-  lighthouse:
-    name: Lighthouse Score Check
+      - name: Upload ZAP Scan Report
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: zap-scan-report
+          path: |
+            report.html
+            report.json
+
+  trivy-scan:
+    name: Trivy Container Scan
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v3
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build web docker image
+        uses: docker/build-push-action@v5
         with:
-          node-version: 18
-          cache: 'npm'
-          cache-dependency-path: 'apps/web/package-lock.json'
+          context: .
+          file: ./apps/web/Dockerfile
+          push: false
+          load: true
+          tags: melligold-web:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build API docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./apps/api/Dockerfile
+          push: false
+          load: true
+          tags: melligold-api:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run Trivy vulnerability scanner (Web)
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: 'melligold-web:latest'
+          format: 'sarif'
+          output: 'trivy-web-results.sarif'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'  # Fail on CRITICAL or HIGH vulnerabilities
+          ignore-unfixed: true
+
+      - name: Run Trivy vulnerability scanner (API)
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: 'melligold-api:latest'
+          format: 'sarif'
+          output: 'trivy-api-results.sarif'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'  # Fail on CRITICAL or HIGH vulnerabilities
+          ignore-unfixed: true
+
+      - name: Upload Trivy scan results
+        if: always()
+        uses: github/codeql-action/upload-sarif@v2
+        with:
+          sarif_file: trivy-*.sarif
+          category: trivy
+
+  npm-audit:
+    name: NPM Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: 8
+
+      - name: Run pnpm audit
+        run: pnpm audit --prod
+        continue-on-error: true
+
+      - name: Run package.json scan
+        uses: snyk/actions/node@master
+        with:
+          args: --severity-threshold=high
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        continue-on-error: true
+
+  python-audit:
+    name: Python Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+          cache: 'pip'
 
       - name: Install dependencies
         run: |
-          cd apps/web
-          npm ci
+          python -m pip install --upgrade pip
+          pip install safety bandit
 
-      - name: Build web application
-        run: |
-          cd apps/web
-          npm run build
+      - name: Run safety check
+        run: safety check -r apps/api/requirements.txt --full-report
 
-      - name: Start web application
-        run: |
-          cd apps/web
-          npm run start & 
-          sleep 10 # Give the server time to start
+      - name: Run bandit
+        run: bandit -r apps/api -f json -o bandit-results.json
+        continue-on-error: true
 
-      - name: Run Lighthouse CI
-        uses: treosh/lighthouse-ci-action@v10
+      - name: Upload bandit results
+        if: always()
+        uses: actions/upload-artifact@v3
         with:
-          urls: |
-            http://localhost:3000
-            http://localhost:3000/wallet
-            http://localhost:3000/dashboard
-          configPath: './apps/web/lighthouserc.json'
-          uploadArtifacts: true
-          temporaryPublicStorage: true
-          runs: 3 
+          name: bandit-results
+          path: bandit-results.json
+
+  summary:
+    name: Security Scan Summary
+    needs: [zap-scan, trivy-scan, npm-audit, python-audit]
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v3
+
+      - name: Create summary
+        run: |
+          echo "# Security Scan Results" > $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          echo "## ZAP Scan" >> $GITHUB_STEP_SUMMARY
+          if [ -d "zap-scan-report" ]; then
+            echo "✅ ZAP scan completed. See downloaded artifacts for details." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ ZAP scan failed or was skipped." >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Trivy Container Scan" >> $GITHUB_STEP_SUMMARY
+          if [ -f "trivy-web-results.sarif" ] || [ -f "trivy-api-results.sarif" ]; then
+            echo "✅ Trivy scan completed. Results uploaded to Security tab." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ Trivy scan failed or was skipped." >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## NPM and Python Security Audits" >> $GITHUB_STEP_SUMMARY
+          if [ -f "bandit-results.json" ]; then
+            echo "✅ Python security scan completed." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❓ Python security scan status unknown." >> $GITHUB_STEP_SUMMARY
+          fi 

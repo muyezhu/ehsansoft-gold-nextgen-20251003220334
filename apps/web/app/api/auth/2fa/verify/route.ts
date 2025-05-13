@@ -3,6 +3,9 @@ import { getServerSession } from 'next-auth';
 import { prisma } from '@/lib/db';
 import { authOptions } from '@/lib/auth';
 import { verifyTOTP, generateRecoveryCodes } from '@/lib/mfa';
+import { cookies } from 'next/headers';
+import { completeTwoFactorAuthentication } from '~/lib/auth';
+import * as otplib from 'otplib';
 
 /**
  * POST /api/auth/2fa/verify
@@ -82,6 +85,9 @@ export async function POST(req: NextRequest) {
         twoFactorRecoveryCodes: recoveryCodes,
       },
     });
+    
+    // Update the session to complete 2FA
+    await completeTwoFactorAuthentication(user.id);
     
     return NextResponse.json({
       success: true,

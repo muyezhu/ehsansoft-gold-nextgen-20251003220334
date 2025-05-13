@@ -133,32 +133,67 @@ const ContentModerationDashboard: React.FC = () => {
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [totalItems, setTotalItems] = useState<number>(0);
+  const [totalPages, setTotalPages] = useState<number>(0);
+  const [itemsPerPage, setItemsPerPage] = useState<number>(10);
   
   const router = useRouter();
 
-  // Fetch data - would connect to API in real implementation
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        // These would be API calls in a real implementation
-        setContentItems(generateMockContentItems());
-        setRules(generateMockRules());
-        setActionTemplates(generateMockActionTemplates());
-        setModeratorPerformance(generateMockModeratorPerformance());
-        setIsLoading(false);
-      } catch (error) {
-        console.error("Error fetching moderation data:", error);
-        toast({
-          title: "Error",
-          description: "Failed to load moderation data. Please try again.",
-          variant: "destructive",
-        });
-        setIsLoading(false);
+  // Fetch data from API
+  const fetchModerationItems = async () => {
+    setIsLoading(true);
+    try {
+      // Build query params
+      const params = new URLSearchParams();
+      if (searchTerm) params.append('search', searchTerm);
+      if (statusFilter !== 'all') params.append('status', statusFilter);
+      if (priorityFilter !== 'all') params.append('priority', priorityFilter);
+      if (typeFilter !== 'all') params.append('type', typeFilter);
+      params.append('page', currentPage.toString());
+      params.append('per', itemsPerPage.toString());
+      
+      const response = await fetch(`/api/admin/moderation?${params.toString()}`);
+      
+      if (!response.ok) {
+        throw new Error('Failed to fetch moderation items');
       }
-    };
+      
+      const data = await response.json();
+      setContentItems(data.items || []);
+      setTotalItems(data.total || 0);
+      setTotalPages(data.totalPages || 0);
+    } catch (error) {
+      console.error("Error fetching moderation data:", error);
+      toast({
+        title: "Error",
+        description: "Failed to load moderation data. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
-    fetchData();
+  // Fetch rules, templates, and performance data
+  const fetchAdditionalData = async () => {
+    // These would be API calls in a real implementation
+    // For now, we'll keep using the mock data functions
+    setRules(generateMockRules());
+    setActionTemplates(generateMockActionTemplates());
+    setModeratorPerformance(generateMockModeratorPerformance());
+  };
+
+  // Initial data fetch
+  useEffect(() => {
+    fetchModerationItems();
+    fetchAdditionalData();
   }, []);
+
+  // Fetch data when filters or pagination changes
+  useEffect(() => {
+    fetchModerationItems();
+  }, [searchTerm, priorityFilter, statusFilter, typeFilter, currentPage, itemsPerPage]);
 
   // Filter content items based on search and filters
   const filteredContentItems = useMemo(() => {
@@ -190,49 +225,130 @@ const ContentModerationDashboard: React.FC = () => {
   }, [contentItems, searchTerm, priorityFilter, statusFilter, typeFilter]);
 
   // Functions for handling moderation actions
-  const handleApproveContent = (itemId: string) => {
-    setContentItems(prevItems => 
-      prevItems.map(item => 
-        item.id === itemId 
-          ? { ...item, status: ModerationStatus.APPROVED } 
-          : item
-      )
-    );
-    toast({
-      title: "Content Approved",
-      description: `Content ID: ${itemId} has been approved.`,
-      variant: "default",
-    });
+  const handleApproveContent = async (itemId: string) => {
+    try {
+      const response = await fetch('/api/admin/moderation', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          itemId,
+          action: 'approved',
+          reason: '',
+        }),
+      });
+      
+      if (!response.ok) {
+        throw new Error('Failed to approve content');
+      }
+      
+      // Update local state
+      setContentItems(prevItems => 
+        prevItems.map(item => 
+          item.id === itemId 
+            ? { ...item, status: ModerationStatus.APPROVED } 
+            : item
+        )
+      );
+      
+      toast({
+        title: "Content Approved",
+        description: `Content ID: ${itemId} has been approved.`,
+        variant: "default",
+      });
+    } catch (error) {
+      console.error('Error approving content:', error);
+      toast({
+        title: "Error",
+        description: "Failed to approve content. Please try again.",
+        variant: "destructive",
+      });
+    }
   };
 
-  const handleRejectContent = (itemId: string, reason: ModerationReason) => {
-    setContentItems(prevItems => 
-      prevItems.map(item => 
-        item.id === itemId 
-          ? { ...item, status: ModerationStatus.REJECTED } 
-          : item
-      )
-    );
-    toast({
-      title: "Content Rejected",
-      description: `Content ID: ${itemId} has been rejected for ${reason}.`,
-      variant: "destructive",
-    });
+  const handleRejectContent = async (itemId: string, reason: ModerationReason) => {
+    try {
+      const response = await fetch('/api/admin/moderation', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          itemId,
+          action: 'rejected',
+          reason,
+        }),
+      });
+      
+      if (!response.ok) {
+        throw new Error('Failed to reject content');
+      }
+      
+      // Update local state
+      setContentItems(prevItems => 
+        prevItems.map(item => 
+          item.id === itemId 
+            ? { ...item, status: ModerationStatus.REJECTED } 
+            : item
+        )
+      );
+      
+      toast({
+        title: "Content Rejected",
+        description: `Content ID: ${itemId} has been rejected for ${reason}.`,
+        variant: "destructive",
+      });
+    } catch (error) {
+      console.error('Error rejecting content:', error);
+      toast({
+        title: "Error",
+        description: "Failed to reject content. Please try again.",
+        variant: "destructive",
+      });
+    }
   };
 
-  const handleFlagForReview = (itemId: string) => {
-    setContentItems(prevItems => 
-      prevItems.map(item => 
-        item.id === itemId 
-          ? { ...item, status: ModerationStatus.UNDER_REVIEW } 
-          : item
-      )
-    );
-    toast({
-      title: "Flagged for Review",
-      description: `Content ID: ${itemId} has been flagged for additional review.`,
-      variant: "warning",
-    });
+  const handleFlagForReview = async (itemId: string) => {
+    try {
+      const response = await fetch('/api/admin/moderation', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          itemId,
+          action: 'under_review',
+          reason: '',
+        }),
+      });
+      
+      if (!response.ok) {
+        throw new Error('Failed to flag content for review');
+      }
+      
+      // Update local state
+      setContentItems(prevItems => 
+        prevItems.map(item => 
+          item.id === itemId 
+            ? { ...item, status: ModerationStatus.UNDER_REVIEW } 
+            : item
+        )
+      );
+      
+      toast({
+        title: "Flagged for Review",
+        description: `Content ID: ${itemId} has been flagged for additional review.`,
+        variant: "warning",
+      });
+    } catch (error) {
+      console.error('Error flagging content for review:', error);
+      toast({
+        title: "Error",
+        description: "Failed to flag content for review. Please try again.",
+        variant: "destructive",
+      });
+    }
   };
 
   // Mock data generation functions
@@ -616,7 +732,59 @@ const ContentModerationDashboard: React.FC = () => {
               <div className="text-sm text-gray-500">
                 Showing {filteredContentItems.length} of {contentItems.length} items
               </div>
-              {/* Pagination could be added here */}
+              {/* Pagination */}
+              {!isLoading && contentItems.length > 0 && (
+                <div className="flex items-center justify-between mt-4">
+                  <div className="text-sm text-muted-foreground">
+                    Showing {contentItems.length} of {totalItems} items
+                  </div>
+                  <div className="flex space-x-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                      disabled={currentPage === 1}
+                    >
+                      Previous
+                    </Button>
+                    <div className="flex items-center space-x-1">
+                      {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                        // Show page numbers around current page
+                        let pageNum = 1;
+                        if (totalPages <= 5) {
+                          pageNum = i + 1;
+                        } else if (currentPage <= 3) {
+                          pageNum = i + 1;
+                        } else if (currentPage >= totalPages - 2) {
+                          pageNum = totalPages - 4 + i;
+                        } else {
+                          pageNum = currentPage - 2 + i;
+                        }
+                        
+                        return (
+                          <Button
+                            key={pageNum}
+                            variant={currentPage === pageNum ? "default" : "outline"}
+                            size="sm"
+                            onClick={() => setCurrentPage(pageNum)}
+                            className="w-8 h-8 p-0"
+                          >
+                            {pageNum}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                      disabled={currentPage === totalPages || totalPages === 0}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              )}
             </CardFooter>
           </Card>
         </TabsContent>

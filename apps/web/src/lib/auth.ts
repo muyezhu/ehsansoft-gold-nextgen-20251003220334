@@ -4,6 +4,7 @@ import Auth0Provider from "next-auth/providers/auth0";
 import { JWT } from "next-auth/jwt";
 import { Session } from "next-auth";
 import { cookies } from 'next/headers';
+import { prisma } from "~/server/db";
 
 // Define user roles
 export enum UserRole {
@@ -40,13 +41,30 @@ export const authOptions: NextAuthOptions = {
   },
   callbacks: {
     // JWT callback - Add user role and other data to the JWT token
-    async jwt({ token, user, account }) {
-      if (user) {
+    async jwt({ token, user, account, trigger }) {
+      // Check for 2FA completion
+      if (trigger === 'update' && token.otpVerified) {
+        // OTP has been verified, clear flag and proceed with normal login
+        token.otpVerified = undefined;
+        token.requiresTwoFactor = false;
+      } else if (user) {
         // On initial sign in
         token.sub = user.id;
         token.email = user.email;
         token.name = user.name;
         token.picture = user.image;
+
+        // Check if user has 2FA enabled
+        const dbUser = await prisma.user.findUnique({
+          where: { id: user.id },
+          select: { twoFactorEnabled: true }
+        });
+
+        if (dbUser?.twoFactorEnabled) {
+          token.requiresTwoFactor = true;
+          // Don't set other session data yet until 2FA is completed
+          return token;
+        }
         
         // Extract role from Auth0 token
         if (account?.id_token) {
@@ -78,6 +96,17 @@ export const authOptions: NextAuthOptions = {
     
     // Session callback - Add user info to the session from the JWT token
     async session({ session, token }: { session: Session; token: JWT }) {
+      // If 2FA is required but not verified, only return minimal session info
+      if (token.requiresTwoFactor) {
+        return {
+          ...session,
+          user: {
+            id: token.sub as string,
+            requiresTwoFactor: true
+          }
+        };
+      }
+
       if (token && session.user) {
         session.user.id = token.sub as string;
         session.user.role = token.role as UserRole;
@@ -94,6 +123,11 @@ export const authOptions: NextAuthOptions = {
     
     // Redirect callback - Customize redirect behavior
     async redirect({ url, baseUrl }) {
+      // Redirect to OTP page if 2FA is required
+      if (url.includes('/auth/callback') && cookies().get('requiresTwoFactor')?.value === 'true') {
+        return `${baseUrl}/auth/otp`;
+      }
+      
       // Allow redirects to relative URLs
       if (url.startsWith("/")) {
         return `${baseUrl}${url}`;
@@ -105,6 +139,35 @@ export const authOptions: NextAuthOptions = {
       return baseUrl;
     },
   },
+  events: {
+    async signIn({ user, account, isNewUser }) {
+      // Check if user has 2FA enabled
+      if (user?.id) {
+        const dbUser = await prisma.user.findUnique({
+          where: { id: user.id },
+          select: { twoFactorEnabled: true }
+        });
+
+        if (dbUser?.twoFactorEnabled) {
+          // Set a cookie to indicate 2FA is required
+          cookies().set('requiresTwoFactor', 'true', {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            maxAge: 60 * 10, // 10 minutes
+            path: '/'
+          });
+          
+          // Store user ID in a cookie for the OTP verification step
+          cookies().set('userIdPending2FA', user.id, {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            maxAge: 60 * 10, // 10 minutes
+            path: '/'
+          });
+        }
+      }
+    }
+  }
 };
 
 // Type augmentation for next-auth
@@ -115,8 +178,9 @@ declare module "next-auth" {
       name?: string | null;
       email?: string | null;
       image?: string | null;
-      role: UserRole;
+      role?: UserRole;
       auth0Roles?: string[];
+      requiresTwoFactor?: boolean;
     };
     accessToken?: string;
   }
@@ -127,6 +191,8 @@ declare module "next-auth/jwt" {
     role?: UserRole;
     auth0Roles?: string[];
     accessToken?: string;
+    requiresTwoFactor?: boolean;
+    otpVerified?: boolean;
   }
 }
 
@@ -172,4 +238,20 @@ export async function getAdminAccessToken(): Promise<string | null> {
   const cookieStore = cookies();
   const token = cookieStore.get('admin_access_token');
   return token?.value || null;
+}
+
+/**
+ * Mark 2FA as completed for a user
+ */
+export async function completeTwoFactorAuthentication(userId: string) {
+  const { update } = await import("~/server/auth");
+  
+  // Clear the 2FA cookies
+  cookies().delete('requiresTwoFactor');
+  cookies().delete('userIdPending2FA');
+  
+  // Update the session to mark OTP as verified
+  await update({
+    otpVerified: true
+  });
 } 

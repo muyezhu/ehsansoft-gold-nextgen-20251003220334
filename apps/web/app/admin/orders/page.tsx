@@ -37,6 +37,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DialogFooter,
 } from '@/components/ui/dialog';
 import {
   Pagination,
@@ -51,207 +52,102 @@ import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';
 import { format } from 'date-fns';
+import { toast } from '@/components/ui/use-toast';
 
-// Mock order data
-const MOCK_ORDERS = [
-  {
-    id: 'ORD-1001',
-    userId: '1',
-    userName: 'Ali Rezaei',
-    type: 'buy',
-    amount: 5.0, // grams
-    price: 25000000, // IRR per gram
-    totalValue: 125000000, // IRR
-    status: 'completed',
-    createdAt: '2023-05-12T09:45:00Z',
-    completedAt: '2023-05-12T09:46:30Z'
-  },
-  {
-    id: 'ORD-1002',
-    userId: '2',
-    userName: 'Sara Mohammadi',
-    type: 'sell',
-    amount: 2.5, // grams
-    price: 24800000, // IRR per gram
-    totalValue: 62000000, // IRR
-    status: 'completed',
-    createdAt: '2023-05-12T10:30:00Z',
-    completedAt: '2023-05-12T10:31:45Z'
-  },
-  {
-    id: 'ORD-1003',
-    userId: '3',
-    userName: 'Mohammad Ahmadi',
-    type: 'buy',
-    amount: 10.0, // grams
-    price: 25100000, // IRR per gram
-    totalValue: 251000000, // IRR
-    status: 'pending',
-    createdAt: '2023-05-12T11:15:00Z',
-    completedAt: null
-  },
-  {
-    id: 'ORD-1004',
-    userId: '4',
-    userName: 'Zahra Karimi',
-    type: 'sell',
-    amount: 8.25, // grams
-    price: 25050000, // IRR per gram
-    totalValue: 206662500, // IRR
-    status: 'cancelled',
-    createdAt: '2023-05-12T12:00:00Z',
-    completedAt: null
-  },
-  {
-    id: 'ORD-1005',
-    userId: '5',
-    userName: 'Reza Hosseini',
-    type: 'buy',
-    amount: 3.75, // grams
-    price: 25200000, // IRR per gram
-    totalValue: 94500000, // IRR
-    status: 'completed',
-    createdAt: '2023-05-12T13:30:00Z',
-    completedAt: '2023-05-12T13:31:20Z'
-  },
-  {
-    id: 'ORD-1006',
-    userId: '6',
-    userName: 'Fatima Jafari',
-    type: 'buy',
-    amount: 1.5, // grams
-    price: 25150000, // IRR per gram
-    totalValue: 37725000, // IRR
-    status: 'pending',
-    createdAt: '2023-05-12T14:45:00Z',
-    completedAt: null
-  },
-  {
-    id: 'ORD-1007',
-    userId: '7',
-    userName: 'Amir Rasooli',
-    type: 'sell',
-    amount: 6.0, // grams
-    price: 25100000, // IRR per gram
-    totalValue: 150600000, // IRR
-    status: 'processing',
-    createdAt: '2023-05-12T15:20:00Z',
-    completedAt: null
-  },
-  {
-    id: 'ORD-1008',
-    userId: '8',
-    userName: 'Maryam Najafi',
-    type: 'buy',
-    amount: 4.25, // grams
-    price: 25250000, // IRR per gram
-    totalValue: 107312500, // IRR
-    status: 'completed',
-    createdAt: '2023-05-12T16:10:00Z',
-    completedAt: '2023-05-12T16:11:50Z'
-  }
-];
+// Order interface
+interface Order {
+  id: string;
+  userId: string;
+  userName: string;
+  type: string;
+  amount: number;
+  price: number;
+  totalValue: number;
+  status: string;
+  createdAt: string;
+  completedAt: string | null;
+}
 
 export default function AdminOrdersPage() {
-  const [orders, setOrders] = useState(MOCK_ORDERS);
-  const [filteredOrders, setFilteredOrders] = useState(MOCK_ORDERS);
+  // State for filters and data
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [dateRange, setDateRange] = useState({ from: undefined, to: undefined });
+  const [dateRange, setDateRange] = useState<{ from: Date | undefined; to: Date | undefined }>({ 
+    from: undefined, 
+    to: undefined 
+  });
   const [currentPage, setCurrentPage] = useState(1);
-  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<Error | null>(null);
   const [sortField, setSortField] = useState('createdAt');
   const [sortDirection, setSortDirection] = useState('desc');
   
-  const ordersPerPage = 5;
+  // Data state
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [totalOrders, setTotalOrders] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [changeStatusModalOpen, setChangeStatusModalOpen] = useState(false);
+  const [newStatus, setNewStatus] = useState('');
+  const [statusNote, setStatusNote] = useState('');
 
-  // Apply filters and sorting
-  useEffect(() => {
+  // Fetch orders data
+  const fetchOrders = async () => {
     setIsLoading(true);
+    setError(null);
     
-    let result = [...orders];
-    
-    // Search filter
-    if (searchTerm) {
-      const term = searchTerm.toLowerCase();
-      result = result.filter(order => 
-        order.id.toLowerCase().includes(term) || 
-        order.userName.toLowerCase().includes(term)
-      );
-    }
-    
-    // Type filter
-    if (typeFilter !== 'all') {
-      result = result.filter(order => order.type === typeFilter);
-    }
-    
-    // Status filter
-    if (statusFilter !== 'all') {
-      result = result.filter(order => order.status === statusFilter);
-    }
-    
-    // Date range filter
-    if (dateRange.from) {
-      const fromDate = new Date(dateRange.from);
-      fromDate.setHours(0, 0, 0, 0);
+    try {
+      const params = new URLSearchParams();
+      if (searchTerm) params.append('search', searchTerm);
+      if (typeFilter !== 'all') params.append('type', typeFilter);
+      if (statusFilter !== 'all') params.append('status', statusFilter);
+      if (dateRange.from) params.append('fromDate', dateRange.from.toISOString());
+      if (dateRange.to) params.append('toDate', dateRange.to.toISOString());
+      params.append('page', currentPage.toString());
+      params.append('per', '5'); // Items per page
+      params.append('sort', sortField);
+      params.append('order', sortDirection);
       
-      result = result.filter(order => {
-        const orderDate = new Date(order.createdAt);
-        return orderDate >= fromDate;
-      });
-    }
-    
-    if (dateRange.to) {
-      const toDate = new Date(dateRange.to);
-      toDate.setHours(23, 59, 59, 999);
+      const response = await fetch(`/api/admin/orders?${params.toString()}`);
       
-      result = result.filter(order => {
-        const orderDate = new Date(order.createdAt);
-        return orderDate <= toDate;
-      });
-    }
-    
-    // Sorting
-    result.sort((a, b) => {
-      let aValue = a[sortField];
-      let bValue = b[sortField];
-      
-      // Handle dates
-      if (typeof aValue === 'string' && (aValue.includes('T') || aValue.includes('-'))) {
-        aValue = new Date(aValue).getTime();
-        bValue = new Date(bValue).getTime();
+      if (!response.ok) {
+        throw new Error('Failed to fetch orders');
       }
       
-      // Handle string comparison
-      if (typeof aValue === 'string') {
-        return sortDirection === 'asc' 
-          ? aValue.localeCompare(bValue)
-          : bValue.localeCompare(aValue);
-      }
-      
-      // Handle numeric comparison
-      return sortDirection === 'asc' ? aValue - bValue : bValue - aValue;
-    });
-
-    setFilteredOrders(result);
-    setCurrentPage(1);
-    
-    // Simulate API latency
-    setTimeout(() => {
+      const data = await response.json();
+      setOrders(data.orders || []);
+      setTotalOrders(data.total || 0);
+      setTotalPages(data.totalPages || 0);
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error('Unknown error'));
+      toast({
+        title: "Error",
+        description: "Failed to load orders. Please try again.",
+        variant: "destructive",
+      });
+      console.error('Error loading orders:', err);
+    } finally {
       setIsLoading(false);
+    }
+  };
+  
+  // Fetch orders when filters change
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchOrders();
     }, 300);
-  }, [orders, searchTerm, typeFilter, statusFilter, dateRange, sortField, sortDirection]);
+    
+    return () => clearTimeout(timer);
+  }, [searchTerm, typeFilter, statusFilter, dateRange, currentPage, sortField, sortDirection]);
   
-  // Pagination calculation
-  const totalPages = Math.ceil(filteredOrders.length / ordersPerPage);
-  const indexOfLastOrder = currentPage * ordersPerPage;
-  const indexOfFirstOrder = indexOfLastOrder - ordersPerPage;
-  const currentOrders = filteredOrders.slice(indexOfFirstOrder, indexOfLastOrder);
+  // Reset page when filters change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, typeFilter, statusFilter, dateRange]);
   
-  const formatCurrency = (amount) => {
+  const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('fa-IR', {
       style: 'currency',
       currency: 'IRR',
@@ -259,12 +155,12 @@ export default function AdminOrdersPage() {
     }).format(amount);
   };
 
-  const formatDate = (dateString) => {
+  const formatDate = (dateString: string | null) => {
     if (!dateString) return '-';
     return format(new Date(dateString), 'PPpp');
   };
   
-  const getStatusBadge = (status) => {
+  const getStatusBadge = (status: string) => {
     switch (status) {
       case 'completed':
         return <Badge className="bg-green-100 text-green-800 hover:bg-green-200">Completed</Badge>;
@@ -279,7 +175,7 @@ export default function AdminOrdersPage() {
     }
   };
   
-  const getTypeBadge = (type) => {
+  const getTypeBadge = (type: string) => {
     switch (type) {
       case 'buy':
         return <Badge className="bg-indigo-100 text-indigo-800 hover:bg-indigo-200">Buy</Badge>;
@@ -290,17 +186,64 @@ export default function AdminOrdersPage() {
     }
   };
   
-  const openOrderDetails = (order) => {
+  const openOrderDetails = (order: Order) => {
     setSelectedOrder(order);
     setIsDetailModalOpen(true);
   };
   
-  const toggleSort = (field) => {
+  const toggleSort = (field: string) => {
     if (sortField === field) {
       setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
     } else {
       setSortField(field);
       setSortDirection('asc');
+    }
+  };
+
+  const handleOpenChangeStatus = (order: Order) => {
+    setSelectedOrder(order);
+    setNewStatus(order.status);
+    setStatusNote('');
+    setChangeStatusModalOpen(true);
+  };
+
+  const handleStatusChange = async () => {
+    if (!selectedOrder) return;
+
+    try {
+      const response = await fetch('/api/admin/orders', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          orderId: selectedOrder.id,
+          previousStatus: selectedOrder.status,
+          status: newStatus,
+          notes: statusNote,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to update order status');
+      }
+
+      // Refresh the orders list
+      fetchOrders();
+      
+      toast({
+        title: "Status Updated",
+        description: `Order ${selectedOrder.id} status changed to ${newStatus}`,
+      });
+      
+      setChangeStatusModalOpen(false);
+    } catch (err) {
+      console.error('Error updating order status:', err);
+      toast({
+        title: "Error",
+        description: "Failed to update order status. Please try again.",
+        variant: "destructive",
+      });
     }
   };
   
@@ -410,14 +353,14 @@ export default function AdminOrdersPage() {
       {/* Orders Table */}
       <Card>
         <CardHeader>
-          <CardTitle>Orders ({filteredOrders.length})</CardTitle>
+          <CardTitle>Orders ({totalOrders})</CardTitle>
         </CardHeader>
         <CardContent>
           {isLoading ? (
             <div className="flex justify-center items-center h-48">
               <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-gray-900"></div>
             </div>
-          ) : filteredOrders.length === 0 ? (
+          ) : orders.length === 0 ? (
             <div className="text-center py-8 text-gray-500">
               No orders found matching your filters
             </div>
@@ -457,9 +400,18 @@ export default function AdminOrdersPage() {
                     <th className="text-left p-3 font-medium">
                       <button 
                         className="flex items-center"
+                        onClick={() => toggleSort('price')}
+                      >
+                        Price
+                        <ArrowUpDown className="ml-1 h-4 w-4" />
+                      </button>
+                    </th>
+                    <th className="text-left p-3 font-medium">
+                      <button 
+                        className="flex items-center"
                         onClick={() => toggleSort('totalValue')}
                       >
-                        Value
+                        Total Value
                         <ArrowUpDown className="ml-1 h-4 w-4" />
                       </button>
                     </th>
@@ -469,7 +421,7 @@ export default function AdminOrdersPage() {
                         className="flex items-center"
                         onClick={() => toggleSort('createdAt')}
                       >
-                        Date
+                        Created
                         <ArrowUpDown className="ml-1 h-4 w-4" />
                       </button>
                     </th>
@@ -477,15 +429,16 @@ export default function AdminOrdersPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {currentOrders.map((order) => (
+                  {orders.map((order) => (
                     <tr key={order.id} className="border-b hover:bg-gray-50">
                       <td className="p-3 font-medium">{order.id}</td>
                       <td className="p-3">{order.userName}</td>
                       <td className="p-3">{getTypeBadge(order.type)}</td>
-                      <td className="p-3">{order.amount.toFixed(2)} g</td>
+                      <td className="p-3">{order.amount.toFixed(2)}g</td>
+                      <td className="p-3">{formatCurrency(order.price)}</td>
                       <td className="p-3">{formatCurrency(order.totalValue)}</td>
                       <td className="p-3">{getStatusBadge(order.status)}</td>
-                      <td className="p-3 text-sm">{formatDate(order.createdAt)}</td>
+                      <td className="p-3">{formatDate(order.createdAt)}</td>
                       <td className="p-3 text-right">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
@@ -498,19 +451,10 @@ export default function AdminOrdersPage() {
                             <DropdownMenuItem onClick={() => openOrderDetails(order)}>
                               View Details
                             </DropdownMenuItem>
-                            {order.status === 'pending' && (
-                              <>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem className="text-green-600">
-                                  <CheckCircle className="h-4 w-4 mr-2" />
-                                  Approve Order
-                                </DropdownMenuItem>
-                                <DropdownMenuItem className="text-red-600">
-                                  <XCircle className="h-4 w-4 mr-2" />
-                                  Reject Order
-                                </DropdownMenuItem>
-                              </>
-                            )}
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onClick={() => handleOpenChangeStatus(order)}>
+                              Change Status
+                            </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </td>
@@ -522,7 +466,7 @@ export default function AdminOrdersPage() {
           )}
           
           {/* Pagination */}
-          {filteredOrders.length > 0 && (
+          {orders.length > 0 && totalPages > 0 && (
             <Pagination className="mt-6">
               <PaginationContent>
                 <PaginationItem>
@@ -593,12 +537,12 @@ export default function AdminOrdersPage() {
                     <div className="font-medium">{selectedOrder.id}</div>
                   </div>
                   <div>
-                    <div className="text-sm text-gray-500">Order Type</div>
-                    <div className="font-medium capitalize">{selectedOrder.type}</div>
+                    <div className="text-sm text-gray-500">Type</div>
+                    <div className="font-medium">{getTypeBadge(selectedOrder.type)}</div>
                   </div>
                   <div>
-                    <div className="text-sm text-gray-500">Gold Amount</div>
-                    <div className="font-medium">{selectedOrder.amount.toFixed(2)} grams</div>
+                    <div className="text-sm text-gray-500">Amount</div>
+                    <div className="font-medium">{selectedOrder.amount.toFixed(2)}g</div>
                   </div>
                   <div>
                     <div className="text-sm text-gray-500">Price per Gram</div>
@@ -606,16 +550,16 @@ export default function AdminOrdersPage() {
                   </div>
                   <div>
                     <div className="text-sm text-gray-500">Total Value</div>
-                    <div className="font-medium text-lg">{formatCurrency(selectedOrder.totalValue)}</div>
+                    <div className="font-medium">{formatCurrency(selectedOrder.totalValue)}</div>
                   </div>
                 </div>
               </div>
               
               <div>
-                <h3 className="text-lg font-medium mb-4">Status & Timestamps</h3>
+                <h3 className="text-lg font-medium mb-4">Status Information</h3>
                 <div className="space-y-3">
                   <div>
-                    <div className="text-sm text-gray-500">Status</div>
+                    <div className="text-sm text-gray-500">Current Status</div>
                     <div className="font-medium">{getStatusBadge(selectedOrder.status)}</div>
                   </div>
                   <div>
@@ -624,44 +568,84 @@ export default function AdminOrdersPage() {
                   </div>
                   <div>
                     <div className="text-sm text-gray-500">Completed At</div>
-                    <div className="font-medium">
-                      {selectedOrder.completedAt ? formatDate(selectedOrder.completedAt) : '-'}
-                    </div>
+                    <div className="font-medium">{formatDate(selectedOrder.completedAt)}</div>
                   </div>
                   <div>
-                    <div className="text-sm text-gray-500">Customer</div>
+                    <div className="text-sm text-gray-500">User</div>
                     <div className="font-medium">{selectedOrder.userName}</div>
                   </div>
                   <div>
-                    <div className="text-sm text-gray-500">Customer ID</div>
+                    <div className="text-sm text-gray-500">User ID</div>
                     <div className="font-medium">{selectedOrder.userId}</div>
                   </div>
                 </div>
                 
-                {selectedOrder.status === 'pending' && (
-                  <div className="mt-6 space-y-2">
-                    <Button className="w-full bg-green-600 hover:bg-green-700">
-                      <CheckCircle className="h-4 w-4 mr-2" />
-                      Approve Order
-                    </Button>
-                    <Button variant="outline" className="w-full text-red-600 border-red-200 hover:bg-red-50">
-                      <XCircle className="h-4 w-4 mr-2" />
-                      Reject Order
-                    </Button>
-                  </div>
-                )}
-                
-                {selectedOrder.status === 'processing' && (
-                  <div className="mt-6">
-                    <Button className="w-full bg-blue-600 hover:bg-blue-700">
-                      <Clock className="h-4 w-4 mr-2" />
-                      Mark as Completed
-                    </Button>
-                  </div>
-                )}
+                <h3 className="text-lg font-medium mt-6 mb-4">Quick Actions</h3>
+                <div className="space-y-2">
+                  <Button 
+                    variant="outline" 
+                    className="w-full justify-start"
+                    onClick={() => handleOpenChangeStatus(selectedOrder)}
+                  >
+                    <Clock className="h-4 w-4 mr-2" />
+                    Change Status
+                  </Button>
+                </div>
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Change Status Modal */}
+      <Dialog open={changeStatusModalOpen} onOpenChange={setChangeStatusModalOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Change Order Status</DialogTitle>
+            <DialogDescription>
+              Update the status for order {selectedOrder?.id}
+            </DialogDescription>
+          </DialogHeader>
+          
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Current Status</label>
+              <div>{selectedOrder && getStatusBadge(selectedOrder.status)}</div>
+            </div>
+            
+            <div className="space-y-2">
+              <label className="text-sm font-medium">New Status</label>
+              <Select value={newStatus} onValueChange={setNewStatus}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select new status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="pending">Pending</SelectItem>
+                  <SelectItem value="processing">Processing</SelectItem>
+                  <SelectItem value="completed">Completed</SelectItem>
+                  <SelectItem value="cancelled">Cancelled</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Status Change Note (Optional)</label>
+              <Input
+                placeholder="Add a note about this status change"
+                value={statusNote}
+                onChange={(e) => setStatusNote(e.target.value)}
+              />
+            </div>
+          </div>
+          
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setChangeStatusModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleStatusChange}>
+              Update Status
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

@@ -1,0 +1,569 @@
+---
+# MelliGold NextGen Platform - Complete Environment Setup
+# This playbook automates the setup of all required services for MelliGold
+
+- name: Common setup for all servers
+  hosts: all
+  become: true
+  tags: [common]
+  tasks:
+    - name: Update package cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Install common packages
+      apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - software-properties-common
+          - gnupg
+          - python3-pip
+          - ufw
+          - fail2ban
+          - unattended-upgrades
+          - htop
+          - vim
+          - git
+          - jq
+        state: present
+
+    - name: Configure timezone
+      timezone:
+        name: "{{ timezone | default('UTC') }}"
+
+    - name: Set up unattended upgrades
+      template:
+        src: templates/20auto-upgrades.j2
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        owner: root
+        group: root
+        mode: 0644
+
+    - name: Configure firewall defaults
+      ufw:
+        state: enabled
+        policy: deny
+        direction: incoming
+
+    - name: Allow SSH
+      ufw:
+        rule: allow
+        port: "22"
+        proto: tcp
+
+    - name: Set up fail2ban
+      copy:
+        src: templates/jail.local.j2
+        dest: /etc/fail2ban/jail.local
+        owner: root
+        group: root
+        mode: 0644
+      notify: Restart fail2ban
+
+- name: Set up PostgreSQL database
+  hosts: db_servers
+  become: true
+  tags: [database]
+  vars:
+    postgres_version: 14
+    postgres_user: postgres
+    postgres_db: melligold
+    postgres_password: "{{ db_password }}"
+    postgres_port: 5432
+    postgres_listen_addresses: "*"
+    postgres_max_connections: 100
+  tasks:
+    - name: Add PostgreSQL repository key
+      apt_key:
+        url: https://www.postgresql.org/media/keys/ACCC4CF8.asc
+        state: present
+
+    - name: Add PostgreSQL repository
+      apt_repository:
+        repo: "deb http://apt.postgresql.org/pub/repos/apt/ {{ ansible_distribution_release }}-pgdg main"
+        state: present
+        update_cache: yes
+
+    - name: Install PostgreSQL
+      apt:
+        name:
+          - "postgresql-{{ postgres_version }}"
+          - "postgresql-contrib-{{ postgres_version }}"
+          - "postgresql-client-{{ postgres_version }}"
+          - libpq-dev
+          - python3-psycopg2
+        state: present
+
+    - name: Configure PostgreSQL - listen addresses
+      lineinfile:
+        path: "/etc/postgresql/{{ postgres_version }}/main/postgresql.conf"
+        regexp: "^#?listen_addresses"
+        line: "listen_addresses = '{{ postgres_listen_addresses }}'"
+      notify: Restart PostgreSQL
+
+    - name: Configure PostgreSQL - max connections
+      lineinfile:
+        path: "/etc/postgresql/{{ postgres_version }}/main/postgresql.conf"
+        regexp: "^#?max_connections"
+        line: "max_connections = {{ postgres_max_connections }}"
+      notify: Restart PostgreSQL
+
+    - name: Configure PostgreSQL - client authentication
+      template:
+        src: templates/pg_hba.conf.j2
+        dest: "/etc/postgresql/{{ postgres_version }}/main/pg_hba.conf"
+        owner: "{{ postgres_user }}"
+        group: "{{ postgres_user }}"
+        mode: 0640
+      notify: Restart PostgreSQL
+
+    - name: Create PostgreSQL user
+      become_user: "{{ postgres_user }}"
+      postgresql_user:
+        name: "{{ app_db_user | default('melligold_app') }}"
+        password: "{{ app_db_password }}"
+        role_attr_flags: CREATEDB,LOGIN
+
+    - name: Create PostgreSQL database
+      become_user: "{{ postgres_user }}"
+      postgresql_db:
+        name: "{{ postgres_db }}"
+        owner: "{{ app_db_user | default('melligold_app') }}"
+        encoding: UTF-8
+        lc_collate: "en_US.UTF-8"
+        lc_ctype: "en_US.UTF-8"
+        template: template0
+
+    - name: Allow PostgreSQL through firewall
+      ufw:
+        rule: allow
+        port: "{{ postgres_port }}"
+        proto: tcp
+
+    - name: Run database migrations
+      become: false
+      local_action: 
+        module: command
+        cmd: "PGPASSWORD={{ app_db_password }} psql -h {{ inventory_hostname }} -p {{ postgres_port }} -U {{ app_db_user | default('melligold_app') }} -d {{ postgres_db }} -f ../sql/init.sql"
+      when: run_migrations | default(false) | bool
+
+- name: Set up Redis
+  hosts: redis_servers
+  become: true
+  tags: [redis]
+  vars:
+    redis_port: 6379
+    redis_bind_interface: "0.0.0.0"
+    redis_password: "{{ redis_password }}"
+    redis_maxmemory: "256mb"
+    redis_maxmemory_policy: "allkeys-lru"
+  tasks:
+    - name: Install Redis
+      apt:
+        name: redis-server
+        state: present
+
+    - name: Configure Redis
+      template:
+        src: templates/redis.conf.j2
+        dest: /etc/redis/redis.conf
+        owner: redis
+        group: redis
+        mode: 0640
+      notify: Restart Redis
+
+    - name: Start Redis service
+      service:
+        name: redis-server
+        state: started
+        enabled: yes
+
+    - name: Allow Redis through firewall
+      ufw:
+        rule: allow
+        port: "{{ redis_port }}"
+        proto: tcp
+
+- name: Set up Node.js App Server
+  hosts: app_servers
+  become: true
+  tags: [app]
+  vars:
+    node_version: "18.x"
+    app_user: "melligold"
+    app_dir: "/opt/melligold"
+    api_port: 8000
+    web_port: 3000
+  tasks:
+    - name: Add Node.js repository
+      shell: |
+        curl -fsSL https://deb.nodesource.com/setup_{{ node_version }} | bash -
+      args:
+        creates: /etc/apt/sources.list.d/nodesource.list
+
+    - name: Install Node.js
+      apt:
+        name: nodejs
+        state: present
+
+    - name: Install PM2 globally
+      npm:
+        name: pm2
+        global: yes
+        state: present
+
+    - name: Install pnpm globally
+      npm:
+        name: pnpm
+        global: yes
+        state: present
+
+    - name: Create app user
+      user:
+        name: "{{ app_user }}"
+        system: yes
+        shell: /bin/bash
+        home: "/home/{{ app_user }}"
+        create_home: yes
+
+    - name: Create app directory
+      file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: 0755
+
+    - name: Clone application code
+      git:
+        repo: "{{ git_repo_url }}"
+        dest: "{{ app_dir }}"
+        version: "{{ git_branch | default('main') }}"
+        update: yes
+      become_user: "{{ app_user }}"
+      when: git_repo_url is defined
+
+    - name: Create .env file for API
+      template:
+        src: templates/api.env.j2
+        dest: "{{ app_dir }}/apps/api/.env"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: 0640
+
+    - name: Create .env file for Web
+      template:
+        src: templates/web.env.j2
+        dest: "{{ app_dir }}/apps/web/.env"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: 0640
+
+    - name: Install app dependencies
+      shell: |
+        cd {{ app_dir }} && pnpm install
+      become_user: "{{ app_user }}"
+
+    - name: Build apps
+      shell: |
+        cd {{ app_dir }} && pnpm build
+      become_user: "{{ app_user }}"
+
+    - name: Set up PM2 ecosystem file
+      template:
+        src: templates/ecosystem.config.js.j2
+        dest: "{{ app_dir }}/ecosystem.config.js"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: 0644
+
+    - name: Start applications with PM2
+      shell: |
+        cd {{ app_dir }} && pm2 start ecosystem.config.js
+      become_user: "{{ app_user }}"
+
+    - name: Save PM2 processes
+      shell: |
+        pm2 save
+      become_user: "{{ app_user }}"
+
+    - name: Set up PM2 startup script
+      shell: |
+        pm2 startup systemd -u {{ app_user }} --hp /home/{{ app_user }}
+        systemctl enable pm2-{{ app_user }}
+      args:
+        creates: /etc/systemd/system/pm2-{{ app_user }}.service
+
+    - name: Allow API port through firewall
+      ufw:
+        rule: allow
+        port: "{{ api_port }}"
+        proto: tcp
+
+    - name: Allow Web port through firewall
+      ufw:
+        rule: allow
+        port: "{{ web_port }}"
+        proto: tcp
+
+- name: Set up Nginx as Reverse Proxy
+  hosts: web_servers
+  become: true
+  tags: [nginx]
+  vars:
+    app_domain: "melligold.com"
+    api_domain: "api.melligold.com"
+    ssl_email: "admin@melligold.com"
+    api_upstream: "{{ hostvars[groups['app_servers'][0]]['ansible_default_ipv4']['address'] }}:8000"
+    web_upstream: "{{ hostvars[groups['app_servers'][0]]['ansible_default_ipv4']['address'] }}:3000"
+  tasks:
+    - name: Install Nginx and Certbot
+      apt:
+        name:
+          - nginx
+          - certbot
+          - python3-certbot-nginx
+        state: present
+
+    - name: Configure Nginx for API
+      template:
+        src: templates/api-nginx.conf.j2
+        dest: /etc/nginx/sites-available/api
+        owner: root
+        group: root
+        mode: 0644
+
+    - name: Configure Nginx for Web
+      template:
+        src: templates/web-nginx.conf.j2
+        dest: /etc/nginx/sites-available/web
+        owner: root
+        group: root
+        mode: 0644
+
+    - name: Enable Nginx sites
+      file:
+        src: /etc/nginx/sites-available/{{ item }}
+        dest: /etc/nginx/sites-enabled/{{ item }}
+        state: link
+      with_items:
+        - api
+        - web
+      notify: Restart Nginx
+
+    - name: Allow HTTP through firewall
+      ufw:
+        rule: allow
+        port: "80"
+        proto: tcp
+
+    - name: Allow HTTPS through firewall
+      ufw:
+        rule: allow
+        port: "443"
+        proto: tcp
+
+    - name: Set up SSL certificates
+      shell: |
+        certbot --nginx -d {{ api_domain }} -d {{ app_domain }} --non-interactive --agree-tos -m {{ ssl_email }}
+      args:
+        creates: /etc/letsencrypt/live/{{ app_domain }}
+
+    - name: Add Certbot cronjob for renewal
+      cron:
+        name: certbot-renewal
+        job: "certbot renew --quiet --no-self-upgrade"
+        special_time: daily
+        user: root
+
+- name: Set up Monitoring with Prometheus and Grafana
+  hosts: monitoring_servers
+  become: true
+  tags: [monitoring]
+  vars:
+    prometheus_version: 2.45.0
+    grafana_version: 10.0.3
+    prometheus_port: 9090
+    grafana_port: 3000
+    alertmanager_port: 9093
+  tasks:
+    - name: Create Prometheus user
+      user:
+        name: prometheus
+        system: yes
+        shell: /sbin/nologin
+        home: /var/lib/prometheus
+        create_home: no
+
+    - name: Download and install Prometheus
+      unarchive:
+        src: "https://github.com/prometheus/prometheus/releases/download/v{{ prometheus_version }}/prometheus-{{ prometheus_version }}.linux-amd64.tar.gz"
+        dest: /tmp/
+        remote_src: yes
+        creates: "/tmp/prometheus-{{ prometheus_version }}.linux-amd64"
+
+    - name: Copy Prometheus binaries
+      copy:
+        src: "/tmp/prometheus-{{ prometheus_version }}.linux-amd64/{{ item }}"
+        dest: "/usr/local/bin/{{ item }}"
+        owner: prometheus
+        group: prometheus
+        mode: 0755
+        remote_src: yes
+      with_items:
+        - prometheus
+        - promtool
+
+    - name: Create Prometheus directories
+      file:
+        path: "{{ item }}"
+        state: directory
+        owner: prometheus
+        group: prometheus
+        mode: 0755
+      with_items:
+        - /etc/prometheus
+        - /etc/prometheus/rules
+        - /etc/prometheus/rules.d
+        - /etc/prometheus/files_sd
+        - /var/lib/prometheus
+
+    - name: Copy Prometheus configuration
+      template:
+        src: templates/prometheus.yml.j2
+        dest: /etc/prometheus/prometheus.yml
+        owner: prometheus
+        group: prometheus
+        mode: 0644
+
+    - name: Copy alert rules
+      copy:
+        src: "../alert_rules.yml"
+        dest: "/etc/prometheus/rules/alert_rules.yml"
+        owner: prometheus
+        group: prometheus
+        mode: 0644
+      
+    - name: Set up Prometheus service
+      template:
+        src: templates/prometheus.service.j2
+        dest: /etc/systemd/system/prometheus.service
+        owner: root
+        group: root
+        mode: 0644
+      notify: Restart Prometheus
+
+    - name: Add Grafana APT key
+      apt_key:
+        url: https://apt.grafana.com/gpg.key
+        state: present
+
+    - name: Add Grafana repository
+      apt_repository:
+        repo: "deb https://apt.grafana.com stable main"
+        state: present
+        update_cache: yes
+
+    - name: Install Grafana
+      apt:
+        name: grafana
+        state: present
+
+    - name: Configure Grafana
+      template:
+        src: templates/grafana.ini.j2
+        dest: /etc/grafana/grafana.ini
+        owner: grafana
+        group: grafana
+        mode: 0640
+      notify: Restart Grafana
+
+    - name: Create Grafana provisioning directories
+      file:
+        path: "{{ item }}"
+        state: directory
+        owner: grafana
+        group: grafana
+        mode: 0755
+      with_items:
+        - /etc/grafana/provisioning/dashboards
+        - /etc/grafana/provisioning/datasources
+
+    - name: Set up Grafana dashboards
+      copy:
+        src: "{{ item }}"
+        dest: "/etc/grafana/provisioning/dashboards/"
+        owner: grafana
+        group: grafana
+        mode: 0644
+      with_fileglob:
+        - "../grafana/dashboards/*.json"
+
+    - name: Set up Grafana datasources
+      copy:
+        src: "{{ item }}"
+        dest: "/etc/grafana/provisioning/datasources/"
+        owner: grafana
+        group: grafana
+        mode: 0644
+      with_fileglob:
+        - "../grafana/datasources/*.yml"
+
+    - name: Start Grafana service
+      service:
+        name: grafana-server
+        state: started
+        enabled: yes
+
+    - name: Allow Prometheus through firewall
+      ufw:
+        rule: allow
+        port: "{{ prometheus_port }}"
+        proto: tcp
+
+    - name: Allow Grafana through firewall
+      ufw:
+        rule: allow
+        port: "{{ grafana_port }}"
+        proto: tcp
+
+    - name: Allow AlertManager through firewall
+      ufw:
+        rule: allow
+        port: "{{ alertmanager_port }}"
+        proto: tcp
+
+  handlers:
+    - name: Restart Prometheus
+      service:
+        name: prometheus
+        state: restarted
+
+    - name: Restart Grafana
+      service:
+        name: grafana-server
+        state: restarted
+
+handlers:
+  - name: Restart PostgreSQL
+    service:
+      name: postgresql
+      state: restarted
+
+  - name: Restart Redis
+    service:
+      name: redis-server
+      state: restarted
+
+  - name: Restart Nginx
+    service:
+      name: nginx
+      state: restarted
+
+  - name: Restart fail2ban
+    service:
+      name: fail2ban
+      state: restarted 
