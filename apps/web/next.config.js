@@ -4,6 +4,11 @@ const nextConfig = {
   experimental: {
     optimizeCss: true,
   },
+  i18n: {
+    locales: ['en', 'fa'],
+    defaultLocale: 'en',
+    localeDetection: true,
+  },
   images: {
     domains: [
       'localhost',

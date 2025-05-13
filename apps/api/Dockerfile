@@ -10,21 +10,28 @@ RUN poetry export -f requirements.txt --output requirements.txt --without-hashes
 
 FROM python:3.10-alpine
 
-WORKDIR /code
+WORKDIR /app
 
 RUN apk update \
     && apk add --virtual build-deps build-base \
     && apk add --no-cache libffi-dev \
     && pip install --upgrade pip \
-    && python --version
+    && python --version \
+    && adduser -D -h /app appuser
 
-COPY --from=requirements-stage /tmp/requirements.txt /code/requirements.txt
+ENV NODE_ENV=production
 
-RUN pip install --no-cache-dir --upgrade -r /code/requirements.txt
+COPY --from=requirements-stage /tmp/requirements.txt /app/requirements.txt
 
-COPY . /code
+RUN pip install --no-cache-dir --upgrade -r /app/requirements.txt
+
+COPY --chown=appuser:appuser . /app
+
+USER appuser
 
 EXPOSE 80
+
+ENV PYTHONPATH=/app
 
 CMD ["python", "manage.py", "run-prod-server"]
 

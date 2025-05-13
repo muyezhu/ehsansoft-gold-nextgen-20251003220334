@@ -1,0 +1,58 @@
+{
+  "app": {
+    "name": "ملی گلد",
+    "description": "سرمایه گذاری در طلا به راحتی"
+  },
+  "nav": {
+    "home": "صفحه اصلی",
+    "dashboard": "داشبورد",
+    "wallet": "کیف پول",
+    "trading": "معاملات",
+    "profile": "پروفایل",
+    "settings": "تنظیمات",
+    "logout": "خروج",
+    "login": "ورود",
+    "register": "ثبت نام"
+  },
+  "auth": {
+    "email": "ایمیل",
+    "password": "رمز عبور",
+    "login": "ورود",
+    "register": "ثبت نام",
+    "forgotPassword": "فراموشی رمز عبور",
+    "resetPassword": "بازنشانی رمز عبور",
+    "twoFactor": "تایید دو مرحله‌ای",
+    "enterCode": "کد را وارد کنید"
+  },
+  "wallet": {
+    "balance": "موجودی",
+    "deposit": "واریز",
+    "withdraw": "برداشت",
+    "transfer": "انتقال",
+    "history": "تاریخچه"
+  },
+  "trading": {
+    "buy": "خرید",
+    "sell": "فروش",
+    "price": "قیمت",
+    "amount": "مقدار",
+    "total": "مجموع",
+    "orderType": "نوع سفارش",
+    "market": "بازار",
+    "limit": "محدود",
+    "fee": "کارمزد"
+  },
+  "common": {
+    "submit": "ثبت",
+    "cancel": "لغو",
+    "save": "ذخیره",
+    "delete": "حذف",
+    "edit": "ویرایش",
+    "back": "بازگشت",
+    "next": "بعدی",
+    "previous": "قبلی",
+    "loading": "در حال بارگذاری",
+    "success": "موفقیت",
+    "error": "خطا"
+  }
+} 
