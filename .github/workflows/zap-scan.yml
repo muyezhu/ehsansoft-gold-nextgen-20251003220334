@@ -1,51 +1,80 @@
-name: OWASP ZAP Baseline Scan
+name: ZAP Security Scan
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   schedule:
-    - cron: '0 0 * * 0'  # Run weekly on Sunday at midnight
+    - cron: '0 1 * * *'  # Run daily at 1 AM UTC
+  workflow_dispatch:  # Allow manual trigger
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/**'
+      - 'packages/**'
 
 jobs:
-  zap-baseline-scan:
+  zap-scan:
+    name: ZAP Security Scan
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v3
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v3
+      - name: Setup Python
+        uses: actions/setup-python@v4
         with:
-          node-version: '18'
-          cache: 'npm'
+          python-version: '3.10'
 
       - name: Install dependencies
-        run: npm ci
-
-      - name: Build and start application
         run: |
-          npm run build
-          npm run start &
-          sleep 30  # Give the app time to start
+          python -m pip install --upgrade pip
+          pip install requests
 
-      - name: ZAP Baseline Scan
-        uses: zaproxy/action-baseline@v0.9.0
-        with:
-          target: 'http://localhost:3000'
-          rules_file_name: '.zap/rules.tsv'
-          cmd_options: '-a -j'
-          allow_issue_writing: false
-          fail_action: false  # Don't fail the workflow, just report issues
-          issue_title: 'ZAP Baseline Scan Report'
-          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Start application
+        run: |
+          # Clone a branch of the app to scan
+          echo "Starting application..."
+          
+          # Example for testing API only
+          # docker-compose -f docker-compose.yml up -d api db
+          # sleep 20  # Wait for services to start
 
-      - name: Upload ZAP Scan Report
-        if: always()
+          # For testing locally, use the commented section above
+          # For CI, we'll scan the deployed staging environment
+
+      - name: Run ZAP scan
+        env:
+          ZAP_API_KEY: ${{ secrets.ZAP_API_KEY || 'melligold-zap-api-key' }}
+          TARGET_URL: ${{ secrets.ZAP_TARGET_URL || 'https://staging.melligold.example.com' }}
+          AUTH_USERNAME: ${{ secrets.ZAP_AUTH_USERNAME }}
+          AUTH_PASSWORD: ${{ secrets.ZAP_AUTH_PASSWORD }}
+          REPORT_FORMAT: html
+        run: |
+          # Run ZAP scan using our script
+          python scripts/security_scan.py
+        continue-on-error: true  # Don't fail the workflow on security findings
+      
+      - name: Archive security report
         uses: actions/upload-artifact@v3
         with:
-          name: zap-scan-report
-          path: |
-            report.html
-            report.json 
+          name: security-report
+          path: output/security-reports/
+          retention-days: 30
+
+      - name: Generate markdown summary
+        run: |
+          echo "# Security Scan Results" > $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Security scan completed. Check artifacts for full report." >> $GITHUB_STEP_SUMMARY
+          
+          # Add summary of findings from report
+          echo "## Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          if [ -f output/security-reports/*-summary.txt ]; then
+            cat output/security-reports/*-summary.txt >> $GITHUB_STEP_SUMMARY
+          else
+            echo "- High Risk Issues: Unknown" >> $GITHUB_STEP_SUMMARY
+            echo "- Medium Risk Issues: Unknown" >> $GITHUB_STEP_SUMMARY
+            echo "- Low Risk Issues: Unknown" >> $GITHUB_STEP_SUMMARY
+            echo "- Informational Issues: Unknown" >> $GITHUB_STEP_SUMMARY
+          fi 

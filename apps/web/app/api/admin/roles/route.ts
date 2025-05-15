@@ -1,25 +1,26 @@
 import { NextResponse } from 'next/server';
-import { getToken } from 'next-auth/jwt';
+import { getSession } from '@/lib/auth';
+import { getToken } from '@/lib/auth0';
 import { APIError } from '@/lib/error';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+const API_URL = process.env.API_BASE_URL || 'http://localhost:8000/api/v1';
 
 // GET route to fetch all roles
 export async function GET(request: Request) {
   try {
-    const token = await getToken({ req: request });
+    // Get authenticated user session and token
+    const session = await getSession();
+    const token = await getToken();
     
-    if (!token) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+    // Check if user is admin
+    if (!session || session.user.role !== 'admin') {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     
     const res = await fetch(`${API_URL}/admin/roles`, {
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token.accessToken}`
+        'Authorization': `Bearer ${token}`
       },
     });
     
@@ -50,13 +51,13 @@ export async function GET(request: Request) {
 // POST route to create a new role
 export async function POST(request: Request) {
   try {
-    const token = await getToken({ req: request });
+    // Get authenticated user session and token
+    const session = await getSession();
+    const token = await getToken();
     
-    if (!token) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+    // Check if user is admin
+    if (!session || session.user.role !== 'admin') {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     
     const body = await request.json();
@@ -65,7 +66,7 @@ export async function POST(request: Request) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token.accessToken}`
+        'Authorization': `Bearer ${token}`
       },
       body: JSON.stringify(body)
     });

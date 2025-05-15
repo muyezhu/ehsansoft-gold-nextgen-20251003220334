@@ -159,7 +159,7 @@ async def create_order(
             result = await db.execute(wallet_query)
             wallet = result.scalar_one_or_none()
             
-            if not wallet or wallet.balance < float(total_amount):
+            if not wallet or wallet.balance < total_amount:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Insufficient funds"
@@ -170,9 +170,9 @@ async def create_order(
                 user_id=current_user.id,
                 order_type=OrderType.BUY.value,
                 asset=order_request.asset,
-                quantity=float(order_request.quantity),
-                price=float(price),
-                total_amount=float(total_amount),
+                quantity=order_request.quantity,
+                price=price,
+                total_amount=total_amount,
                 status=OrderStatus.PENDING.value,
                 payment_method_id=order_request.payment_method_id
             )
@@ -180,14 +180,14 @@ async def create_order(
             await db.flush()
             
             # Deduct from IRT wallet
-            wallet.balance -= float(total_amount)
+            wallet.balance -= total_amount
             
             # Create wallet transaction
             transaction = WalletTransaction(
                 id=str(uuid4()),
                 wallet_id=wallet.id,
                 user_id=str(current_user.id),
-                amount=float(total_amount),
+                amount=total_amount,
                 currency=CurrencyType.IRT,
                 direction=TransactionDirection.OUT,
                 reference_id=str(order.id),
@@ -219,7 +219,7 @@ async def create_order(
             result = await db.execute(wallet_query)
             wallet = result.scalar_one_or_none()
             
-            if not wallet or wallet.balance < float(order_request.quantity):
+            if not wallet or wallet.balance < order_request.quantity:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Insufficient {order_request.asset}"
@@ -230,9 +230,9 @@ async def create_order(
                 user_id=current_user.id,
                 order_type=OrderType.SELL.value,
                 asset=order_request.asset,
-                quantity=float(order_request.quantity),
-                price=float(price),
-                total_amount=float(total_amount),
+                quantity=order_request.quantity,
+                price=price,
+                total_amount=total_amount,
                 status=OrderStatus.PENDING.value,
                 wallet_address=order_request.wallet_address
             )
@@ -240,14 +240,14 @@ async def create_order(
             await db.flush()
             
             # Deduct from asset wallet
-            wallet.balance -= float(order_request.quantity)
+            wallet.balance -= order_request.quantity
             
             # Create wallet transaction
             transaction = WalletTransaction(
                 id=str(uuid4()),
                 wallet_id=wallet.id,
                 user_id=str(current_user.id),
-                amount=float(order_request.quantity),
+                amount=order_request.quantity,
                 currency=asset_currency,
                 direction=TransactionDirection.OUT,
                 reference_id=str(order.id),

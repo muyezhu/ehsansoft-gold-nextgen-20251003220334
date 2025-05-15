@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth';
-import RoleManagement from '@/components/admin/RoleManagement';
+import { RoleManagement } from '@/components/admin/RoleManagement';
 
 export const metadata = {
   title: 'Role Management | Melligold',
@@ -11,7 +11,7 @@ export default async function RolesPage() {
   const session = await getSession();
   
   // Check if user is authenticated and is an admin
-  if (!session || session.user.role !== 'ADMIN') {
+  if (!session || session.user.role !== 'admin') {
     redirect('/login?callbackUrl=/admin/roles');
   }
   

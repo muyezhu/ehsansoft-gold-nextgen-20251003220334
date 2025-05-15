@@ -44,16 +44,19 @@ jobs:
         run: pnpm turbo lint test build --filter=!api
       - name: Run backend tests
         run: pnpm --filter api run test
+      - name: Run backend coverage tests
+        run: pnpm --filter api run test:coverage
+      - name: Upload coverage reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-reports
+          path: apps/api/htmlcov/
 
-  quick-security-scan:
+  security-checks:
     runs-on: ubuntu-latest
     needs: build
-    # Only run on main branch or release/* branches
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
     steps:
       - uses: actions/checkout@v4
-      
-      # Check dependencies for vulnerabilities
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -64,8 +67,22 @@ jobs:
           version: 8
       - name: Install dependencies
         run: pnpm install
+
+      # Generate Software Bill of Materials (SBOM)
+      - name: Generate SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          format: cyclonedx-json
+          output-file: sbom.json
       
-      # Run npm audit
+      # Upload SBOM as artifact
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.json
+      
+      # Run npm audit for JS dependencies
       - name: Run npm audit
         run: pnpm audit --audit-level=critical
         continue-on-error: true
@@ -90,15 +107,201 @@ jobs:
         uses: github/codeql-action/analyze@v2
         with:
           category: "/language:javascript,python"
+          
+      # Run Trivy container scan
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: 'CRITICAL,HIGH'
 
-  trigger-full-security-scan:
+  zap-scan:
     runs-on: ubuntu-latest
     needs: build
-    # Only run for release branches or scheduled workflows
-    if: startsWith(github.ref, 'refs/heads/release/')
+    # Only run this job if we're on main or a release branch
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
     steps:
-      - name: Trigger full security scan workflow
-        uses: peter-evans/repository-dispatch@v2
+      - uses: actions/checkout@v4
+      
+      # Start app in the background for scanning
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          token: ${{ secrets.PAT_TOKEN }}
-          event-type: run-security-scan
+          node-version: '18'
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: 8  
+      - name: Install dependencies
+        run: pnpm install
+      - name: Build app
+        run: pnpm build
+      - name: Start app
+        run: |
+          pnpm start &
+          sleep 30
+      
+      # Run ZAP scan
+      - name: ZAP Scan
+        uses: zaproxy/action-full-scan@v0.7.0
+        with:
+          target: 'http://localhost:3000'
+          rules_file_name: '.github/workflows/zap-rules.tsv'
+          cmd_options: '-a'
+          
+      # Upload ZAP scan results
+      - name: Upload ZAP scan results
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-scan-results
+          path: zap-report/
+
+  docker-build:
+    runs-on: ubuntu-latest
+    needs: [security-checks, zap-scan]
+    # Only run this job if we're on main or a release branch
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
+    steps:
+      - uses: actions/checkout@v4
+      
+      # Setup Docker Buildx
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      
+      # Login to GitHub Container Registry
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+          
+      # Extract metadata for Docker
+      - name: Extract metadata for API Docker image
+        id: meta-api
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}/api
+          tags: |
+            type=sha,format=long
+            type=semver,pattern={{version}}
+            type=ref,event=branch
+      
+      - name: Extract metadata for Web Docker image
+        id: meta-web
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}/web
+          tags: |
+            type=sha,format=long
+            type=semver,pattern={{version}}
+            type=ref,event=branch
+      
+      # Build and push API Docker image
+      - name: Build and push API Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./apps/api
+          push: true
+          tags: ${{ steps.meta-api.outputs.tags }}
+          labels: ${{ steps.meta-api.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      
+      # Build and push Web Docker image
+      - name: Build and push Web Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./apps/web
+          push: true
+          tags: ${{ steps.meta-web.outputs.tags }}
+          labels: ${{ steps.meta-web.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          
+      # Scan the built images with Trivy
+      - name: Scan API image with Trivy
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ fromJson(steps.meta-api.outputs.json).tags[0] }}
+          format: 'sarif'
+          output: 'trivy-api-results.sarif'
+          severity: 'CRITICAL,HIGH'
+          
+      - name: Scan Web image with Trivy
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ fromJson(steps.meta-web.outputs.json).tags[0] }}
+          format: 'sarif'
+          output: 'trivy-web-results.sarif'
+          severity: 'CRITICAL,HIGH'
+          
+      # Upload Trivy scan results
+      - name: Upload Trivy scan results
+        uses: github/codeql-action/upload-sarif@v2
+        with:
+          sarif_file: 'trivy-api-results.sarif'
+          category: trivy-api
+          
+      - name: Upload Trivy scan results
+        uses: github/codeql-action/upload-sarif@v2
+        with:
+          sarif_file: 'trivy-web-results.sarif' 
+          category: trivy-web
+
+  deploy-staging:
+    runs-on: ubuntu-latest
+    needs: docker-build
+    # Only run this job if we're on main
+    if: github.ref == 'refs/heads/main'
+    environment: staging
+    concurrency: staging_environment # Ensure only one deployment runs at a time
+    steps:
+      - uses: actions/checkout@v4
+      
+      # Install SSH key
+      - name: Install SSH key
+        uses: shimataro/ssh-key-action@v2
+        with:
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          known_hosts: ${{ secrets.SSH_KNOWN_HOSTS }}
+          
+      # Deploy to staging using zero-downtime strategy
+      - name: Deploy to staging
+        run: |
+          ssh ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} << 'EOF'
+            cd /opt/melligold/staging
+            
+            # Pull latest docker-compose files from repo
+            git pull
+            
+            # Pull latest images
+            docker-compose pull
+            
+            # Start new containers in parallel with old ones (zero-downtime)
+            docker-compose up -d --scale api=2 --scale web=2 --no-recreate
+            
+            # Wait for new containers to be healthy
+            sleep 30
+            
+            # Reload the load balancer to switch traffic to new containers
+            docker-compose exec nginx nginx -s reload
+            
+            # Remove old containers
+            docker-compose up -d --scale api=1 --scale web=1 --remove-orphans
+            
+            # Clean up unused images to free disk space
+            docker image prune -af
+          EOF
+          
+      # Verify deployment
+      - name: Verify deployment
+        run: |
+          # Wait for deployment to complete
+          sleep 30
+          
+          # Check if the application is responsive
+          curl --fail https://${{ secrets.STAGING_URL }}/api/health || exit 1

@@ -1,6 +1,7 @@
 from datetime import datetime
 from enum import Enum
 from typing import Optional, Dict, Any
+from decimal import Decimal
 from sqlmodel import Field, SQLModel, Column, String, DateTime, Numeric, Index
 
 
@@ -36,11 +37,11 @@ class PriceTick(SQLModel, table=True):
         sa_column=Column(String(20), nullable=False, index=True),
         description="Asset type this price is for"
     )
-    price: float = Field(
+    price: Decimal = Field(
         sa_column=Column(Numeric(precision=24, scale=8), nullable=False),
         description="Asset price at this tick"
     )
-    volume: Optional[float] = Field(
+    volume: Optional[Decimal] = Field(
         default=None,
         sa_column=Column(Numeric(precision=24, scale=8)),
         description="Trading volume for this tick period (if available)"
@@ -60,7 +61,8 @@ class PriceTick(SQLModel, table=True):
     
     class Config:
         json_encoders = {
-            datetime: lambda v: v.timestamp()
+            datetime: lambda v: v.timestamp(),
+            Decimal: lambda v: float(v)
         }
 
 
@@ -88,23 +90,23 @@ class PriceAggregate(SQLModel, table=True):
         sa_column=Column(String(10), nullable=False, index=True),
         description="Time interval this aggregate represents (1m, 5m, 15m, 1h, 4h, 1d)"
     )
-    open_price: float = Field(
+    open_price: Decimal = Field(
         sa_column=Column(Numeric(precision=24, scale=8), nullable=False),
         description="Opening price for the period"
     )
-    high_price: float = Field(
+    high_price: Decimal = Field(
         sa_column=Column(Numeric(precision=24, scale=8), nullable=False),
         description="Highest price during the period"
     )
-    low_price: float = Field(
+    low_price: Decimal = Field(
         sa_column=Column(Numeric(precision=24, scale=8), nullable=False),
         description="Lowest price during the period"
     )
-    close_price: float = Field(
+    close_price: Decimal = Field(
         sa_column=Column(Numeric(precision=24, scale=8), nullable=False),
         description="Closing price for the period"
     )
-    volume: float = Field(
+    volume: Decimal = Field(
         sa_column=Column(Numeric(precision=24, scale=8), nullable=False, default=0),
         description="Trading volume during the period"
     )
@@ -115,5 +117,6 @@ class PriceAggregate(SQLModel, table=True):
     
     class Config:
         json_encoders = {
-            datetime: lambda v: v.timestamp()
+            datetime: lambda v: v.timestamp(),
+            Decimal: lambda v: float(v)
         } 

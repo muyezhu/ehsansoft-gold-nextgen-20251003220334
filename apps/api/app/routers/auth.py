@@ -6,6 +6,7 @@ This module provides FastAPI endpoints for handling the OAuth 2.1 PKCE flow:
 - Callback handling (exchanges code for tokens)
 - MFA enrollment and status
 - Logout endpoint
+- NextAuth.js integration endpoints
 """
 
 import os
@@ -15,10 +16,15 @@ import time
 import json
 import base64
 from typing import Optional, Dict, Any, List
-from fastapi import APIRouter, Depends, HTTPException, status, Request, Response, Cookie, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Request, Response, Cookie, Query, BackgroundTasks
 from fastapi.responses import RedirectResponse, JSONResponse
 from pydantic import BaseModel, Field
 import httpx
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from datetime import datetime, timedelta
+from decimal import Decimal
+import uuid
 
 from app.services.auth import (
     generate_code_verifier,
@@ -26,16 +32,29 @@ from app.services.auth import (
     get_current_user,
     enable_mfa_for_user,
     get_user_mfa_status,
-    remove_mfa_enrollment
+    remove_mfa_enrollment,
+    generate_verification_token,
+    send_verification_sms,
+    create_access_token,
+    validate_token
 )
 from app.models.user import User
+from app.models.wallet import Wallet
+from app.models.ledger_entry import LedgerEntry
 from app.core.config import settings
+from app.database.session import get_db
+from app.core.security import decode_jwt_token
+from app.models.audit import AuditLog, AuditActionType
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 # Setup logging
 logger = logging.getLogger(__name__)
 
 # Create router
 router = APIRouter(prefix="/auth", tags=["authentication"])
+
+# Security scheme
+security = HTTPBearer(auto_error=False)
 
 # Auth0 configuration
 AUTH0_DOMAIN = settings.auth0_domain
@@ -98,6 +117,49 @@ class MFAEnrollResponse(BaseModel):
     ticket: Optional[str] = None
     ticket_url: Optional[str] = None
     enrollments: Optional[List[Dict[str, Any]]] = None
+
+
+class RegisterRequest(BaseModel):
+    """Request model for user registration."""
+    email: Optional[str] = Field(None, description="User's email address")
+    phone: Optional[str] = Field(None, description="User's phone number")
+    full_name: str = Field(..., description="User's full name")
+    password: str = Field(..., min_length=8, description="User's password")
+    verification_method: str = Field(..., description="Verification method (email or phone)")
+
+
+class UserWithTokenResponse(BaseModel):
+    """Response model for user registration."""
+    user: Dict[str, Any]
+    access_token: str
+    token_type: str
+
+
+class VerifyOtpRequest(BaseModel):
+    """Request model for OTP verification."""
+    email: Optional[str] = Field(None, description="User's email address")
+    phone: Optional[str] = Field(None, description="User's phone number")
+    code: str = Field(..., min_length=6, max_length=6, description="OTP code")
+    verification_method: str = Field(..., description="Verification method (email or phone)")
+
+
+class NextAuthCallbackRequest(BaseModel):
+    """Request model for NextAuth callback integration."""
+    token: str = Field(..., description="NextAuth JWT token")
+    
+
+class NextAuthResponse(BaseModel):
+    """Response model for NextAuth callback."""
+    success: bool
+    user: Optional[Dict[str, Any]] = None
+    error: Optional[str] = None
+
+
+class ResendVerificationRequest(BaseModel):
+    """Request model for resending verification code."""
+    email: Optional[str] = Field(None, description="User's email address")
+    phone: Optional[str] = Field(None, description="User's phone number")
+    verification_method: str = Field(..., description="Verification method (email or phone)")
 
 
 @router.post("/login", response_model=LoginResponse)
@@ -221,46 +283,195 @@ async def exchange_token(request: TokenRequest):
         )
 
 
-@router.post("/refresh", response_model=TokenResponse)
-async def refresh_token(request: RefreshRequest):
+@router.post("/nextauth/validate", response_model=NextAuthResponse)
+async def validate_nextauth_token(
+    request: NextAuthCallbackRequest, 
+    db: AsyncSession = Depends(get_db)
+):
     """
-    Refresh an expired access token using a refresh token.
+    Validate a NextAuth.js token and return the associated user.
+    
+    This endpoint is used by the NextAuth.js middleware to validate tokens
+    and retrieve user data for protected API routes.
     
     Args:
-        request: Refresh request with refresh token
-    
+        request: Request containing NextAuth token
+        db: Database session
+        
     Returns:
-        New token response
+        NextAuthResponse: Response with user data if successful
     """
-    token_url = f"https://{AUTH0_DOMAIN}/oauth/token"
-    payload = {
-        "grant_type": "refresh_token",
-        "client_id": AUTH0_CLIENT_ID,
-        "client_secret": AUTH0_CLIENT_SECRET,
-        "refresh_token": request.refresh_token
-    }
+    try:
+        # Decode and validate token
+        payload = decode_jwt_token(request.token)
+        
+        # Extract user ID
+        user_id = payload.get("sub")
+        if not user_id:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token: missing user identifier"
+            )
+        
+        # Get or create user from database
+        user_query = select(User).where(User.auth0_id == user_id)
+        result = await db.execute(user_query)
+        user = result.scalar_one_or_none()
+        
+        if not user:
+            # User doesn't exist yet, create them based on token data
+            email = payload.get("email")
+            name = payload.get("name", "")
+            
+            if not email:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid token: missing email"
+                )
+            
+            # Create new user
+            user = User(
+                auth0_id=user_id,
+                email=email,
+                full_name=name,
+                short_name=name.split()[0] if name else "",
+                is_active=True,
+                is_verified=payload.get("email_verified", False)
+            )
+            
+            db.add(user)
+            await db.commit()
+            await db.refresh(user)
+            
+            # Create audit log entry for new user
+            audit_log = AuditLog(
+                user_id=user.id,
+                action_type=AuditActionType.USER_CREATED,
+                details={
+                    "method": "nextauth_login",
+                    "email": user.email
+                }
+            )
+            db.add(audit_log)
+            await db.commit()
+        
+        # Create user response data
+        user_data = {
+            "id": user.id,
+            "auth0_id": user.auth0_id,
+            "email": user.email,
+            "full_name": user.full_name,
+            "short_name": user.short_name,
+            "is_active": user.is_active,
+            "is_verified": user.is_verified,
+            "two_factor_enabled": user.two_factor_enabled,
+            "role": payload.get("role", "user")
+        }
+        
+        return NextAuthResponse(
+            success=True,
+            user=user_data
+        )
+    
+    except HTTPException as e:
+        # Re-raise FastAPI HTTP exceptions
+        raise e
+    
+    except Exception as e:
+        logger.error(f"Error validating NextAuth token: {str(e)}")
+        return NextAuthResponse(
+            success=False,
+            error=f"Invalid token: {str(e)}"
+        )
+
+
+@router.get("/session", response_model=NextAuthResponse)
+async def validate_session(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Validate the current session from either NextAuth or Auth0 tokens.
+    This unified endpoint can work with both authentication methods.
+    
+    Args:
+        credentials: HTTP Bearer token (from NextAuth or Auth0)
+        db: Database session
+        
+    Returns:
+        NextAuthResponse: Response with user data if successful
+    """
+    if not credentials:
+        return NextAuthResponse(
+            success=False,
+            error="No authentication token provided"
+        )
     
     try:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(token_url, json=payload)
-            response.raise_for_status()
-            token_data = response.json()
-            
-            # Some Auth0 connections might not return a new refresh token
-            refresh_token = token_data.get("refresh_token", request.refresh_token)
-            
-            return TokenResponse(
-                access_token=token_data["access_token"],
-                id_token=token_data["id_token"],
-                refresh_token=refresh_token,
-                token_type=token_data["token_type"],
-                expires_in=token_data["expires_in"]
+        # Try to decode as NextAuth token first
+        try:
+            payload = decode_jwt_token(credentials.credentials)
+            # It's a NextAuth token
+            is_nextauth = True
+        except Exception:
+            # Try Auth0 token
+            try:
+                payload = await validate_token(credentials.credentials)
+                is_nextauth = False
+            except Exception as e:
+                logger.error(f"Token validation failed: {str(e)}")
+                return NextAuthResponse(
+                    success=False,
+                    error="Invalid authentication token"
+                )
+        
+        # Extract user ID (could be in sub or differently based on token type)
+        if is_nextauth:
+            user_id = payload.get("sub")
+            auth0_id = user_id  # NextAuth uses Auth0 ID as subject
+        else:
+            auth0_id = payload.get("sub")  # Direct Auth0 token
+        
+        if not auth0_id:
+            return NextAuthResponse(
+                success=False,
+                error="Invalid token: missing user identifier"
             )
-    except httpx.HTTPStatusError as e:
-        logger.error(f"Error refreshing token: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Failed to refresh token"
+        
+        # Get user from database
+        user_query = select(User).where(User.auth0_id == auth0_id)
+        result = await db.execute(user_query)
+        user = result.scalar_one_or_none()
+        
+        if not user:
+            return NextAuthResponse(
+                success=False,
+                error="User not found"
+            )
+        
+        # Create user response data
+        user_data = {
+            "id": user.id,
+            "auth0_id": user.auth0_id,
+            "email": user.email,
+            "full_name": user.full_name,
+            "short_name": user.short_name,
+            "is_active": user.is_active,
+            "is_verified": user.is_verified,
+            "two_factor_enabled": user.two_factor_enabled,
+            "role": payload.get("role", "user")
+        }
+        
+        return NextAuthResponse(
+            success=True,
+            user=user_data
+        )
+    
+    except Exception as e:
+        logger.error(f"Session validation error: {str(e)}")
+        return NextAuthResponse(
+            success=False,
+            error=f"Error validating session: {str(e)}"
         )
 
 
@@ -354,4 +565,490 @@ async def logout(
     )
     
     # In a real implementation, you'd also clear cookies, session, etc.
-    return RedirectResponse(url=logout_url) 
+    return RedirectResponse(url=logout_url)
+
+
+@router.post("/register", response_model=UserWithTokenResponse)
+async def register_user(
+    request: RegisterRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Register a new user with email or phone verification.
+    
+    This endpoint:
+    1. Validates the registration data
+    2. Creates a new user account
+    3. Initializes their profile and wallet
+    4. Returns the user data with auth token
+    
+    All database operations are performed in a single transaction
+    to ensure data consistency.
+    """
+    try:
+        # Validate verification method
+        if request.verification_method not in ["email", "phone"]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid verification method"
+            )
+        
+        # Validate email or phone based on verification method
+        if request.verification_method == "email" and not request.email:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Email is required for email verification"
+            )
+        
+        if request.verification_method == "phone" and not request.phone:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Phone number is required for phone verification"
+            )
+        
+        # Format phone number if needed
+        phone = None
+        if request.phone:
+            phone = request.phone
+            if phone.startswith('0') and not phone.startswith('+'):
+                phone = f"+98{phone[1:]}"
+            elif not phone.startswith('+'):
+                phone = f"+98{phone}"
+            
+        # Check if user with this email or phone already exists
+        async with db.begin():
+            query = select(User)
+            
+            if request.verification_method == "email":
+                query = query.where(User.email == request.email)
+            else:
+                query = query.where(User.phone == phone)
+                
+            existing_user = await db.execute(query)
+            
+            if existing_user.scalars().first():
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"User with this {request.verification_method} already exists"
+                )
+            
+            # Hash password
+            password_hash = get_password_hash(request.password)
+            
+            # Create new user
+            user = User(
+                email=request.email,
+                phone=phone,
+                full_name=request.full_name,
+                password_hash=password_hash,
+                is_active=True,
+                is_verified=False,  # Will be set to true after verification
+                created_at=datetime.utcnow(),
+                updated_at=datetime.utcnow()
+            )
+            
+            # Add user to database
+            db.add(user)
+            await db.flush()  # Flush to get the user ID
+            
+            # Initialize wallet with zero balance
+            wallet = Wallet(
+                user_id=user.id,
+                cash_balance=Decimal("0"),
+                gold_balance=Decimal("0"),
+                created_at=datetime.utcnow(),
+                updated_at=datetime.utcnow()
+            )
+            
+            # Add wallet to database
+            db.add(wallet)
+            
+            # Create initial ledger entry for account creation
+            ledger_entry = LedgerEntry(
+                user_id=user.id,
+                transaction_id=str(uuid.uuid4()),
+                type="ACCOUNT_CREATION",
+                amount=Decimal("0"),
+                balance_after=Decimal("0"),
+                currency="IRT",
+                description="Account initialization",
+                created_at=datetime.utcnow()
+            )
+            
+            # Add ledger entry to database
+            db.add(ledger_entry)
+            
+            # Create verification token for OTP
+            token = generate_verification_token()
+            verification_type = "EMAIL" if request.verification_method == "email" else "PHONE"
+            
+            verification = UserVerification(
+                user_id=user.id,
+                token=token,
+                type=verification_type,
+                expires_at=datetime.utcnow() + timedelta(minutes=15),
+                created_at=datetime.utcnow()
+            )
+            
+            # Add verification to database
+            db.add(verification)
+        
+        # Send verification code based on method
+        if request.verification_method == "email":
+            # Send verification email
+            background_tasks.add_task(
+                send_verification_email,
+                email=request.email,
+                token=token,
+                user_name=user.full_name
+            )
+        else:
+            # Send verification SMS
+            background_tasks.add_task(
+                send_verification_sms,
+                phone=phone,
+                token=token
+            )
+        
+        # Generate access token
+        access_token = create_access_token(
+            data={"sub": str(user.id), "verified": False}
+        )
+        
+        # Return user data with token
+        return {
+            "user": {
+                "id": str(user.id),
+                "email": user.email,
+                "phone": user.phone,
+                "full_name": user.full_name,
+                "is_verified": user.is_verified
+            },
+            "access_token": access_token,
+            "token_type": "bearer"
+        }
+    except HTTPException as e:
+        # Re-raise HTTP exceptions
+        raise e
+    except Exception as e:
+        logger.error(f"Registration error: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error during registration"
+        )
+
+
+@router.post("/verify-otp", response_model=UserWithTokenResponse)
+async def verify_otp(
+    request: VerifyOtpRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Verify OTP code sent to user's email or phone.
+    
+    This endpoint:
+    1. Validates the OTP code
+    2. Marks the user as verified
+    3. Returns the user data with a new auth token
+    """
+    try:
+        # Validate verification method
+        if request.verification_method not in ["email", "phone"]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid verification method"
+            )
+        
+        # Validate email or phone based on verification method
+        if request.verification_method == "email" and not request.email:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Email is required for email verification"
+            )
+        
+        if request.verification_method == "phone" and not request.phone:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Phone number is required for phone verification"
+            )
+        
+        # Format phone number if needed
+        phone = None
+        if request.phone:
+            phone = request.phone
+            if phone.startswith('0') and not phone.startswith('+'):
+                phone = f"+98{phone[1:]}"
+            elif not phone.startswith('+'):
+                phone = f"+98{phone}"
+            
+        # Find user by email or phone
+        async with db.begin():
+            query = select(User)
+            
+            if request.verification_method == "email":
+                query = query.where(User.email == request.email)
+            else:
+                query = query.where(User.phone == phone)
+                
+            user_result = await db.execute(query)
+            user = user_result.scalars().first()
+            
+            if not user:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="User not found"
+                )
+                
+            # Find verification record
+            verification_type = "EMAIL" if request.verification_method == "email" else "PHONE"
+            verification_result = await db.execute(
+                select(UserVerification)
+                .where(UserVerification.user_id == user.id)
+                .where(UserVerification.type == verification_type)
+                .where(UserVerification.expires_at > datetime.utcnow())
+                .order_by(UserVerification.created_at.desc())
+            )
+            verification = verification_result.scalars().first()
+            
+            if not verification:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="No valid verification request found"
+                )
+                
+            # Verify OTP
+            if verification.token != request.code:
+                # Log failed attempt
+                await create_audit_log(
+                    db=db,
+                    user_id=user.id,
+                    action=AuditActionType.VERIFICATION_FAILED,
+                    resource_type="user",
+                    resource_id=str(user.id),
+                    details={
+                        "verification_method": request.verification_method,
+                        "ip_address": None  # Would normally come from request
+                    }
+                )
+                
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid verification code"
+                )
+                
+            # Mark verification as used
+            verification.used = True
+            verification.used_at = datetime.utcnow()
+            
+            # Mark user as verified
+            user.is_verified = True
+            user.updated_at = datetime.utcnow()
+            
+            # Log successful verification
+            await create_audit_log(
+                db=db,
+                user_id=user.id,
+                action=AuditActionType.VERIFICATION_SUCCESS,
+                resource_type="user",
+                resource_id=str(user.id),
+                details={
+                    "verification_method": request.verification_method,
+                    "ip_address": None  # Would normally come from request
+                }
+            )
+            
+        # Generate access token with verified status
+        access_token = create_access_token(
+            data={"sub": str(user.id), "verified": True}
+        )
+        
+        # Return user data with token
+        return {
+            "user": {
+                "id": str(user.id),
+                "email": user.email,
+                "phone": user.phone,
+                "full_name": user.full_name,
+                "is_verified": user.is_verified
+            },
+            "access_token": access_token,
+            "token_type": "bearer"
+        }
+    except HTTPException as e:
+        # Re-raise HTTP exceptions
+        raise e
+    except Exception as e:
+        logger.error(f"OTP verification error: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error during OTP verification"
+        )
+
+
+@router.post("/resend-verification", response_model=Dict[str, Any])
+async def resend_verification(
+    request: ResendVerificationRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Resend verification code to user's email or phone.
+    
+    This endpoint:
+    1. Validates the request
+    2. Finds the user by email or phone
+    3. Generates a new verification token
+    4. Sends the token via email or SMS
+    5. Returns success status
+    """
+    try:
+        # Validate verification method
+        if request.verification_method not in ["email", "phone"]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid verification method"
+            )
+        
+        # Validate email or phone based on verification method
+        if request.verification_method == "email" and not request.email:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Email is required for email verification"
+            )
+        
+        if request.verification_method == "phone" and not request.phone:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Phone number is required for phone verification"
+            )
+        
+        # Format phone number if needed
+        phone = None
+        if request.phone:
+            phone = request.phone
+            if phone.startswith('0') and not phone.startswith('+'):
+                phone = f"+98{phone[1:]}"
+            elif not phone.startswith('+'):
+                phone = f"+98{phone}"
+        
+        # Find user by email or phone
+        async with db.begin():
+            query = select(User)
+            
+            if request.verification_method == "email":
+                query = query.where(User.email == request.email)
+            else:
+                query = query.where(User.phone == phone)
+                
+            result = await db.execute(query)
+            user = result.scalars().first()
+            
+            if not user:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="User not found"
+                )
+            
+            # Check rate limiting for verification attempts (max 5 per hour)
+            rate_key = f"verification_rate:{user.id}"
+            redis_client = await get_redis_client()
+            rate_count = await redis_client.get(rate_key)
+            
+            if rate_count and int(rate_count) >= 5:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Rate limit exceeded. Try again later."
+                )
+            
+            # Increment rate limit counter
+            await redis_client.incr(rate_key)
+            if not await redis_client.ttl(rate_key):
+                # Set expiry if not already set
+                await redis_client.expire(rate_key, 3600)  # 1 hour
+            
+            # Create verification token
+            token = generate_verification_token()
+            verification_type = "EMAIL" if request.verification_method == "email" else "PHONE"
+            
+            # Save verification token
+            verification = UserVerification(
+                user_id=user.id,
+                token=token,
+                type=verification_type,
+                expires_at=datetime.utcnow() + timedelta(minutes=15),
+                created_at=datetime.utcnow()
+            )
+            
+            db.add(verification)
+            await db.flush()
+        
+        # Send verification code based on method
+        if request.verification_method == "email":
+            # Send verification email
+            background_tasks.add_task(
+                send_verification_email,
+                email=request.email,
+                token=token,
+                user_name=user.full_name
+            )
+        else:
+            # Send verification SMS
+            background_tasks.add_task(
+                send_verification_sms,
+                phone=phone,
+                token=token
+            )
+        
+        # Create audit log
+        await create_audit_log(
+            db=db,
+            user_id=user.id,
+            action=AuditActionType.VERIFICATION_RESENT,
+            resource_type="user",
+            resource_id=str(user.id),
+            details={
+                "verification_method": request.verification_method,
+                "ip_address": None  # Would normally come from request
+            }
+        )
+        
+        return {
+            "success": True,
+            "message": f"Verification code sent via {request.verification_method}"
+        }
+    
+    except HTTPException as e:
+        # Re-raise HTTP exceptions
+        raise e
+    except Exception as e:
+        logger.error(f"Error resending verification: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error resending verification code"
+        )
+
+
+@router.get("/verification-status", response_model=Dict[str, Any])
+async def get_verification_status(
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Get the verification status of the current user.
+    
+    This endpoint returns the user's verification status for both
+    email and phone, along with their contact information.
+    """
+    try:
+        return {
+            "is_verified": current_user.is_verified,
+            "email": current_user.email,
+            "phone": current_user.phone,
+            "full_name": current_user.full_name
+        }
+    except Exception as e:
+        logger.error(f"Error getting verification status: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error retrieving verification status"
+        ) 

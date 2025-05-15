@@ -211,6 +211,13 @@ async def create_withdrawal(
             detail="Invalid MFA code"
         )
     
+    # Validate amount is positive (although the model should handle this with condecimal)
+    if request.amount <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Withdrawal amount must be positive"
+        )
+    
     # Generate transaction ID
     transaction_id = str(uuid4())
     
@@ -250,125 +257,151 @@ async def create_withdrawal(
         account_number = request.bank_account.account_number
         account_holder = request.bank_account.account_holder
         bank_name = request.bank_account.bank_name
-        
-        # Validate bank account
-        is_valid = await validate_bank_account(account_number)
-        if not is_valid:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid bank account number"
-            )
     
-    # Description
-    description = request.description or f"Withdrawal of {request.amount} IRT"
+    # Validate bank account
+    if not await validate_bank_account(account_number):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid bank account number"
+        )
     
     try:
-        # Start database transaction
+        # Start transaction with proper isolation level
         async with db.begin():
-            # Get user's IRT wallet
-            result = await db.execute(
-                select(Wallet).where(
-                    Wallet.user_id == current_user.id,
-                    Wallet.currency == "IRT"
-                )
-            )
-            wallet = result.scalar_one_or_none()
+            # Set transaction options for better concurrency
+            await db.execute("""
+            SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+            """)
             
-            if not wallet:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="IRT wallet not found"
-                )
+            # Enable deferred constraints for this transaction
+            await db.execute("""
+            SET CONSTRAINTS ALL DEFERRED;
+            """)
             
-            # Check sufficient balance
-            if wallet.balance < float(request.amount):
+            # Check wallet balance with advisory lock
+            # This prevents race conditions when multiple withdrawals are attempted simultaneously
+            wallet_query = """
+            SELECT wallets.id, wallets.balance
+            FROM wallets
+            WHERE wallets.user_id = :user_id
+              AND wallets.currency = 'IRT'
+            FOR UPDATE;
+            """
+            
+            # Get advisory lock on the user ID to prevent concurrent withdrawals
+            await db.execute("""
+            SELECT pg_advisory_xact_lock(hashtext(:user_id)::bigint);
+            """, {
+                "user_id": str(current_user.id)
+            })
+            
+            wallet_result = await db.execute(wallet_query, {
+                "user_id": str(current_user.id)
+            })
+            wallet = wallet_result.fetchone()
+            
+            if not wallet or wallet.balance < request.amount:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Insufficient balance. You have {wallet.balance} IRT, but {float(request.amount)} IRT is required."
+                    detail=f"Insufficient balance for withdrawal"
                 )
+            
+            wallet_id = wallet.id
             
             # Create withdrawal transaction
             transaction = WalletTransaction(
                 id=transaction_id,
                 user_id=str(current_user.id),
-                wallet_id=wallet.id,
+                wallet_id=wallet_id,
                 type=TransactionType.WITHDRAWAL,
-                amount=float(request.amount),
+                amount=request.amount,
                 currency="IRT",
                 status=TransactionStatus.PENDING,
-                description=description,
-                fee=float(fee),
+                description=request.description or f"Withdrawal to {account_number[-4:]}",
                 metadata={
-                    "bank_account": {
-                        "account_number": account_number,
-                        "account_holder": account_holder,
-                        "bank_name": bank_name
-                    },
-                    "net_amount": float(net_amount),
-                    "created_at": datetime.utcnow().isoformat(),
-                    "requires_approval": True
+                    "fee": str(fee),
+                    "net_amount": str(net_amount),
+                    "account_number": account_number,
+                    "account_holder": account_holder,
+                    "bank_name": bank_name
                 }
             )
             db.add(transaction)
             
-            # Deduct from wallet
-            wallet.balance -= float(request.amount)
+            # Create fee transaction
+            fee_transaction_id = str(uuid4())
+            fee_transaction = WalletTransaction(
+                id=fee_transaction_id,
+                user_id=str(current_user.id),
+                wallet_id=wallet_id,
+                type=TransactionType.FEE,
+                amount=fee,
+                currency="IRT",
+                status=TransactionStatus.COMPLETED,
+                description=f"Fee for withdrawal {transaction_id}",
+                reference_id=transaction_id
+            )
+            db.add(fee_transaction)
             
-            # Create ledger entries for double-entry bookkeeping
-            # Deduct from user wallet
+            # Deduct from wallet - update balance
+            # The wallet amount check was done above with FOR UPDATE
+            await db.execute("""
+            UPDATE wallets
+            SET balance = balance - :amount,
+                updated_at = NOW()
+            WHERE id = :wallet_id
+            """, {
+                "amount": request.amount,
+                "wallet_id": wallet_id
+            })
+            
+            # Create ledger entries (double-entry accounting)
             await post_entry(
                 db=db,
-                debit_account=AccountType.WITHDRAWAL_PENDING,
+                debit_account=AccountType.PENDING_WITHDRAWAL,
                 credit_account=f"{AccountType.USER_WALLET}:{current_user.id}:IRT",
                 amount=request.amount,
                 transaction_id=transaction_id,
                 user_id=str(current_user.id),
-                description=f"Withdrawal request for {request.amount} IRT"
+                description=f"Withdrawal request of {request.amount} IRT"
             )
             
-            # Record fee
-            await post_entry(
-                db=db,
-                debit_account=AccountType.WITHDRAWAL_PENDING,
-                credit_account=AccountType.PLATFORM_FEES,
-                amount=fee,
-                transaction_id=f"{transaction_id}-fee",
-                user_id=str(current_user.id),
-                description=f"Fee for withdrawal {transaction_id}"
+            # Create audit log entry for withdrawal request
+            await db.execute("""
+            INSERT INTO audit_logs (
+                id, timestamp, user_id, action, resource_type, resource_id, 
+                description, ip_address, metadata
+            ) VALUES (
+                :id, NOW(), :user_id, 'WITHDRAWAL_REQUESTED', 'wallet_transaction', :tx_id,
+                :description, :ip_address, :metadata
             )
+            """, {
+                "id": str(uuid4()),
+                "user_id": str(current_user.id),
+                "tx_id": transaction_id,
+                "description": f"User requested withdrawal of {request.amount} IRT",
+                "ip_address": None,  # Would normally come from request
+                "metadata": json.dumps({
+                    "amount": str(request.amount),
+                    "fee": str(fee),
+                    "net_amount": str(net_amount),
+                    "bank_account": account_number[-4:] # Only store last 4 digits for security
+                })
+            })
             
-            # If this is a new bank account, save it for future use
-            if not request.bank_account_id and request.bank_account:
-                new_bank_account = BankAccount(
-                    user_id=str(current_user.id),
-                    account_number=account_number,
-                    account_holder=account_holder,
-                    bank_name=bank_name,
-                    is_verified=True  # We've already validated it
-                )
-                db.add(new_bank_account)
-        
-        # Queue notification to admins about pending withdrawal
-        background_tasks.add_task(
-            send_notification,
-            user_id=None,  # Admin notification
-            type="admin_alert",
-            title="New Withdrawal Request",
-            message=f"User {current_user.email} has requested a withdrawal of {request.amount} IRT",
-            data={"transaction_id": transaction_id}
-        )
-        
-        # Send notification to user
+            # Transaction will be committed at the end of the context
+            
+        # Send notification
         background_tasks.add_task(
             send_notification,
             user_id=str(current_user.id),
-            type="withdrawal_created",
-            title="Withdrawal Request Submitted",
-            message=f"Your withdrawal request for {request.amount} IRT has been submitted for processing",
-            data={"transaction_id": transaction_id}
+            title="Withdrawal Request Received",
+            content=f"Your withdrawal request for {net_amount} IRT has been received and is being processed.",
+            notification_type="withdrawal",
+            reference_id=transaction_id
         )
         
-        # Return successful response
+        # Return response
         return WithdrawalResponse(
             transaction_id=transaction_id,
             amount=request.amount,
@@ -378,7 +411,6 @@ async def create_withdrawal(
             estimated_completion_time=(datetime.utcnow() + timedelta(hours=24)).isoformat(),
             created_at=datetime.utcnow().isoformat()
         )
-    
     except HTTPException:
         # Re-raise HTTP exceptions
         raise
@@ -386,7 +418,7 @@ async def create_withdrawal(
         logger.error(f"Error creating withdrawal: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to create withdrawal"
+            detail="Failed to process withdrawal request"
         )
 
 @router.get("", response_model=WithdrawalListResponse)

@@ -1,0 +1,6 @@
+# MelliGold - Partition Manager Cron Job
+# Run partition creation script on the first day of each month at 2:00 AM
+0 2 1 * * melligold /app/melligold-nextgen/apps/api/app/scripts/create_monthly_partitions.py >> /var/log/melligold/partition_cron.log 2>&1
+
+# Run a check every week to verify partitions exist for the upcoming 12 months
+0 3 * * 0 melligold /app/melligold-nextgen/apps/api/app/scripts/create_monthly_partitions.py >> /var/log/melligold/partition_weekly_check.log 2>&1 

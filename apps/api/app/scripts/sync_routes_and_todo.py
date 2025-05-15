@@ -1,6 +1,9 @@
 """
-Synchronise pages, API stubs and TODO list with scraped JSON files.
+Synchronise pages and TODO list with scraped JSON files.
 Run:  python scripts/sync_routes_and_todo.py
+
+This script creates Next.js stub pages and adds them to the TODO list,
+but no longer creates API stub routers as they're unused.
 """
 from pathlib import Path
 import re, textwrap
@@ -8,7 +11,6 @@ import re, textwrap
 ROOT  = Path(__file__).resolve().parents[2]
 OUT   = ROOT / "output"
 WEB   = ROOT / "apps/web/src/app"
-API   = ROOT / "apps/api/app/routers"
 TODO  = ROOT / "docs/todo-tasks.md"
 
 CAMEL = lambda s: ''.join(p.title() for p in re.split(r'[/_-]', s))
@@ -20,18 +22,6 @@ def ensure_page(slug:str):
     if not f.exists():
         f.write_text(f"export default function {CAMEL(slug)}() {{return <div>🚧 {slug}</div>;}}\n")
 
-def ensure_router(slug:str):
-    r = API / f"pages_{slug.replace('/', '_')}.py"
-    if r.exists():
-        return
-    r.write_text(textwrap.dedent(f"""
-        from fastapi import APIRouter, HTTPException
-        router = APIRouter(prefix='/{slug}')
-        @router.get('/')
-        async def get():
-            raise HTTPException(501)
-    """))
-
 def append_todo(slug:str):
     box = f"- [ ] `{slug}` page"
     text = TODO.read_text() if TODO.exists() else ""
@@ -42,7 +32,6 @@ def main():
     for fp in OUT.glob('melligold.com_*.json'):
         slug = fp.stem.replace('melligold.com_', '').strip('_').replace('_', '/').replace('#', '')
         ensure_page(slug)
-        ensure_router(slug)
         append_todo(slug)
     print('✅ Sync complete.')
 

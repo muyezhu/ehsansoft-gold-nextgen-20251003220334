@@ -12,7 +12,12 @@ import { RecoveryCodesComponent } from './RecoveryCodesComponent';
 
 type Step = 'intro' | 'verification' | 'recovery';
 
-export function TwoFactorSetup() {
+interface TwoFactorSetupProps {
+  onComplete: () => void;
+  onCancel: () => void;
+}
+
+export function TwoFactorSetup({ onComplete, onCancel }: TwoFactorSetupProps) {
   const [currentStep, setCurrentStep] = useState<Step>('intro');
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
@@ -97,6 +102,7 @@ export function TwoFactorSetup() {
       title: 'Setup complete',
       description: 'Two-factor authentication has been enabled successfully',
     });
+    onComplete();
   };
 
   const handleDisable2FA = async () => {
@@ -201,7 +207,7 @@ export function TwoFactorSetup() {
     return (
       <TwoFactorVerificationForm
         qrCodeUrl={qrCodeUrl}
-        onComplete={handleVerificationComplete}
+        onComplete={(codes) => handleVerificationComplete(codes)}
         onBack={handleBack}
       />
     );
@@ -292,7 +298,7 @@ export function TwoFactorSetup() {
             )}
             
             {!is2FAEnabled && (
-              <Alert variant="warning">
+              <Alert>
                 <AlertTriangle className="h-4 w-4" />
                 <AlertTitle>Recommended</AlertTitle>
                 <AlertDescription>
@@ -334,6 +340,12 @@ export function TwoFactorSetup() {
       </CardContent>
       
       <CardFooter className="flex justify-between">
+        <Button 
+          variant="outline" 
+          onClick={onCancel}
+        >
+          Cancel
+        </Button>
         <div className="text-xs text-muted-foreground">
           Last verified: {new Date().toLocaleDateString()}
         </div>

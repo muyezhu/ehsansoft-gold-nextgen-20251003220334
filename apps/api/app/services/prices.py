@@ -17,6 +17,10 @@ from pydantic import BaseModel, Field
 from app.core.config import settings
 from app.core.redis import get_redis_client, RedisChannel, publish_message
 from app.services.auth import get_current_user, User
+from app.utils.pricing import (
+    get_gold_price, get_current_prices, get_price_sources_status,
+    PriceUnavailable, FALLBACK_PRICE_AGE_SECONDS
+)
 
 # Configure logger
 logger = logging.getLogger(__name__)
@@ -41,11 +45,25 @@ class PricePoint(BaseModel):
 class CurrentPrice(BaseModel):
     """Current gold price data."""
     buy_price: Decimal = Field(..., description="Buy price in USD per gram")
-    sell_price: Decimal(..., description="Sell price in USD per gram")
+    sell_price: Decimal = Field(..., description="Sell price in USD per gram")
     last_updated: float = Field(..., description="Unix timestamp of last update")
     daily_change: Decimal = Field(..., description="24h change percentage")
     daily_high: Decimal = Field(..., description="24h highest price")
     daily_low: Decimal = Field(..., description="24h lowest price")
+    source: Optional[str] = Field(None, description="Name of the price source")
+    
+    class Config:
+        json_encoders = {
+            Decimal: lambda v: float(v)
+        }
+
+
+class PriceSourceStatus(BaseModel):
+    """Status of a price source."""
+    name: str = Field(..., description="Name of the price source")
+    status: str = Field(..., description="Status (up/down)")
+    last_checked: float = Field(..., description="Timestamp of last check")
+    price: Optional[Decimal] = Field(None, description="Latest price from this source")
     
     class Config:
         json_encoders = {
@@ -67,42 +85,32 @@ CACHE_KEY_DAILY_STATS = "prices:daily_stats"
 CACHE_KEY_HISTORY_PREFIX = "prices:history:"
 
 
-# Price updater background task
-async def fetch_gold_price() -> Dict[str, Any]:
+async def build_current_price(base_price: Decimal) -> Dict[str, Any]:
     """
-    Fetch the current gold price from external sources.
+    Build a current price object with derived values.
     
-    In a production environment, this would call an external API
-    or use a websocket connection to a market data provider.
-    
-    For demonstration, we're generating simulated price data.
+    Args:
+        base_price: Base gold price per gram in USD
+        
+    Returns:
+        Dictionary with current price data
     """
-    # In a real implementation, this would make API calls to price providers
-    # For demo purposes, generate a simulated price
-    
-    # Base price (~$65 per gram)
-    base_price = Decimal('65.00')
-    
-    # Add some random variation
-    variation = Decimal(random.uniform(-0.5, 0.5))
-    price = base_price + variation
-    
     # Calculate buy and sell prices with spread
     spread = Decimal('0.25')  # 25 cents spread
-    buy_price = price + (spread / 2)
-    sell_price = price - (spread / 2)
+    buy_price = base_price + (spread / 2)
+    sell_price = base_price - (spread / 2)
     
     # Calculate daily stats
     # In a real implementation, these would be calculated from actual data
     daily_change = Decimal(random.uniform(-1.5, 1.5))
-    daily_high = price + Decimal(random.uniform(0.5, 1.0))
-    daily_low = price - Decimal(random.uniform(0.5, 1.0))
+    daily_high = base_price + Decimal(random.uniform(0.5, 1.0))
+    daily_low = base_price - Decimal(random.uniform(0.5, 1.0))
     
     # Ensure daily high and low make sense
-    if daily_low > price:
-        daily_low = price - Decimal('0.1')
-    if daily_high < price:
-        daily_high = price + Decimal('0.1')
+    if daily_low > base_price:
+        daily_low = base_price - Decimal('0.1')
+    if daily_high < base_price:
+        daily_high = base_price + Decimal('0.1')
     
     # Create current price object
     current_price = {
@@ -117,6 +125,7 @@ async def fetch_gold_price() -> Dict[str, Any]:
     return current_price
 
 
+# Price updater background task
 async def update_price_task():
     """
     Background task to regularly update the gold price.
@@ -132,46 +141,60 @@ async def update_price_task():
                 # Get Redis client
                 redis_client = await get_redis_client()
                 
-                # Fetch new price data
-                current_price = await fetch_gold_price()
+                # Fetch new price data using our improved pricing utility
+                try:
+                    gold_price_usd = await get_gold_price()
+                    logger.info(f"Retrieved gold price: ${gold_price_usd} per gram")
+                    
+                    # Build current price object with derived values
+                    current_price = await build_current_price(gold_price_usd)
+                    price_source = "real"
+                except PriceUnavailable:
+                    # If no price is available, use a fallback simulated price
+                    logger.warning("Using simulated price due to unavailability of real price data")
+                    base_price = Decimal('65.00') + Decimal(random.uniform(-0.5, 0.5))
+                    current_price = await build_current_price(base_price)
+                    current_price["simulated"] = True
+                    price_source = "simulated"
+                
+                # Add source information
+                current_price["source"] = price_source
                 
                 # Cache the current price in Redis
+                serialized_price = {
+                    **current_price,
+                    "buy_price": float(current_price["buy_price"]),
+                    "sell_price": float(current_price["sell_price"]),
+                    "daily_change": float(current_price["daily_change"]),
+                    "daily_high": float(current_price["daily_high"]),
+                    "daily_low": float(current_price["daily_low"]),
+                }
+                
                 await redis_client.set(
                     CACHE_KEY_CURRENT_PRICE,
-                    json.dumps({
-                        **current_price,
-                        "buy_price": float(current_price["buy_price"]),
-                        "sell_price": float(current_price["sell_price"]),
-                        "daily_change": float(current_price["daily_change"]),
-                        "daily_high": float(current_price["daily_high"]),
-                        "daily_low": float(current_price["daily_low"]),
-                    }),
+                    json.dumps(serialized_price),
                     ex=60  # Expire after 60 seconds
                 )
                 
                 # Publish price update to Redis for WebSocket clients
-                message = {
+                await publish_message(RedisChannel.PRICE_UPDATES, json.dumps({
                     "type": "price_update",
-                    "data": {
-                        **current_price,
-                        "buy_price": float(current_price["buy_price"]),
-                        "sell_price": float(current_price["sell_price"]),
-                        "daily_change": float(current_price["daily_change"]),
-                        "daily_high": float(current_price["daily_high"]),
-                        "daily_low": float(current_price["daily_low"]),
-                    }
-                }
-                await publish_message(RedisChannel.PRICE_UPDATES, json.dumps(message))
+                    "data": serialized_price
+                }))
                 
-                # Store in price history
-                # In a production environment, we would store this in a time-series database
-                # For demo, we'll just log it
-                logger.debug(f"Updated price: buy={current_price['buy_price']}, sell={current_price['sell_price']}")
+                # Log the update
+                logger.debug(
+                    f"Updated price: buy=${current_price['buy_price']}, "
+                    f"sell=${current_price['sell_price']}, source={price_source}"
+                )
                 
                 # Wait for the next update interval
                 # In production, this would be more frequent (e.g., every second)
                 await asyncio.sleep(5)  # Update every 5 seconds
             
+            except PriceUnavailable as e:
+                logger.error(f"Price unavailable: {str(e)}")
+                await asyncio.sleep(10)  # Wait before retry
             except Exception as e:
                 logger.error(f"Error in price update task: {str(e)}")
                 await asyncio.sleep(10)  # Wait before retry
@@ -184,6 +207,11 @@ async def update_price_task():
 async def start_price_updater():
     """Start the price updater background task."""
     asyncio.create_task(update_price_task())
+
+
+async def run_price_updater():
+    """Run the price updater as a standalone task."""
+    await update_price_task()
 
 
 # API Endpoints
@@ -208,21 +236,60 @@ async def get_current_price():
             last_updated=price_data["last_updated"],
             daily_change=Decimal(str(price_data["daily_change"])),
             daily_high=Decimal(str(price_data["daily_high"])),
-            daily_low=Decimal(str(price_data["daily_low"]))
+            daily_low=Decimal(str(price_data["daily_low"])),
+            source=price_data.get("source")
         )
     
     # If not in cache, fetch new data
-    current_price = await fetch_gold_price()
+    try:
+        gold_price_usd = await get_gold_price()
+        current_price = await build_current_price(gold_price_usd)
+        
+        # Return the price
+        return CurrentPrice(
+            buy_price=current_price["buy_price"],
+            sell_price=current_price["sell_price"],
+            last_updated=current_price["last_updated"],
+            daily_change=current_price["daily_change"],
+            daily_high=current_price["daily_high"],
+            daily_low=current_price["daily_low"],
+            source="real"
+        )
+    except PriceUnavailable:
+        # If no price is available, return error
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Gold price is currently unavailable"
+        )
+
+
+@router.get("/sources", response_model=List[PriceSourceStatus], status_code=status.HTTP_200_OK)
+async def get_sources_status():
+    """
+    Get the status of all price sources.
     
-    # Return the price
-    return CurrentPrice(
-        buy_price=current_price["buy_price"],
-        sell_price=current_price["sell_price"],
-        last_updated=current_price["last_updated"],
-        daily_change=current_price["daily_change"],
-        daily_high=current_price["daily_high"],
-        daily_low=current_price["daily_low"]
-    )
+    Returns:
+        List of price source statuses.
+    """
+    try:
+        sources = await get_price_sources_status()
+        
+        result = []
+        for source in sources:
+            result.append(PriceSourceStatus(
+                name=source["name"],
+                status=source["status"],
+                last_checked=source["last_checked"],
+                price=Decimal(source["price"]) if source.get("price") else None
+            ))
+        
+        return result
+    except Exception as e:
+        logger.error(f"Error getting source statuses: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error fetching price source statuses"
+        )
 
 
 @router.get("/history", response_model=PriceHistory, status_code=status.HTTP_200_OK)

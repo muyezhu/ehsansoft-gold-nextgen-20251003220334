@@ -1,0 +1,16 @@
+version: '3.8'
+
+services:
+  zap:
+    image: owasp/zap2docker-stable
+    container_name: melligold-zap
+    environment:
+      - ZAP_API_KEY=${ZAP_API_KEY:-melligold-zap-api-key}
+    command: zap.sh -daemon -host 0.0.0.0 -port 8080 -config api.key=${ZAP_API_KEY:-melligold-zap-api-key}
+    ports:
+      - "8080:8080"
+    volumes:
+      - zap_data:/zap/wrk
+
+volumes:
+  zap_data: 

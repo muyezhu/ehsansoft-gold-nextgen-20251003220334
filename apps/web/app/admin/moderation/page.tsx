@@ -1,4 +1,5 @@
-import React from 'react';
+import { redirect } from 'next/navigation';
+import { getSession } from '@/lib/auth';
 import { 
   ContentModerationDashboard,
   ContentFilteringRulesEngine,
@@ -19,7 +20,15 @@ export const metadata = {
   description: 'Comprehensive content moderation tools for the MelliGold platform',
 };
 
-export default function ModerationPage() {
+export default async function ModerationPage() {
+  // Get authenticated user session
+  const session = await getSession();
+  
+  // Check if user is authenticated and is an admin
+  if (!session || session.user.role !== 'admin') {
+    redirect('/login?callbackUrl=/admin/moderation');
+  }
+
   return (
     <div className="container mx-auto py-6 space-y-8">
       <div>

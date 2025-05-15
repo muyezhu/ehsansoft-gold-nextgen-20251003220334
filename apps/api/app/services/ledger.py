@@ -1,21 +1,25 @@
 """
-Ledger service implementing double-entry accounting for all financial transactions.
+Ledger service for double-entry accounting operations.
 
-This ensures that all money movements are properly accounted for with no funds
-being created or destroyed outside of the proper business logic.
+This module provides functions for creating and managing ledger entries
+that follow double-entry accounting principles, ensuring that all transactions
+maintain a balanced state (credits = debits).
 """
 
 import uuid
 import logging
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional, List, Dict, Any, Tuple
+from typing import Optional, List, Dict, Any, Tuple, Union
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 
 from app.models.ledger import LedgerEntry
 from app.models.audit import AuditLog, AuditActionType
+from app.models.transaction import Transaction
+from app.core.exceptions import BalanceException, DatabaseException
 
 # Setup logging
 logger = logging.getLogger(__name__)
@@ -56,6 +60,246 @@ class LedgerEntryResponse(BaseModel):
     reference_id: Optional[str] = None
     description: Optional[str] = None
     created_at: datetime
+
+class LedgerService:
+    """
+    Service for managing double-entry accounting ledger.
+    
+    Ensures that all financial operations are properly recorded with
+    balanced debits and credits across different accounts.
+    """
+    
+    @staticmethod
+    async def verify_ledger_balance(db: Session) -> bool:
+        """
+        Verify that all ledger entries are balanced across the entire ledger.
+        
+        Args:
+            db: Database session
+            
+        Returns:
+            True if all transactions are balanced, False otherwise
+        """
+        # Get all transactions that have not been validated for balance
+        unvalidated_txs = db.execute(
+            "SELECT id FROM transactions WHERE ledger_balanced IS NULL"
+        ).fetchall()
+        
+        success = True
+        for tx in unvalidated_txs:
+            tx_id = tx[0]
+            # Use the PostgreSQL function to validate the balance
+            result = db.execute(
+                "SELECT validate_transaction_balance(:tx_id)",
+                {"tx_id": tx_id}
+            ).scalar()
+            
+            if not result:
+                logger.error(f"Transaction {tx_id} has unbalanced ledger entries")
+                success = False
+        
+        return success
+    
+    @staticmethod
+    async def validate_transaction_balance(db: Session, transaction_id: str) -> bool:
+        """
+        Validate that a specific transaction has balanced ledger entries.
+        
+        Args:
+            db: Database session
+            transaction_id: ID of the transaction to validate
+            
+        Returns:
+            True if transaction is balanced, False otherwise
+        """
+        try:
+            result = db.execute(
+                "SELECT validate_transaction_balance(:tx_id)",
+                {"tx_id": transaction_id}
+            ).scalar()
+            return bool(result)
+        except Exception as e:
+            logger.error(f"Error validating transaction {transaction_id}: {str(e)}")
+            return False
+    
+    @staticmethod
+    def create_transaction_with_entries(
+        db: Session,
+        user_id: str,
+        transaction_type: str,
+        currency: str,
+        amount: Decimal,
+        entries: List[Dict[str, Union[str, Decimal]]],
+        description: Optional[str] = None,
+        reference_id: Optional[str] = None,
+        metadata: Optional[Dict] = None,
+        order_id: Optional[str] = None,
+    ) -> Transaction:
+        """
+        Create a new transaction with associated ledger entries.
+        
+        Args:
+            db: Database session
+            user_id: ID of the user initiating the transaction
+            transaction_type: Type of transaction (e.g., DEPOSIT, WITHDRAWAL)
+            currency: Currency code (e.g., XAU, IRT)
+            amount: Total transaction amount (positive value)
+            entries: List of ledger entries (must sum to zero)
+                Each entry should have:
+                - account_id: ID of the account affected
+                - account_type: Type of the account (e.g., WALLET, REVENUE)
+                - amount: Amount for this entry (positive for credit, negative for debit)
+                - description: Optional description for this entry
+            description: Optional transaction description
+            reference_id: Optional external reference ID
+            metadata: Optional additional transaction data
+            order_id: Optional ID of related order
+            
+        Returns:
+            The created transaction
+            
+        Raises:
+            BalanceException: If ledger entries don't sum to zero
+            DatabaseException: If any database operation fails
+        """
+        # Validate that entries sum to zero (within small epsilon for floating point precision)
+        entries_sum = sum(Decimal(entry["amount"]) for entry in entries)
+        if abs(entries_sum) > Decimal("0.00000001"):
+            raise BalanceException(
+                f"Ledger entries must sum to zero. Current sum: {entries_sum}"
+            )
+        
+        # Create transaction
+        transaction_id = str(uuid.uuid4())
+        transaction = Transaction(
+            id=transaction_id,
+            user_id=user_id,
+            transaction_type=transaction_type,
+            amount=amount,
+            currency=currency,
+            status="PENDING",
+            description=description,
+            reference_id=reference_id,
+            order_id=order_id,
+            metadata=metadata,
+            ledger_balanced=None,  # Will be set to TRUE once entries are validated
+            created_at=datetime.utcnow(),
+            updated_at=datetime.utcnow(),
+        )
+        
+        try:
+            # Start a database transaction
+            db.add(transaction)
+            db.flush()  # Get the transaction ID
+            
+            # Create ledger entries
+            for entry in entries:
+                ledger_entry = LedgerEntry(
+                    id=str(uuid.uuid4()),
+                    transaction_id=transaction.id,
+                    account_id=entry["account_id"],
+                    account_type=entry["account_type"],
+                    amount=entry["amount"],
+                    currency=currency,
+                    description=entry.get("description"),
+                    metadata=entry.get("metadata"),
+                    created_at=datetime.utcnow(),
+                )
+                db.add(ledger_entry)
+            
+            # Flush to trigger the AFTER-INSERT trigger
+            db.flush()
+            
+            # Manually validate the transaction balance as a final check
+            result = db.execute(
+                "SELECT validate_transaction_balance(:tx_id)",
+                {"tx_id": transaction.id}
+            ).scalar()
+            
+            if not result:
+                db.rollback()
+                raise BalanceException("Transaction entries are not balanced")
+            
+            # Commit everything in one transaction
+            db.commit()
+            return transaction
+            
+        except IntegrityError as e:
+            db.rollback()
+            # If the trigger raised an exception for unbalanced entries
+            if "not balanced" in str(e):
+                raise BalanceException("Transaction entries are not balanced")
+            raise DatabaseException(f"Failed to create transaction: {str(e)}")
+        except Exception as e:
+            db.rollback()
+            raise DatabaseException(f"Error creating transaction: {str(e)}")
+    
+    @staticmethod
+    def get_ledger_entries(
+        db: Session,
+        transaction_id: Optional[str] = None,
+        account_id: Optional[str] = None,
+        account_type: Optional[str] = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> List[LedgerEntry]:
+        """
+        Get ledger entries with optional filtering.
+        
+        Args:
+            db: Database session
+            transaction_id: Optional transaction ID to filter by
+            account_id: Optional account ID to filter by
+            account_type: Optional account type to filter by
+            limit: Maximum number of entries to return
+            offset: Offset for pagination
+            
+        Returns:
+            List of ledger entries
+        """
+        query = db.query(LedgerEntry)
+        
+        if transaction_id:
+            query = query.filter(LedgerEntry.transaction_id == transaction_id)
+        if account_id:
+            query = query.filter(LedgerEntry.account_id == account_id)
+        if account_type:
+            query = query.filter(LedgerEntry.account_type == account_type)
+        
+        query = query.order_by(LedgerEntry.created_at.desc())
+        query = query.limit(limit).offset(offset)
+        
+        return query.all()
+    
+    @staticmethod
+    def get_account_balance(
+        db: Session,
+        account_id: str,
+        account_type: Optional[str] = None,
+        currency: Optional[str] = None,
+    ) -> Decimal:
+        """
+        Calculate the balance for a specific account.
+        
+        Args:
+            db: Database session
+            account_id: ID of the account
+            account_type: Optional account type to filter by
+            currency: Optional currency to filter by
+            
+        Returns:
+            Current balance of the account
+        """
+        query = db.query(LedgerEntry)
+        query = query.filter(LedgerEntry.account_id == account_id)
+        
+        if account_type:
+            query = query.filter(LedgerEntry.account_type == account_type)
+        if currency:
+            query = query.filter(LedgerEntry.currency == currency)
+        
+        total = sum(entry.amount for entry in query.all())
+        return total
 
 async def post_entry(
     db: Session,
@@ -252,26 +496,4 @@ async def get_ledger_entries(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to get ledger entries"
-        )
-
-async def verify_ledger_balance(db: Session) -> bool:
-    """
-    Verify that the ledger is balanced (sum of all entries = 0).
-    
-    Args:
-        db: Database session
-        
-    Returns:
-        True if the ledger is balanced, False otherwise
-    """
-    try:
-        # Sum all entries
-        result = db.query(db.func.sum(LedgerEntry.amount)).one()
-        total = result[0] or Decimal('0')
-        
-        # Check if balanced (allow for small rounding errors)
-        return abs(total) < Decimal('0.000001')
-    
-    except Exception as e:
-        logger.error(f"Error verifying ledger balance: {str(e)}")
-        return False 
+        ) 

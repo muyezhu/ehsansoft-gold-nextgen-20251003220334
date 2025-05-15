@@ -1,0 +1,9 @@
+# MelliGold - Data Retention Cron Jobs
+# Run data purge job every night at 2:00 AM
+0 2 * * * melligold /app/melligold-nextgen/apps/api/app/scripts/purge_old_data.py --output-file /var/log/melligold/data_purge_$(date +\%Y\%m\%d).json >> /var/log/melligold/data_purge.log 2>&1
+
+# Run a weekly more intensive purge on Sunday at 3:00 AM
+0 3 * * 0 melligold /app/melligold-nextgen/apps/api/app/scripts/purge_old_data.py --batch-size 500 --output-file /var/log/melligold/data_purge_weekly_$(date +\%Y\%m\%d).json >> /var/log/melligold/data_purge_weekly.log 2>&1
+
+# Run a monthly verification of retention policies on the 1st at 4:00 AM
+0 4 1 * * melligold python -c "import sys; from apps.api.app.scripts.verify_data_retention import verify_and_report; sys.exit(verify_and_report())" >> /var/log/melligold/data_retention_verify.log 2>&1 

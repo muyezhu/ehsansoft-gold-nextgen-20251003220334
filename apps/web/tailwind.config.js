@@ -1,6 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
-  darkMode: ['class'],
+  darkMode: 'class',
   content: [
     './pages/**/*.{js,ts,jsx,tsx,mdx}',
     './components/**/*.{js,ts,jsx,tsx,mdx}',
@@ -8,10 +8,26 @@ module.exports = {
     './src/**/*.{js,ts,jsx,tsx,mdx}',
   ],
   theme: {
+    screens: {
+      'xs': '320px',
+      'sm': '480px',
+      'md': '768px',
+      'lg': '1024px',
+      'xl': '1280px',
+      '2xl': '1536px',
+    },
     container: {
       center: true,
-      padding: '2rem',
+      padding: {
+        DEFAULT: '1rem',
+        sm: '1.5rem',
+        md: '2rem',
+      },
       screens: {
+        sm: '640px',
+        md: '768px',
+        lg: '1024px',
+        xl: '1280px',
         '2xl': '1400px',
       },
     },
@@ -99,6 +115,20 @@ module.exports = {
           900: "#E6E6E6",
         },
       },
+      textColor: {
+        dark: {
+          DEFAULT: "#F2F2F2",
+          muted: "#A3A3A3",
+        },
+      },
+      backgroundColor: {
+        card: "rgba(255, 255, 255, 0.6)",
+        dark: {
+          DEFAULT: "#1A1A1A",
+          card: "#2A2A2A",
+          hover: "#333333",
+        },
+      },
       borderRadius: {
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',
@@ -129,6 +159,14 @@ module.exports = {
           '0%': { transform: 'translateX(0)' },
           '100%': { transform: 'translateX(100%)' },
         },
+        'slide-in-left': {
+          '0%': { transform: 'translateX(-100%)' },
+          '100%': { transform: 'translateX(0)' },
+        },
+        'slide-out-left': {
+          '0%': { transform: 'translateX(0)' },
+          '100%': { transform: 'translateX(-100%)' },
+        },
       },
       animation: {
         'accordion-down': 'accordion-down 0.2s ease-out',
@@ -137,6 +175,8 @@ module.exports = {
         'fade-out': 'fade-out 0.2s ease-out',
         'slide-in-right': 'slide-in-right 0.3s ease-out',
         'slide-out-right': 'slide-out-right 0.3s ease-out',
+        'slide-in-left': 'slide-in-left 0.3s ease-out',
+        'slide-out-left': 'slide-out-left 0.3s ease-out',
       },
       transitionProperty: {
         'height': 'height',
@@ -149,9 +189,8 @@ module.exports = {
       boxShadow: {
         card: "0px 2px 4px 0px rgba(0, 0, 0, 0.05)",
         "card-hover": "0px 4px 8px 0px rgba(0, 0, 0, 0.1)",
-      },
-      backgroundColor: {
-        card: "rgba(255, 255, 255, 0.6)",
+        "dark-card": "0px 2px 4px 0px rgba(0, 0, 0, 0.2)",
+        "dark-card-hover": "0px 4px 8px 0px rgba(0, 0, 0, 0.3)",
       },
       backdropFilter: {
         card: "blur(20px)",

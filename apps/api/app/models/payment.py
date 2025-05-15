@@ -19,8 +19,8 @@ class PaymentMethod(Base):
     """
     __tablename__ = "payment_methods"
     
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    id = Column(String, primary_key=True, index=True)
+    user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
     method_type = Column(String(20), nullable=False)  # card, crypto, bank_account
     name = Column(String(100), nullable=False)  # Card/bank/wallet name
     

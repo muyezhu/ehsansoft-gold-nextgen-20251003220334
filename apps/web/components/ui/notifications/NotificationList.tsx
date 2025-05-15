@@ -137,6 +137,12 @@ export function NotificationList({
           n.id === notification.id ? updatedNotification : n
         )
       );
+      
+      // Dispatch a custom event to notify other components
+      const event = new CustomEvent('notificationRead', {
+        detail: { notificationId: notification.id }
+      });
+      window.dispatchEvent(event);
     } catch (error) {
       console.error('Failed to mark notification as read:', error);
     }
@@ -178,18 +184,27 @@ export function NotificationList({
   const handleNotificationClick = (notification: Notification) => {
     // Mark as read if unread
     if (notification.status === NotificationStatus.UNREAD) {
-      notificationService.markAsRead(notification.id).catch(error => {
-        console.error('Failed to mark notification as read:', error);
-      });
-      
-      // Update local state
-      setNotifications(prev => 
-        prev.map(n => 
-          n.id === notification.id 
-            ? { ...n, status: NotificationStatus.READ } 
-            : n
-        )
-      );
+      notificationService.markAsRead(notification.id)
+        .then(() => {
+          // Update local state
+          setNotifications(prev => 
+            prev.map(n => 
+              n.id === notification.id 
+                ? { ...n, status: NotificationStatus.READ } 
+                : n
+            )
+          );
+          
+          // Dispatch a custom event to notify other components (like NotificationBell)
+          // that a notification has been read
+          const event = new CustomEvent('notificationRead', {
+            detail: { notificationId: notification.id }
+          });
+          window.dispatchEvent(event);
+        })
+        .catch(error => {
+          console.error('Failed to mark notification as read:', error);
+        });
     }
     
     // Navigate if link exists

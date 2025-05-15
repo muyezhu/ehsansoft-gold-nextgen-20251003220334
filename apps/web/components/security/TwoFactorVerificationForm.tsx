@@ -12,7 +12,7 @@ import Image from 'next/image';
 
 interface TwoFactorVerificationFormProps {
   qrCodeUrl: string;
-  onComplete: () => void;
+  onComplete: (recoveryCodes: string[]) => void;
   onBack: () => void;
 }
 
@@ -46,12 +46,14 @@ export function TwoFactorVerificationForm({ qrCodeUrl, onComplete, onBack }: Two
         throw new Error(data.message || 'Invalid verification code');
       }
       
+      const data = await response.json();
+      
       toast({
         title: 'Verification successful',
         description: 'Two-factor authentication has been enabled',
       });
       
-      onComplete();
+      onComplete(data.recoveryCodes || []);
     } catch (err) {
       console.error('Verification error:', err);
       setError(err instanceof Error ? err.message : 'Failed to verify code');

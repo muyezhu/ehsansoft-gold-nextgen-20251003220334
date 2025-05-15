@@ -6,6 +6,10 @@ from app.models.orders import Order, AutoOrder, OrderType, OrderStatus, Frequenc
 from app.models.transaction import Transaction, TransactionType, TransactionStatus
 from app.models.page import Page, OriginalPage
 from app.models.audit import AuditLog, AuditActionType
+from app.models.data_retention import (
+    DataRetentionPolicy, DataRetentionTracking, DataDeletionLog,
+    RetentionPeriod, RetentionType, RetentionStatus, EntityType
+)
 
 __all__ = [
     'User',
@@ -29,4 +33,12 @@ __all__ = [
     'OriginalPage',
     'AuditLog',
     'AuditActionType',
+    # Data retention models
+    'DataRetentionPolicy',
+    'DataRetentionTracking',
+    'DataDeletionLog',
+    'RetentionPeriod',
+    'RetentionType',
+    'RetentionStatus',
+    'EntityType',
 ]

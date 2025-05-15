@@ -1,0 +1,205 @@
+version: '3.9'
+
+# Docker Compose configuration for centralized logging
+# This implements the EFK stack (Elasticsearch, Filebeat, Kibana) for log aggregation
+services:
+  # Elasticsearch for log storage and indexing
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.12.1
+    container_name: melligold_elasticsearch
+    restart: unless-stopped
+    environment:
+      - node.name=melligold-es01
+      - cluster.name=melligold-es-cluster
+      - discovery.type=single-node
+      - bootstrap.memory_lock=true
+      - "ES_JAVA_OPTS=-Xms1g -Xmx1g"
+      - xpack.security.enabled=true
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD:-changeme}
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+      - ./docker/elasticsearch/elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml:ro
+    ports:
+      - "127.0.0.1:9200:9200" # Accessible only locally
+    networks:
+      - logging_network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -f http://localhost:9200/_cluster/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+
+  # Kibana for log visualization
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.12.1
+    container_name: melligold_kibana
+    restart: unless-stopped
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - ELASTICSEARCH_USERNAME=kibana_system
+      - ELASTICSEARCH_PASSWORD=${KIBANA_SYSTEM_PASSWORD:-changeme}
+    volumes:
+      - ./docker/kibana/kibana.yml:/usr/share/kibana/config/kibana.yml:ro
+    ports:
+      - "127.0.0.1:5601:5601" # Accessible only locally
+    networks:
+      - logging_network
+    depends_on:
+      - elasticsearch
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -f http://localhost:5601/api/status || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+
+  # Filebeat for log shipping
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:8.12.1
+    container_name: melligold_filebeat
+    restart: unless-stopped
+    user: root
+    volumes:
+      - ./docker/filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - ./docker/filebeat/modules.d:/usr/share/filebeat/modules.d:ro
+      - filebeat_data:/usr/share/filebeat/data
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./logs:/logs:ro
+    command: filebeat -e -strict.perms=false
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - ELASTICSEARCH_USERNAME=filebeat_internal
+      - ELASTICSEARCH_PASSWORD=${FILEBEAT_INTERNAL_PASSWORD:-changeme}
+      - KIBANA_HOST=http://kibana:5601
+      - ELASTIC_STACK_VERSION=8.12.1
+    networks:
+      - logging_network
+    depends_on:
+      - elasticsearch
+      - kibana
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+
+  # Logstash for log processing, transformation, and PII removal
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.12.1
+    container_name: melligold_logstash
+    restart: unless-stopped
+    volumes:
+      - ./docker/logstash/pipeline:/usr/share/logstash/pipeline:ro
+      - ./docker/logstash/config/logstash.yml:/usr/share/logstash/config/logstash.yml:ro
+      - ./docker/logstash/config/pipelines.yml:/usr/share/logstash/config/pipelines.yml:ro
+      - logstash_data:/usr/share/logstash/data
+    environment:
+      - "LS_JAVA_OPTS=-Xms512m -Xmx512m"
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - ELASTICSEARCH_USERNAME=logstash_internal
+      - ELASTICSEARCH_PASSWORD=${LOGSTASH_INTERNAL_PASSWORD:-changeme}
+    networks:
+      - logging_network
+    depends_on:
+      - elasticsearch
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+
+  # Curator for Elasticsearch index lifecycle management
+  curator:
+    image: untergeek/curator:8.0.3
+    container_name: melligold_curator
+    restart: unless-stopped
+    volumes:
+      - ./docker/curator/config.yml:/config/config.yml:ro
+      - ./docker/curator/action_file.yml:/config/action_file.yml:ro
+      - ./docker/curator/crontab:/etc/crontabs/root:ro
+    environment:
+      - ELASTICSEARCH_HOST=elasticsearch
+      - ELASTICSEARCH_PORT=9200
+      - ELASTICSEARCH_USERNAME=curator_internal
+      - ELASTICSEARCH_PASSWORD=${CURATOR_PASSWORD:-changeme}
+    networks:
+      - logging_network
+    depends_on:
+      - elasticsearch
+    deploy:
+      resources:
+        limits:
+          cpus: '0.2'
+          memory: 256M
+
+  # Log retention policy enforcer
+  log-retention:
+    image: alpine:latest
+    container_name: melligold_log_retention
+    restart: unless-stopped
+    command: >
+      sh -c "apk add --no-cache curl jq &&
+             echo '0 2 * * * /scripts/enforce-retention.sh >> /logs/retention.log 2>&1' > /etc/crontabs/root &&
+             chmod +x /scripts/enforce-retention.sh &&
+             crond -f"
+    volumes:
+      - ./docker/scripts/enforce-retention.sh:/scripts/enforce-retention.sh:ro
+      - ./logs/retention:/logs
+    environment:
+      - ELASTICSEARCH_HOST=elasticsearch
+      - ELASTICSEARCH_PORT=9200
+      - ELASTICSEARCH_USERNAME=retention_manager
+      - ELASTICSEARCH_PASSWORD=${RETENTION_PASSWORD:-changeme}
+      - LOG_RETENTION_DAYS=90
+      - PII_LOG_RETENTION_DAYS=30
+    networks:
+      - logging_network
+    depends_on:
+      - elasticsearch
+    deploy:
+      resources:
+        limits:
+          cpus: '0.2'
+          memory: 128M
+
+volumes:
+  elasticsearch_data:
+    driver: local
+  filebeat_data:
+    driver: local
+  logstash_data:
+    driver: local
+
+networks:
+  logging_network:
+    driver: bridge
+
+# Configuration Files to Create:
+#
+# 1. ./docker/elasticsearch/elasticsearch.yml
+# 2. ./docker/kibana/kibana.yml
+# 3. ./docker/filebeat/filebeat.yml
+# 4. ./docker/filebeat/modules.d/*.yml
+# 5. ./docker/logstash/pipeline/*.conf
+# 6. ./docker/logstash/config/logstash.yml
+# 7. ./docker/logstash/config/pipelines.yml
+# 8. ./docker/curator/config.yml
+# 9. ./docker/curator/action_file.yml
+# 10. ./docker/curator/crontab
+# 11. ./docker/scripts/enforce-retention.sh 

@@ -1,59 +1,61 @@
-import { createMiddlewareClient } from '@supabase/auth-helpers-nextjs';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { getSession, withMiddlewareAuthRequired } from '@auth0/nextjs-auth0/edge';
 
-// Import auth0 but don't use it yet to prevent errors
-// import { auth0 } from './src/lib/auth0';
+// Check if a user is verified
+function isVerified(user: any): boolean {
+  return user && user.email_verified === true;
+}
 
 export async function middleware(request: NextRequest) {
-  const response = NextResponse.next();
+  // Get the Auth0 session
+  const { user } = await getSession(request, new Response());
   
-  // BYPASS AUTHENTICATION: Return directly without redirecting
-  // This will allow access to all routes without authentication
-  return response;
-
-  /* Commented out original authentication code
-  const supabase = createMiddlewareClient({ req: request, res: response });
+  // Get the current path
+  const path = request.nextUrl.pathname;
   
-  // Refresh session if expired
-  await supabase.auth.getSession();
-  
-  // Get the current session
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  
-  // Check if the route is protected
-  const isProtectedRoute = [
+  // List of protected routes that require authentication
+  const protectedRoutes = [
     '/dashboard',
-    '/funds',
     '/wallet',
     '/activity',
+    '/trading',
+    '/funds',
     '/delivery',
     '/profile',
     '/security',
     '/automatic-buysell',
     '/fast-buy',
-  ].some(route => request.nextUrl.pathname.startsWith(route));
+  ];
   
-  // API routes are also protected
-  const isProtectedAPI = request.nextUrl.pathname.startsWith('/api/');
+  // List of routes that require verified email
+  const verificationRequiredRoutes = [
+    '/trading',
+    '/funds/deposit',
+    '/funds/withdraw',
+    '/automatic-buysell',
+  ];
   
-  // If accessing a protected route and not signed in, redirect to login
-  if ((isProtectedRoute || isProtectedAPI) && !session) {
-    const redirectUrl = new URL('/account/login', request.url);
-    redirectUrl.searchParams.set('redirectedFrom', request.nextUrl.pathname);
-    return NextResponse.redirect(redirectUrl);
+  // Check if the current path is protected
+  const isProtectedRoute = protectedRoutes.some(route => path.startsWith(route));
+  
+  // Check if the current path requires verification
+  const requiresVerification = verificationRequiredRoutes.some(route => path.startsWith(route));
+
+  // If accessing a protected route and not logged in, redirect to login
+  if (isProtectedRoute && !user) {
+    const loginUrl = new URL('/api/auth/login', request.url);
+    loginUrl.searchParams.set('returnTo', path);
+    return NextResponse.redirect(loginUrl);
   }
   
-  // If accessing login/signup while already logged in, redirect to dashboard
-  const isAuthRoute = ['/account/login', '/account/signup'].includes(request.nextUrl.pathname);
-  if (isAuthRoute && session) {
-    return NextResponse.redirect(new URL('/dashboard', request.url));
+  // If accessing a route that requires verification but user is not verified, redirect to verification page
+  if (requiresVerification && user && !isVerified(user)) {
+    return NextResponse.redirect(new URL('/account/verify-email', request.url));
   }
   
-  return response;
-  */
+  // Continue with the request
+  return NextResponse.next();
 }
 
 export const config = {
@@ -65,8 +67,14 @@ export const config = {
     '/trading/:path*',
     '/funds/:path*',
     '/delivery/:path*',
+    '/profile/:path*',
     '/security/:path*',
     '/automatic-buysell/:path*',
-    '/fast-buy/:path*'
+    '/fast-buy/:path*',
+    // API routes
+    '/api/user/:path*',
+    '/api/wallet/:path*',
+    '/api/trading/:path*',
+    '/api/funds/:path*',
   ]
 }; 

@@ -4,35 +4,35 @@
   :root {
     /* Base colors */
     --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    --foreground: 240 10% 3.9%;
 
     /* Card colors */
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 240 10% 3.9%;
     
     /* Popover colors */
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
+    --popover-foreground: 240 10% 3.9%;
     
     /* Primary colors */
-    --primary: 47 95% 50%;
-    --primary-foreground: 210 40% 98%;
+    --primary: 42 100% 45%;
+    --primary-foreground: 355.7 100% 97.3%;
     
     /* Secondary colors */
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
+    --secondary: 240 4.8% 95.9%;
+    --secondary-foreground: 240 5.9% 10%;
     
     /* Muted colors */
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    --muted: 240 4.8% 95.9%;
+    --muted-foreground: 240 3.8% 46.1%;
     
     /* Accent colors */
-    --accent: 47 95% 97%;
-    --accent-foreground: 47 95% 10%;
+    --accent: 240 4.8% 95.9%;
+    --accent-foreground: 240 5.9% 10%;
     
     /* Destructive colors */
     --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive-foreground: 0 0% 98%;
 
     /* Success colors */
     --success: 142 76% 36%;
@@ -47,24 +47,24 @@
     --info-foreground: 210 40% 98%;
     
     /* Border */
-    --border: 214.3 31.8% 91.4%;
+    --border: 240 5.9% 90%;
     
     /* Input */
-    --input: 214.3 31.8% 91.4%;
+    --input: 240 5.9% 90%;
     
     /* Ring colors */
-    --ring: 47 95% 50%;
+    --ring: 42 100% 50%;
     
     /* Gold theme specific */
-    --gold-100: 50 100% 95%;
-    --gold-200: 50 100% 90%;
-    --gold-300: 50 100% 80%;
-    --gold-400: 49 100% 70%;
-    --gold-500: 47 95% 50%;
-    --gold-600: 41 90% 45%;
-    --gold-700: 36 85% 40%;
-    --gold-800: 32 80% 30%;
-    --gold-900: 28 75% 25%;
+    --gold-100: 42 100% 95%;
+    --gold-200: 42 95% 85%;
+    --gold-300: 42 90% 75%;
+    --gold-400: 42 85% 65%;
+    --gold-500: 42 80% 55%;
+    --gold-600: 42 75% 45%;
+    --gold-700: 42 70% 35%;
+    --gold-800: 42 65% 25%;
+    --gold-900: 42 60% 15%;
 
     /* Radius */
     --radius: 0.5rem;
@@ -72,36 +72,36 @@
  
   .dark {
     /* Base colors */
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
+    --background: 20 14.3% 4.1%;
+    --foreground: 0 0% 95%;
     
     /* Card colors */
-    --card: 222.2 84% 8%;
-    --card-foreground: 210 40% 98%;
+    --card: 24 9.8% 10%;
+    --card-foreground: 0 0% 95%;
     
     /* Popover colors */
-    --popover: 222.2 84% 8%;
-    --popover-foreground: 210 40% 98%;
+    --popover: 0 0% 9%;
+    --popover-foreground: 0 0% 95%;
     
     /* Primary colors - gold themed */
-    --primary: 47 85% 50%;
-    --primary-foreground: 222.2 47.4% 11.2%;
+    --primary: 42 100% 50%;
+    --primary-foreground: 144.9 80.4% 10%;
     
     /* Secondary colors */
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
+    --secondary: 240 3.7% 15.9%;
+    --secondary-foreground: 0 0% 98%;
     
     /* Muted colors */
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
+    --muted: 0 0% 15%;
+    --muted-foreground: 240 5% 64.9%;
     
     /* Accent colors */
-    --accent: 47 75% 15%;
-    --accent-foreground: 47 95% 70%;
+    --accent: 12 6.5% 15.1%;
+    --accent-foreground: 0 0% 98%;
     
     /* Destructive colors */
-    --destructive: 0 62.8% 50.6%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 0 85.7% 97.3%;
 
     /* Success colors */
     --success: 142 76% 36%;
@@ -116,13 +116,13 @@
     --info-foreground: 210 40% 98%;
     
     /* Border */
-    --border: 217.2 32.6% 17.5%;
+    --border: 240 3.7% 15.9%;
     
     /* Input */
-    --input: 217.2 32.6% 17.5%;
+    --input: 240 3.7% 15.9%;
     
     /* Ring colors */
-    --ring: 47 95% 50%;
+    --ring: 42 93.9% 53.9%;
   }
 }
 
@@ -133,6 +133,41 @@
   body {
     @apply bg-background text-foreground;
     font-feature-settings: "rlig" 1, "calt" 1;
+  }
+  
+  /* Enhanced focus styles for keyboard users */
+  .focus-visible *:focus {
+    outline: 2px solid hsl(var(--primary));
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px rgba(230, 157, 0, 0.1);
+  }
+  
+  /* Remove default focus style for mouse users */
+  *:focus:not(:focus-visible) {
+    outline: none;
+  }
+  
+  /* RTL specific adjustments */
+  html[dir="rtl"] .rtl\:flip-x {
+    transform: scaleX(-1);
+  }
+  
+  html[dir="rtl"] .rtl\:rotate-180 {
+    transform: rotate(180deg);
+  }
+  
+  /* Direction-safe borders */
+  .border-start {
+    @apply border-l rtl:border-l-0 rtl:border-r;
+  }
+  
+  .border-end {
+    @apply border-r rtl:border-r-0 rtl:border-l;
+  }
+  
+  /* Automatic text direction detection for Arabic and Persian text */
+  .auto-dir {
+    unicode-bidi: plaintext;
   }
 }
 

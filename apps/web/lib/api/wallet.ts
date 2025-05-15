@@ -8,8 +8,8 @@ import { fetchWithAuth } from '../utils/fetch';
 export interface WalletBalance {
   id: string;
   userId: string;
-  goldBalance: number;
-  fiatBalance: number;
+  goldBalance: string;
+  fiatBalance: string;
   updatedAt: string;
   createdAt: string;
 }
@@ -18,7 +18,7 @@ export interface Transaction {
   id: string;
   walletId: string;
   type: 'DEPOSIT' | 'WITHDRAWAL' | 'TRADE';
-  amount: number;
+  amount: string;
   currency: 'GOLD' | 'FIAT';
   status: 'PENDING' | 'COMPLETED' | 'FAILED';
   reference?: string;
@@ -39,13 +39,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
  * Get wallet balance for the authenticated user
  */
 export async function getWalletBalance(): Promise<WalletBalance> {
-  const response = await fetchWithAuth(`${API_BASE}/wallet`);
-  
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.message || 'Failed to fetch wallet balance');
-  }
-  
+  const response = await fetchWithAuth('/api/wallet/balance');
   return response.json();
 }
 
@@ -59,7 +53,7 @@ export async function getTransactionHistory(
   pageSize = 10
 ): Promise<TransactionsResponse> {
   const response = await fetchWithAuth(
-    `${API_BASE}/wallet/transactions?page=${page}&pageSize=${pageSize}`
+    `/api/wallet/transactions?page=${page}&pageSize=${pageSize}`
   );
   
   if (!response.ok) {
@@ -75,23 +69,11 @@ export async function getTransactionHistory(
  * @param amount Amount to deposit
  * @param currency Currency type (GOLD or FIAT)
  */
-export async function depositFunds(
-  amount: number, 
-  currency: 'GOLD' | 'FIAT'
-): Promise<Transaction> {
-  const response = await fetchWithAuth(`${API_BASE}/wallet/deposit`, {
+export async function depositFunds(amount: string, method: 'BANK' | 'CARD'): Promise<{ success: boolean; redirectUrl?: string }> {
+  const response = await fetchWithAuth('/api/wallet/deposit', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ amount, currency }),
+    body: JSON.stringify({ amount, method }),
   });
-  
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.message || 'Failed to deposit funds');
-  }
-  
   return response.json();
 }
 
@@ -101,27 +83,10 @@ export async function depositFunds(
  * @param currency Currency type (GOLD or FIAT)
  * @param address Destination address/account (for crypto/bank transfers)
  */
-export async function withdrawFunds(
-  amount: number, 
-  currency: 'GOLD' | 'FIAT',
-  address?: string
-): Promise<Transaction> {
-  const response = await fetchWithAuth(`${API_BASE}/withdraw`, {
+export async function withdrawFunds(amount: string, destination: string): Promise<{ success: boolean; referenceId: string }> {
+  const response = await fetchWithAuth('/api/wallet/withdraw', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ 
-      amount, 
-      currency,
-      address
-    }),
+    body: JSON.stringify({ amount, destination }),
   });
-  
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.message || 'Failed to withdraw funds');
-  }
-  
   return response.json();
 } 

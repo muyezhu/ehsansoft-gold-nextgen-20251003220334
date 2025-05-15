@@ -51,12 +51,13 @@ import {
 } from '@/components/ui/pagination';
 import { Badge } from '@/components/ui/badge';
 import { toast } from '@/components/ui/use-toast';
+import { Skeleton } from '@/components/ui/skeleton';
 
 // Interface for user data
 interface User {
-  id: string;
+  id: number; // Changed from string to number to match API
   name: string;
-  email: string;
+  email: string | null;
   phone: string;
   status: string;
   kycStatus: string;
@@ -95,18 +96,23 @@ export default function AdminUsersPage() {
       if (statusFilter !== 'all') params.append('status', statusFilter);
       if (kycFilter !== 'all') params.append('kycStatus', kycFilter);
       params.append('page', currentPage.toString());
-      params.append('per', '5'); // Items per page
+      params.append('per', '10'); // Items per page
       
       const response = await fetch(`/api/admin/users?${params.toString()}`);
       
       if (!response.ok) {
-        throw new Error('Failed to fetch users');
+        throw new Error(`Failed to fetch users: ${response.statusText}`);
       }
       
       const data = await response.json();
-      setUsers(data.users || []);
-      setTotalUsers(data.total || 0);
-      setTotalPages(data.totalPages || 0);
+      
+      if (data.users && Array.isArray(data.users)) {
+        setUsers(data.users);
+        setTotalUsers(data.total || 0);
+        setTotalPages(data.totalPages || 0);
+      } else {
+        throw new Error('Invalid response format from API');
+      }
     } catch (err) {
       setError(err instanceof Error ? err : new Error('Unknown error'));
       toast({
@@ -115,6 +121,26 @@ export default function AdminUsersPage() {
         variant: "destructive",
       });
       console.error('Error loading users:', err);
+      
+      // For development purposes, you can uncomment this to use mock data when API fails
+      /*
+      setUsers([
+        {
+          id: 1,
+          name: 'Ali Reza',
+          email: 'ali.reza@example.com',
+          phone: '+98 912 345 6789',
+          status: 'active',
+          kycStatus: 'VERIFIED',
+          role: 'user',
+          lastLogin: new Date().toISOString(),
+          createdAt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
+        },
+        // Add more mock users if needed
+      ]);
+      setTotalUsers(1);
+      setTotalPages(1);
+      */
     } finally {
       setIsLoading(false);
     }
@@ -251,12 +277,49 @@ export default function AdminUsersPage() {
       {/* Users Table */}
       <Card>
         <CardHeader>
-          <CardTitle>Users ({totalUsers})</CardTitle>
+          <CardTitle>Users ({isLoading ? '...' : totalUsers})</CardTitle>
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <div className="flex justify-center items-center h-48">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-gray-900"></div>
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b">
+                    <th className="text-left p-3 font-medium">Name</th>
+                    <th className="text-left p-3 font-medium">Contact</th>
+                    <th className="text-left p-3 font-medium">Status</th>
+                    <th className="text-left p-3 font-medium">KYC</th>
+                    <th className="text-left p-3 font-medium">Last Login</th>
+                    <th className="text-right p-3 font-medium">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from({ length: 5 }).map((_, index) => (
+                    <tr key={index} className="border-b">
+                      <td className="p-3">
+                        <Skeleton className="h-5 w-40 mb-1" />
+                        <Skeleton className="h-4 w-24" />
+                      </td>
+                      <td className="p-3">
+                        <Skeleton className="h-5 w-40 mb-1" />
+                        <Skeleton className="h-4 w-24" />
+                      </td>
+                      <td className="p-3">
+                        <Skeleton className="h-6 w-20 rounded-full" />
+                      </td>
+                      <td className="p-3">
+                        <Skeleton className="h-6 w-20 rounded-full" />
+                      </td>
+                      <td className="p-3">
+                        <Skeleton className="h-4 w-32" />
+                      </td>
+                      <td className="p-3 text-right">
+                        <Skeleton className="h-8 w-8 rounded-full ml-auto" />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           ) : users.length === 0 ? (
             <div className="text-center py-8 text-gray-500">

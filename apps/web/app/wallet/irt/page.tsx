@@ -147,6 +147,84 @@ export default function IrtWalletPage() {
                   </div>
                 </div>
 
+                {/* Pending Transactions */}
+                {transactions.filter(tx => tx.status === 'pending').length > 0 && (
+                  <div className="bg-amber-50 shadow border border-amber-200 rounded-lg overflow-hidden mb-6">
+                    <div className="px-6 py-5 border-b border-amber-200 flex items-center justify-between">
+                      <h2 className="text-lg font-medium text-gray-900">تراکنش‌های در انتظار تایید</h2>
+                      <div className="px-2 py-1 bg-amber-100 text-amber-800 text-xs font-medium rounded-md">
+                        {transactions.filter(tx => tx.status === 'pending').length} تراکنش
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="min-w-full divide-y divide-amber-200">
+                        <thead className="bg-amber-50">
+                          <tr>
+                            <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                              نوع
+                            </th>
+                            <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                              مبلغ
+                            </th>
+                            <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                              تاریخ
+                            </th>
+                            <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                              توضیحات
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="bg-white divide-y divide-amber-200">
+                          {transactions.filter(tx => tx.status === 'pending').map((transaction) => (
+                            <tr key={transaction.id} className="hover:bg-amber-50">
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <div className="flex items-center">
+                                  <div className="flex-shrink-0">
+                                    {getTransactionIcon(transaction.type)}
+                                  </div>
+                                  <div className="ml-4">
+                                    <div className="text-sm font-medium text-gray-900">
+                                      {getTransactionTypeLabel(transaction.type)}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <div className={`text-sm font-medium ${
+                                  transaction.type === "deposit" 
+                                    ? "text-green-600" 
+                                    : transaction.type === "withdraw" 
+                                      ? "text-red-600" 
+                                      : "text-gray-900"
+                                }`}>
+                                  {transaction.type === "deposit" ? "+" : transaction.type === "withdraw" ? "-" : ""}
+                                  {formatCurrency(transaction.amount)}
+                                </div>
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <div className="text-sm text-gray-500">
+                                  {formatDate(transaction.created_at)}
+                                </div>
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <div className="text-sm text-gray-500">
+                                  {transaction.description || "-"}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    
+                    <div className="bg-amber-50 px-6 py-4 text-sm text-amber-800">
+                      <p>تراکنش‌های در انتظار تایید، پس از تایید سیستم به موجودی شما اضافه می‌شوند.</p>
+                      <p>این فرایند ممکن است تا ۲۴ ساعت زمان ببرد.</p>
+                    </div>
+                  </div>
+                )}
+
                 {/* Transaction History */}
                 <div className="bg-white shadow rounded-lg overflow-hidden">
                   <div className="px-6 py-5 border-b border-gray-200">

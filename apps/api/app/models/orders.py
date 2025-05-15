@@ -1,53 +1,61 @@
 """
 Order models for the MelliGold application.
 
-This module defines the Order and AutoOrder models for persisting trade order data.
+This module defines classes related to user orders for buying and selling assets.
 """
-from enum import Enum
 from datetime import datetime
-from typing import Optional, List, Dict
-from sqlalchemy import Column, Integer, String, Float, DateTime, Boolean, ForeignKey
+from enum import Enum
+from typing import Dict, Optional
+from sqlalchemy import Column, String, Float, DateTime, ForeignKey, Numeric, Boolean
 from sqlalchemy.orm import relationship
 
 from app.db.base_class import Base
 
 
 class OrderType(str, Enum):
-    """Type of order: buy or sell."""
+    """Type of order"""
     BUY = "buy"
     SELL = "sell"
 
 
 class OrderStatus(str, Enum):
-    """Status of an order in its lifecycle."""
+    """Status of an order"""
     PENDING = "pending"
     PROCESSING = "processing"
     COMPLETED = "completed"
     CANCELED = "canceled"
     FAILED = "failed"
+    REJECTED = "rejected"
+
+
+class FrequencyType(str, Enum):
+    """Frequency type for automated orders"""
+    DAILY = "daily"
+    WEEKLY = "weekly"
+    MONTHLY = "monthly"
 
 
 class Order(Base):
     """
     Order model for buy/sell operations.
     
-    Each order represents a single transaction where a user buys or sells an asset.
+    Represents a user's request to buy or sell an asset.
     """
     __tablename__ = "orders"
     
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
-    order_type = Column(String(10), nullable=False, index=True)  # buy or sell
-    asset = Column(String(10), nullable=False, index=True)  # e.g., "GOLD"
-    quantity = Column(Float, nullable=False)
-    price = Column(Float, nullable=False)  # Price per unit at time of order
-    total_amount = Column(Float, nullable=False)  # Total in currency (quantity * price)
+    id = Column(String, primary_key=True, index=True)
+    user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
+    order_type = Column(String(10), nullable=False, index=True)  # buy, sell
+    asset = Column(String(10), nullable=False, index=True)  # XAU, XAG
+    quantity = Column(Numeric(precision=18, scale=6), nullable=False)
+    price = Column(Numeric(precision=18, scale=2), nullable=False)
+    total_amount = Column(Numeric(precision=18, scale=2), nullable=False)
     status = Column(String(20), nullable=False, index=True, default="pending")
     completed_at = Column(DateTime, nullable=True)
-    transaction_id = Column(String(100), nullable=True)  # Reference to payment processor
-    payment_method_id = Column(Integer, ForeignKey("payment_methods.id"), nullable=True)
-    wallet_address = Column(String(255), nullable=True)  # For crypto withdrawals
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    transaction_id = Column(String(255), nullable=True)
+    payment_method_id = Column(String, ForeignKey("payment_methods.id"), nullable=True)
+    wallet_address = Column(String(255), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationships
@@ -56,7 +64,7 @@ class Order(Base):
     transactions = relationship("Transaction", back_populates="order")
     
     def __repr__(self):
-        return f"<Order {self.id}: {self.order_type} {self.quantity} {self.asset} at {self.price}>"
+        return f"<Order {self.id}: {self.order_type} {self.quantity} {self.asset}>"
     
     @property
     def as_dict(self) -> Dict:
@@ -66,9 +74,9 @@ class Order(Base):
             "user_id": self.user_id,
             "order_type": self.order_type,
             "asset": self.asset,
-            "quantity": self.quantity,
-            "price": self.price,
-            "total_amount": self.total_amount,
+            "quantity": str(self.quantity) if self.quantity is not None else None,
+            "price": str(self.price) if self.price is not None else None,
+            "total_amount": str(self.total_amount) if self.total_amount is not None else None,
             "status": self.status,
             "completed_at": self.completed_at.isoformat() if self.completed_at else None,
             "transaction_id": self.transaction_id,
@@ -79,30 +87,23 @@ class Order(Base):
         }
 
 
-class FrequencyType(str, Enum):
-    """Frequency for automated orders."""
-    DAILY = "daily"
-    WEEKLY = "weekly"
-    MONTHLY = "monthly"
-
-
 class AutoOrder(Base):
     """
-    Automated Order model for recurring purchases.
+    Model for automated recurring orders.
     
-    Allows users to set up recurring buy orders at specified intervals.
+    Enables users to setup scheduled buys at regular intervals.
     """
     __tablename__ = "auto_orders"
     
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
-    asset = Column(String(10), nullable=False, index=True)  # e.g., "GOLD"
-    frequency = Column(String(20), nullable=False)  # daily, weekly, monthly
-    amount = Column(Float, nullable=False)  # Fixed amount in currency, not quantity
+    id = Column(String, primary_key=True, index=True)
+    user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
+    asset = Column(String(10), nullable=False, index=True)  # XAU, XAG
+    frequency = Column(String(10), nullable=False)  # daily, weekly, monthly
+    amount = Column(Numeric(precision=18, scale=2), nullable=False)
     start_date = Column(DateTime, nullable=False)
-    end_date = Column(DateTime, nullable=True)  # null for indefinite
-    active = Column(Boolean, nullable=False, default=True)
-    next_execution = Column(DateTime, nullable=False)
+    end_date = Column(DateTime, nullable=True)
+    active = Column(Boolean, default=True)
+    next_execution = Column(DateTime, nullable=False, index=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
     
@@ -110,7 +111,7 @@ class AutoOrder(Base):
     user = relationship("User", back_populates="auto_orders")
     
     def __repr__(self):
-        return f"<AutoOrder {self.id}: {self.frequency} {self.amount} for {self.asset}>"
+        return f"<AutoOrder {self.id}: {self.frequency} buy {self.asset}>"
     
     @property
     def as_dict(self) -> Dict:
@@ -120,7 +121,7 @@ class AutoOrder(Base):
             "user_id": self.user_id,
             "asset": self.asset,
             "frequency": self.frequency,
-            "amount": self.amount,
+            "amount": str(self.amount) if self.amount is not None else None,
             "start_date": self.start_date.isoformat(),
             "end_date": self.end_date.isoformat() if self.end_date else None,
             "active": self.active,

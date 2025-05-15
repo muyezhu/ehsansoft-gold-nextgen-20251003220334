@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Offline - MelliGold</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+            background-color: #f9f9f9;
+            color: #333;
+        }
+        header {
+            background-color: #E69D00;
+            color: white;
+            padding: 1rem;
+            text-align: center;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        main {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem;
+            text-align: center;
+        }
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            background-color: white;
+            border-radius: 8px;
+            padding: 2rem;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+        }
+        h1 {
+            margin-top: 0;
+            color: #E69D00;
+        }
+        .icon {
+            font-size: 64px;
+            margin-bottom: 1rem;
+        }
+        .action-button {
+            display: inline-block;
+            background-color: #E69D00;
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            font-size: 1rem;
+            border-radius: 4px;
+            cursor: pointer;
+            text-decoration: none;
+            margin-top: 1.5rem;
+            transition: background-color 0.2s;
+        }
+        .action-button:hover {
+            background-color: #B87000;
+        }
+        footer {
+            padding: 1rem;
+            text-align: center;
+            color: #666;
+            font-size: 0.875rem;
+        }
+        .logo {
+            height: 40px;
+            margin-right: 8px;
+        }
+        @media (prefers-color-scheme: dark) {
+            body {
+                background-color: #1A1A1A;
+                color: #F2F2F2;
+            }
+            .container {
+                background-color: #2A2A2A;
+                box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+            }
+            footer {
+                color: #A3A3A3;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div style="display: flex; align-items: center; justify-content: center;">
+            <span style="font-weight: bold; font-size: 1.5rem;">MelliGold</span>
+        </div>
+    </header>
+    <main>
+        <div class="container">
+            <div class="icon">📶</div>
+            <h1>You're Offline</h1>
+            <p>It seems you're not connected to the internet. Some features might not be available while you're offline.</p>
+            <p>We've stored previously viewed pages and essential data so you can still access them.</p>
+            <p>Please check your connection and try again.</p>
+            <button onclick="window.location.reload()" class="action-button">Try Again</button>
+        </div>
+    </main>
+    <footer>
+        <p>&copy; 2023-2024 MelliGold. All rights reserved.</p>
+    </footer>
+</body>
+</html> 

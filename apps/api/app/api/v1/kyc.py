@@ -16,8 +16,11 @@ from app.services.kyc import (
 from app.auth.deps import get_current_user, get_current_admin_user
 from app.models.user import User
 from app.models.kyc import KYCVerification, KYCVerificationStatus
+from app.routers.kyc_webhook import router as webhook_router
 
 router = APIRouter(prefix="/kyc", tags=["KYC"])
+# Include the webhook router
+router.include_router(webhook_router)
 
 @router.post("/token", response_model=AccessTokenResponse)
 async def get_access_token(
@@ -79,47 +82,6 @@ async def get_kyc_status(current_user: User = Depends(get_current_user)):
                 "status": KYCVerificationStatus.NOT_SUBMITTED
             }
         raise
-
-@router.post("/webhook")
-async def sumsub_webhook(
-    background_tasks: BackgroundTasks,
-    request: Request,
-    x_sumsub_signature: str = Header(..., alias="X-Sumsub-Signature")
-):
-    """
-    Webhook endpoint for receiving events from SumSub.
-    
-    This endpoint is called by SumSub when there are updates to applicant verification status.
-    The signature is verified to ensure the request is from SumSub.
-    """
-    # Get raw request body
-    payload_bytes = await request.body()
-    
-    # Verify signature
-    is_valid = await sumsub_service.verify_webhook_signature(x_sumsub_signature, payload_bytes)
-    
-    if not is_valid:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid signature"
-        )
-    
-    # Parse request body
-    payload = await request.json()
-    
-    # Convert payload to webhook request model
-    try:
-        webhook_request = WebhookRequest(**payload)
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid webhook payload: {str(e)}"
-        )
-    
-    # Process webhook event in the background
-    background_tasks.add_task(sumsub_service.process_webhook_event, webhook_request)
-    
-    return {"status": "processing"}
 
 @router.get("/admin/verifications", tags=["admin"])
 async def get_all_verifications(

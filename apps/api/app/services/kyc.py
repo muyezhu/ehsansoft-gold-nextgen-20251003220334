@@ -11,6 +11,8 @@ import time
 import uuid
 import base64
 import json
+import logging
+import asyncio
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, File, UploadFile, Form, Header, Request, BackgroundTasks, status, Body
@@ -19,6 +21,8 @@ from pydantic import BaseModel, Field, HttpUrl
 import httpx
 import redis.asyncio as redis
 from enum import Enum
+import backoff
+from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
 from app.core.config import settings
 from app.core.redis import get_redis_client
@@ -27,6 +31,18 @@ from app.core.rate_limit import rate_limit
 from app.models.user import User
 from app.models.kyc import KYCDocument, KYCVerification
 from app.services.notifications import create_notification
+from app.core.audit_log import create_audit_log, AuditLogAction
+from app.core.failure_handling import (
+    with_circuit_breaker, 
+    with_retry, 
+    RetryStrategy, 
+    ExternalAPIError, 
+    FailureType,
+    external_request
+)
+
+# Setup module-specific logger
+logger = logging.getLogger("app.kyc")
 
 # Security setup
 security = HTTPBearer()
@@ -37,7 +53,9 @@ router = APIRouter(prefix="/kyc", tags=["KYC"])
 # Define SumSub configurations
 SUMSUB_APP_TOKEN = settings.SUMSUB_APP_TOKEN
 SUMSUB_SECRET_KEY = settings.SUMSUB_SECRET_KEY
-SUMSUB_BASE_URL = "https://api.sumsub.com"
+SUMSUB_BASE_URL = settings.SUMSUB_BASE_URL or "https://api.sumsub.com"
+SUMSUB_TIMEOUT = 30  # Timeout in seconds for API requests
+SUMSUB_MAX_RETRIES = 3  # Maximum number of retries for transient errors
 
 # Define models for KYC requests and responses
 class KYCStatus(BaseModel):
@@ -133,6 +151,13 @@ class WebhookRequest(BaseModel):
     class Config:
         allow_population_by_field_name = True
 
+class SumSubApiError(Exception):
+    """Custom exception for SumSub API errors."""
+    def __init__(self, status_code: int, detail: str):
+        self.status_code = status_code
+        self.detail = detail
+        super().__init__(f"SumSub API error: {status_code} - {detail}")
+
 # Helper functions for SumSub API
 async def sign_request(method: str, url: str, ts: str, body: bytes = b"") -> str:
     """Sign request with the SumSub secret key."""
@@ -150,40 +175,153 @@ async def sign_request(method: str, url: str, ts: str, body: bytes = b"") -> str
     
     return signature
 
+@with_retry(
+    retry_strategy=RetryStrategy.EXPONENTIAL_JITTER,
+    max_attempts=SUMSUB_MAX_RETRIES,
+    initial_delay=1.0,
+    retryable_exceptions=[httpx.ConnectTimeout, httpx.ReadTimeout, httpx.NetworkError, ExternalAPIError]
+)
+@with_circuit_breaker(
+    name="sumsub_api",
+    failure_threshold=5,
+    recovery_timeout=60.0
+)
 async def make_sumsub_request(method: str, url: str, payload: Any = None, files: Any = None) -> Dict:
-    """Make an API request to SumSub."""
+    """
+    Make an API request to SumSub with retry mechanism for transient errors.
+    
+    This function will retry the request up to SUMSUB_MAX_RETRIES times
+    for network-related errors with exponential backoff. It also implements
+    circuit breaker pattern to prevent cascading failures.
+    """
     ts = str(int(time.time()))
     full_url = f"{SUMSUB_BASE_URL}{url}"
     
     # Prepare headers
     headers = {
         "X-App-Token": SUMSUB_APP_TOKEN,
-        "X-App-Access-Sig": await sign_request(method, full_url, ts, json.dumps(payload).encode("utf-8") if payload else b""),
+        "X-App-Access-Sig": await sign_request(method, full_url, ts, json.dumps(payload).encode("utf-8") if payload and not files else b""),
         "X-App-Access-Ts": ts
     }
     
-    async with httpx.AsyncClient() as client:
-        if method == "GET":
-            response = await client.get(full_url, headers=headers)
-        elif method == "POST":
-            if files:
-                # Don't include the payload in the signature calculation for file uploads
-                headers["X-App-Access-Sig"] = await sign_request(method, full_url, ts)
-                response = await client.post(full_url, headers=headers, data=payload, files=files)
-            else:
-                response = await client.post(full_url, headers=headers, json=payload)
-        elif method == "DELETE":
-            response = await client.delete(full_url, headers=headers)
-        else:
-            raise ValueError(f"Unsupported method: {method}")
-    
-    if response.status_code >= 400:
-        raise HTTPException(
-            status_code=response.status_code,
-            detail=f"SumSub API error: {response.text}"
+    try:
+        # Use the external_request utility from the failure handling framework
+        response = await external_request(
+            method=method,
+            url=full_url,
+            service_name="sumsub",
+            headers=headers,
+            json_data=payload if not files else None,
+            timeout=SUMSUB_TIMEOUT,
+            retry_strategy=RetryStrategy.EXPONENTIAL_JITTER,
+            max_attempts=SUMSUB_MAX_RETRIES,
+            fallback_function=None  # We'll handle fallbacks at the service level
         )
+        
+        # If we get here, the request was successful
+        return response.json()
     
-    return response.json()
+    except httpx.ConnectTimeout:
+        logger.warning(f"Connection timeout when connecting to SumSub API: {url}")
+        raise
+    except httpx.ReadTimeout: 
+        logger.warning(f"Read timeout when reading from SumSub API: {url}")
+        raise
+    except httpx.NetworkError as e:
+        logger.warning(f"Network error when communicating with SumSub API: {str(e)}")
+        raise
+    except json.JSONDecodeError:
+        logger.error(f"Failed to parse JSON response from SumSub API: {url}")
+        raise ExternalAPIError(
+            message="Failed to parse response from KYC provider",
+            service="sumsub",
+            failure_type=FailureType.UNEXPECTED_RESPONSE
+        )
+    except Exception as e:
+        logger.error(f"Unexpected error when communicating with SumSub API: {str(e)}", exc_info=True)
+        raise ExternalAPIError(
+            message=f"Unexpected error: {str(e)}",
+            service="sumsub",
+            failure_type=FailureType.UNKNOWN,
+            original_error=e
+        )
+
+@with_circuit_breaker(
+    name="sumsub_create_applicant",
+    failure_threshold=3,
+    recovery_timeout=120.0,
+    fallback=create_applicant_fallback
+)
+async def create_applicant(user_id: str, level_name: str) -> Dict[str, Any]:
+    """
+    Create an applicant in SumSub with circuit breaker protection.
+    
+    Falls back to a provisional local record if the SumSub API is unavailable.
+    """
+    try:
+        user = await User.get(user_id)
+        if not user:
+            raise ValueError(f"User not found: {user_id}")
+            
+        # Check if applicant already exists
+        try:
+            existing = await get_applicant(user_id)
+            if existing and "id" in existing:
+                logger.info(f"Applicant already exists for user {user_id}: {existing['id']}")
+                return existing
+        except Exception as e:
+            logger.warning(f"Error checking for existing applicant: {str(e)}")
+            # Continue to create new applicant
+        
+        # Prepare applicant data
+        applicant_data = {
+            "externalUserId": user_id,
+            "email": user.email,
+            "phone": user.phone,
+            "lang": "en",  # Default to English
+            "levelName": level_name,
+            "fixedInfo": {
+                "firstName": user.first_name,
+                "lastName": user.last_name,
+                "country": user.country or "IR",  # Default to Iran
+                "nationality": user.nationality,
+                "dob": user.date_of_birth.isoformat() if user.date_of_birth else None
+            }
+        }
+        
+        # Filter out None values
+        applicant_data = {k: v for k, v in applicant_data.items() if v is not None}
+        if "fixedInfo" in applicant_data:
+            applicant_data["fixedInfo"] = {k: v for k, v in applicant_data["fixedInfo"].items() if v is not None}
+        
+        # Create applicant in SumSub
+        response = await make_sumsub_request("POST", "/resources/applicants", applicant_data)
+        
+        logger.info(f"Created SumSub applicant for user {user_id}: {response.get('id')}")
+        return response
+        
+    except Exception as e:
+        logger.error(f"Error creating SumSub applicant for user {user_id}: {str(e)}")
+        raise
+
+@with_circuit_breaker(
+    name="sumsub_get_applicant",
+    failure_threshold=3,
+    recovery_timeout=60.0,
+    fallback=get_applicant_fallback
+)
+async def get_applicant(user_id: str) -> Dict[str, Any]:
+    """
+    Get an applicant from SumSub with circuit breaker protection.
+    
+    Falls back to a basic status response if the SumSub API is unavailable.
+    """
+    try:
+        applicant_data = await make_sumsub_request("GET", f"/resources/applicants/-;externalUserId={user_id}")
+        return applicant_data
+    except Exception as e:
+        logger.error(f"Error fetching SumSub applicant for user {user_id}: {str(e)}")
+        raise
 
 # KYC API endpoints
 @router.get("/status", response_model=KYCStatus)
@@ -191,10 +329,10 @@ async def get_kyc_status(
     credentials: HTTPAuthorizationCredentials = Depends(security),
 ):
     """
-    Get the current KYC verification status for the authenticated user.
+    Get the KYC verification status for the current user.
     
-    This endpoint returns the user's verification status, level, and 
-    any additional information such as rejection reasons.
+    This endpoint has been enhanced with fallback mechanisms to ensure
+    it always returns a response, even when the KYC service is down.
     """
     user_id = await get_user_id_from_token(credentials.credentials)
     
@@ -234,6 +372,33 @@ async def get_kyc_status(
             status = "rejected"
         else:
             status = "pending"
+    
+    try:
+        # Get applicant from SumSub
+        applicant = await get_applicant(user_id)
+        
+        # Check if this is fallback data
+        is_fallback = applicant.get("_fallback", False)
+        
+        # Process the applicant data
+        if is_fallback:
+            # Using fallback data, provide a cautious response
+            return KYCStatus(
+                is_verified=False,  # Always false when using fallback
+                level=0,
+                status="service_unavailable",  # Special status indicating service issue
+                applicant_id=applicant.get("id"),
+                rejection_reason="KYC service temporarily unavailable. Please try again later."
+            )
+    except Exception as e:
+        # Handle unexpected errors
+        logger.error(f"Error getting KYC status: {str(e)}", exc_info=True)
+        return KYCStatus(
+            is_verified=False,
+            level=0,
+            status="error",
+            rejection_reason="Error retrieving KYC status. Please try again later."
+        )
     
     return KYCStatus(
         is_verified=user.has_completed_kyc,
@@ -301,10 +466,9 @@ async def sumsub_webhook(
     redis_client: redis.Redis = Depends(get_redis_client)
 ):
     """
-    Handle webhook notifications from SumSub.
+    Handle SumSub webhooks with idempotency and proper error handling.
     
-    This endpoint receives verification status updates from SumSub,
-    validates the signature, and updates the user's verification status.
+    Enhanced with idempotency checks to avoid processing duplicate webhooks.
     """
     if not x_sumsub_signature:
         raise HTTPException(
@@ -498,6 +662,23 @@ async def sumsub_webhook(
         datetime.utcnow().isoformat()
     )
     
+    # Add idempotency check using Redis
+    webhook_id = webhook_data.get("correlationId") or webhook_data.get("inspectionId")
+    if not webhook_id:
+        return {"message": "Webhook received but missing ID"}
+    
+    # Check if we've already processed this webhook
+    webhook_key = f"webhook:sumsub:{webhook_id}"
+    already_processed = await redis_client.exists(webhook_key)
+    
+    if already_processed:
+        logger.info(f"Ignoring duplicate webhook with ID {webhook_id}")
+        return {"message": "Webhook already processed", "id": webhook_id}
+    
+    # Store this webhook ID with a TTL to prevent duplicate processing
+    # TTL of 86400 seconds = 1 day
+    await redis_client.set(webhook_key, "processed", ex=86400)
+    
     return {"status": "success", "message": "Webhook processed successfully"}
 
 @router.post("/documents", status_code=201)
@@ -669,4 +850,45 @@ async def get_user_verification(
             return {
                 "verification": verification.dict(),
                 "error": f"Could not fetch data from SumSub: {e.detail}"
-            } 
+            }
+
+# Add fallback methods for KYC operations
+async def get_applicant_fallback(user_id: str) -> Dict[str, Any]:
+    """Fallback method when SumSub API is unavailable for getting applicant."""
+    logger.warning(f"Using fallback for get_applicant for user {user_id}")
+    return {
+        "id": f"fallback-{user_id}",
+        "status": "pending",
+        "reviewer": None,
+        "created": datetime.now().isoformat(),
+        "isTemporary": False,
+        "_fallback": True  # Flag to indicate this is fallback data
+    }
+
+async def create_applicant_fallback(user_id: str, level_name: str) -> Dict[str, Any]:
+    """Fallback method when SumSub API is unavailable for creating applicant."""
+    logger.warning(f"Using fallback for create_applicant for user {user_id}")
+    # Create a provisional applicant record that will be properly created once
+    # the KYC service is available again
+    fallback_id = f"provisional-{user_id}-{int(time.time())}"
+    
+    # Store the request in Redis for later processing
+    redis_client = await get_redis_client()
+    await redis_client.hset(
+        "sumsub:pending_applicants",
+        user_id,
+        json.dumps({
+            "user_id": user_id,
+            "level_name": level_name,
+            "timestamp": time.time()
+        })
+    )
+    
+    # Return provisional data
+    return {
+        "id": fallback_id,
+        "status": "pending",
+        "created": datetime.now().isoformat(),
+        "_fallback": True,
+        "_require_sync": True  # Flag to indicate this needs to be synced once service is available
+    } 

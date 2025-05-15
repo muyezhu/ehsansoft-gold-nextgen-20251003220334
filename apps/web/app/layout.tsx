@@ -4,8 +4,13 @@ import { Inter } from "next/font/google";
 import localFont from 'next/font/local';
 import "./globals.css";
 import { NotificationProvider } from "../components/Notification";
+import { SessionMonitorProvider } from "../components/providers/SessionMonitorProvider";
 import { locales, isRtl } from '../i18n/config'; 
 import { initSentry } from '../lib/sentry';
+import Auth0ProviderWrapper from "../components/providers/Auth0Provider";
+import { UserProvider } from '@auth0/nextjs-auth0';
+import AuthVerificationWrapper from "../components/auth/AuthVerificationWrapper";
+import ToastProvider from "../src/components/Toast";
 
 // Initialize Sentry for error monitoring
 if (typeof window !== 'undefined') {
@@ -75,9 +80,26 @@ export default function RootLayout({
   return (
     <html lang={locale} dir={direction} className={`${inter.variable}`}>
       <body className={`font-sans`}>
-        <NotificationProvider>
-          {children}
-        </NotificationProvider>
+        {/* Server-side Auth0 provider */}
+        <UserProvider>
+          {/* Client-side Auth0 provider (for use with useAuth0 hook) */}
+          <Auth0ProviderWrapper>
+            <ToastProvider>
+              <NotificationProvider>
+                {/* Add SessionMonitorProvider to handle session expiration and network errors */}
+                <SessionMonitorProvider
+                  loginPath="/api/auth/login"
+                  sessionCheckInterval={60000} // Check session every minute
+                >
+                  {/* Wrap everything with the AuthVerificationWrapper */}
+                  <AuthVerificationWrapper>
+                    {children}
+                  </AuthVerificationWrapper>
+                </SessionMonitorProvider>
+              </NotificationProvider>
+            </ToastProvider>
+          </Auth0ProviderWrapper>
+        </UserProvider>
       </body>
     </html>
   );

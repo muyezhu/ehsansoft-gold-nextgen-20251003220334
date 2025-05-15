@@ -185,6 +185,75 @@ export default function GoldWalletPage() {
                   </div>
                 </div>
                 
+                {/* Pending Transactions */}
+                {transactions.filter(tx => tx.status === 'pending').length > 0 && (
+                  <div className="shadow-[0px_2px_12px_0px_#00000014] border-[3px] border-yellow-100 rounded-2xl p-4 md:p-6 bg-amber-50/45 mb-8">
+                    <div className="flex items-center justify-between mb-4">
+                      <h2 className="font-bold text-dark-500 text-lg">تراکنش‌های در انتظار تایید</h2>
+                    </div>
+                    
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[700px]">
+                        <thead>
+                          <tr className="border-b border-amber-200">
+                            <th className="py-3 px-4 text-right text-dark-300 font-medium">نوع تراکنش</th>
+                            <th className="py-3 px-4 text-right text-dark-300 font-medium">مقدار (گرم)</th>
+                            <th className="py-3 px-4 text-right text-dark-300 font-medium">قیمت هر گرم</th>
+                            <th className="py-3 px-4 text-right text-dark-300 font-medium">مبلغ کل</th>
+                            <th className="py-3 px-4 text-right text-dark-300 font-medium">تاریخ</th>
+                            <th className="py-3 px-4 text-right text-dark-300 font-medium">وضعیت</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {transactions.filter(tx => tx.status === 'pending').map((tx, index) => (
+                            <tr key={tx.id || `pending-${index}`} className="border-b border-amber-200 hover:bg-amber-100/50">
+                              <td className="py-4 px-4">
+                                <div className="flex items-center">
+                                  <div className={`w-8 h-8 rounded-full ${
+                                    tx.type === 'buy' ? 'bg-success/10' : 'bg-danger/10'
+                                  } flex items-center justify-center ml-3`}>
+                                    {tx.type === 'buy' ? (
+                                      <ArrowDown className="w-4 h-4 text-success" />
+                                    ) : (
+                                      <ArrowUp className="w-4 h-4 text-danger" />
+                                    )}
+                                  </div>
+                                  <span className="text-dark-500">
+                                    {tx.type === 'buy' ? 'خرید طلا' : 'فروش طلا'}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="py-4 px-4">
+                                <span className="text-dark-500">{tx.amount.toFixed(3)}</span>
+                              </td>
+                              <td className="py-4 px-4">
+                                <span className="text-dark-500">{tx.gold_price?.toLocaleString()} تومان</span>
+                              </td>
+                              <td className="py-4 px-4">
+                                <span className="text-dark-500">{(tx.amount * (tx.gold_price || 0)).toLocaleString()} تومان</span>
+                              </td>
+                              <td className="py-4 px-4">
+                                <span className="text-dark-500">
+                                  {new Date(tx.created_at).toLocaleDateString('fa-IR').replace(/\//g, '/')}
+                                </span>
+                              </td>
+                              <td className="py-4 px-4">
+                                <span className="inline-block py-1 px-3 rounded-full bg-warning/10 text-warning text-sm">
+                                  در انتظار تایید
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    
+                    <div className="mt-4 p-3 bg-amber-100/50 rounded-lg text-sm text-dark-500">
+                      <p>تراکنش‌های در انتظار تایید، پس از تایید سیستم به موجودی شما اضافه می‌شوند. این فرایند ممکن است تا ۲۴ ساعت زمان ببرد.</p>
+                    </div>
+                  </div>
+                )}
+                
                 {/* Transactions */}
                 <div className="shadow-[0px_2px_12px_0px_#00000014] border-[3px] border-white rounded-2xl p-4 md:p-6 bg-white/45">
                   <div className="flex items-center justify-between mb-6">

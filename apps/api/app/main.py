@@ -7,6 +7,9 @@ from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html, get_redoc_html
+from fastapi.openapi.utils import get_openapi
+from starlette.responses import JSONResponse
 import uvicorn
 from contextlib import asynccontextmanager
 from sqlmodel import SQLModel
@@ -19,12 +22,16 @@ from app.core.metrics import setup_metrics_instrumentator
 from app.core.logger import LoggingMiddleware
 from app.core.rate_limit import add_rate_limit_headers
 from app.middleware.admin_auth import AdminAuthMiddleware
+from app.middleware.rate_limit import RateLimitMiddleware
+from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.middleware.two_factor import TwoFactorMiddleware
+from app.models.permissions import register_permission_init
 from app.services.prices import start_price_updater, router as prices_router, run_price_updater
 from app.services.auth import router as auth_router
 from app.services.users import router as users_router
 from app.services.notifications import router as notifications_router
 from app.services.health import router as health_router
-from app.services.profiles import router as profiles_router
+from app.services.profile_consolidated import include_routers as include_profile_routers
 from app.services.orders import router as orders_router
 from app.services.ws import router as ws_router
 from app.services.security import router as security_router
@@ -33,17 +40,16 @@ from app.services.search import router as search_router
 from app.routers.withdraw import router as withdraw_router
 from app.routers.contact import router as contact_router
 from app.routers.balance_history import router as balance_history_router
-from app.routers.sensitive_data import router as sensitive_data_router
-from app.routers.sse import router as sse_router
-from app.routers.deposit import router as deposit_router
-from app.routers.withdrawal import router as withdrawal_router
-from .api import v1_router
-from .api.metrics import router as metrics_router
-from app.database import engine
-from app.middleware import metrics
-from app.routers import health, prices, users, wallet, orders
-from app.services import market_data, payments, admin
-from app.middleware.rate_limit import RateLimitMiddleware
+from app.routers.admin.orders import router as admin_orders_router
+from app.routers.admin.roles import router as admin_roles_router
+from app.routers.admin.moderation import router as admin_moderation_router
+from app.routers.admin.audit import router as admin_audit_router
+from app.routers.admin.kyc import router as admin_kyc_router
+from app.routers.admin.users import router as admin_users_router
+from app.routers.auth import router as authentication_router
+
+# Import the risk WebSocket router
+from app.routers import ws_risk
 
 # Configure logging
 logging.basicConfig(
@@ -58,147 +64,291 @@ if settings.ENVIRONMENT == "production" and settings.SENTRY_DSN:
         dsn=settings.SENTRY_DSN,
         environment=settings.ENVIRONMENT,
         traces_sample_rate=0.1,
+        release=settings.VERSION,
     )
     logger.info("Sentry initialized")
 
+# Create application lifespan context
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: run the background price updater task
-    price_updater_task = run_price_updater()
-    logger.info("Price updater started")
-    
-    # Create tables
+    """
+    Lifespan context manager for FastAPI.
+    Handles startup and shutdown events.
+    """
+    # Startup
+    logger.info("Starting up...")
+    # Create database tables on startup
     SQLModel.metadata.create_all(engine)
     
-    # Initialize Prometheus metrics middleware
-    metrics.init_app(app)
+    # Additional startup tasks
+    await startup()
     
-    # Update the user count metric on startup
-    from app.middleware.metrics import USER_COUNT
-    from app.models.user import User
-    from app.database import get_session
-    
-    # Get the session
-    session = next(get_session())
-    
-    # Count active users
-    active_users = session.query(User).filter(User.is_active == True).count()
-    USER_COUNT.labels(status="active").set(active_users)
-    
-    # Count inactive users
-    inactive_users = session.query(User).filter(User.is_active == False).count()
-    USER_COUNT.labels(status="inactive").set(inactive_users)
-    
-    # Close the session
-    session.close()
+    # Start background tasks
+    if settings.ENABLE_PRICE_UPDATER:
+        logger.info("Starting price updater background task")
+        await start_price_updater()
     
     yield
     
-    # Shutdown: cancel the background task
-    price_updater_task.cancel()
-    logger.info("Price updater stopped")
+    # Shutdown
+    logger.info("Shutting down...")
+    await shutdown()
 
-def create_app() -> FastAPI:
-    """
-    Create the FastAPI application with all dependencies and middleware.
-    """
-    _app = FastAPI(
-        title=settings.PROJECT_NAME,
-        description=settings.PROJECT_DESCRIPTION,
-        version=settings.VERSION,
-        docs_url="/api/docs" if settings.ENVIRONMENT != "production" else None,
-        redoc_url="/api/redoc" if settings.ENVIRONMENT != "production" else None,
-        openapi_url="/api/openapi.json" if settings.ENVIRONMENT != "production" else None,
-        lifespan=lifespan,
+
+# Initialize FastAPI application
+app = FastAPI(
+    title="MelliGold NextGen API",
+    description=create_api_description(),
+    version=settings.VERSION,
+    docs_url=None,  # We'll customize the docs URL
+    redoc_url=None,  # We'll customize the redoc URL
+    openapi_url="/api/openapi.json",
+    lifespan=lifespan,
+)
+
+# Define routers to include
+v1_router = FastAPI(openapi_url=None)
+admin_router = FastAPI(openapi_url=None)
+metrics_router = FastAPI(openapi_url=None)
+
+# Register routers
+# Authentication
+v1_router.include_router(authentication_router)
+v1_router.include_router(auth_router)
+
+# User & Profile
+v1_router.include_router(users_router)
+include_profile_routers(v1_router)
+
+# Financial Operations
+v1_router.include_router(orders_router)
+v1_router.include_router(withdraw_router)
+v1_router.include_router(balance_history_router)
+
+# Additional Services
+v1_router.include_router(security_router)
+v1_router.include_router(kyc_router)
+v1_router.include_router(search_router)
+v1_router.include_router(prices_router)
+v1_router.include_router(notifications_router)
+v1_router.include_router(ws_router)
+v1_router.include_router(contact_router)
+
+# Admin Endpoints
+admin_router.include_router(admin_orders_router)
+admin_router.include_router(admin_roles_router)
+admin_router.include_router(admin_moderation_router)
+admin_router.include_router(admin_audit_router)
+admin_router.include_router(admin_kyc_router)
+admin_router.include_router(admin_users_router)
+
+# Include routers
+app.include_router(v1_router, prefix="/api/v1")
+app.include_router(admin_router, prefix="/api/v1")
+app.include_router(metrics_router, prefix="/api")
+app.include_router(health_router, prefix="/api")
+
+# Add the risk WebSocket router
+app.include_router(ws_risk.router)
+
+# Register permission initialization
+register_permission_init(app)
+
+# Add middlewares
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+if settings.TRUSTED_HOSTS:
+    app.add_middleware(
+        TrustedHostMiddleware, allowed_hosts=settings.TRUSTED_HOSTS
     )
 
-    # Register startup and shutdown events
-    register_startup_and_shutdown_events(_app)
+# Admin auth middleware
+app.add_middleware(AdminAuthMiddleware)
 
-    # Set up Redis
-    setup_redis(_app)
-    
-    # Set up Kafka
-    setup_kafka(_app)
+# Rate limiting middleware
+if settings.ENABLE_RATE_LIMIT:
+    app.add_middleware(RateLimitMiddleware)
+    app.middleware("http")(add_rate_limit_headers)
 
-    # Start the price updater
-    _app.on_event("startup")(start_price_updater)
+# Two-factor authentication middleware
+if settings.ENABLE_TWO_FACTOR:
+    app.add_middleware(TwoFactorMiddleware)
 
-    # Set up enhanced Prometheus metrics
-    instrumentator = setup_metrics_instrumentator()
-    instrumentator.instrument(_app).expose(_app, include_in_schema=False, endpoint="/metrics")
+# Logging middleware
+app.add_middleware(LoggingMiddleware)
 
-    # Add logging middleware for request tracing
-    _app.add_middleware(LoggingMiddleware)
+# Setup metrics
+if settings.ENABLE_METRICS:
+    setup_metrics_instrumentator(app)
 
-    # Add CORS middleware
-    _app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.CORS_ORIGINS,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+# Register startup and shutdown events
+register_startup_and_shutdown_events(app)
 
-    # Add GZip middleware for compression
-    _app.add_middleware(GZipMiddleware, minimum_size=1000)
 
-    # Add Admin Auth middleware to enforce authentication for all admin routes
-    _app.add_middleware(AdminAuthMiddleware)
+def create_api_description():
+    """
+    Create a detailed API description with sections for different modules.
+    """
+    return f"""
+# MelliGold NextGen API
 
-    # Add trusted host middleware if configured
-    if settings.TRUSTED_HOSTS:
-        _app.add_middleware(
-            TrustedHostMiddleware,
-            allowed_hosts=settings.TRUSTED_HOSTS,
+Gold Trading Platform REST API v{settings.VERSION}
+
+## Authentication
+
+The API uses Auth0 as the identity provider. Both Auth0 tokens and NextAuth.js tokens are supported.
+Protected endpoints require a valid JWT token in the `Authorization` header as a Bearer token.
+
+## Available Modules
+
+- **Auth**: Authentication endpoints for login, registration, and token management
+- **Users**: User profile management and settings
+- **Wallet**: Digital wallet operations for gold and fiat currencies
+- **Orders**: Trading order creation and management
+- **Admin**: Administrative functions for platform management
+- **KYC**: Know Your Customer verification processes
+- **Settings**: User preferences and application settings
+- **Notifications**: User notification management
+- **Search**: Search functionality across the platform
+- **Health**: System health and status checks
+
+## Environment: {settings.ENVIRONMENT}
+
+For more information, see the included API documentation below.
+    """
+
+
+# Custom OpenAPI documentation routes
+@app.get("/api/docs", include_in_schema=False)
+async def get_documentation():
+    """
+    Custom Swagger UI route that only shows in non-production environments.
+    """
+    if settings.ENVIRONMENT == "production" and not settings.ENABLE_SWAGGER:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": "Documentation not available in production"}
         )
-        
-    # Add rate limit headers middleware
-    _app.middleware("http")(add_rate_limit_headers)
+    
+    return get_swagger_ui_html(
+        openapi_url="/api/openapi.json",
+        title=f"{app.title} - API Documentation",
+        swagger_js_url="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js",
+        swagger_css_url="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css",
+        swagger_favicon_url="https://fastapi.tiangolo.com/img/favicon.png",
+    )
 
-    # Add rate limiting middleware
-    _app.add_middleware(RateLimitMiddleware)
 
-    # Include routers
-    _app.include_router(health_router, prefix="/api/v1")
-    _app.include_router(auth_router, prefix="/api/v1")
-    _app.include_router(users_router, prefix="/api/v1")
-    _app.include_router(notifications_router, prefix="/api/v1")
-    _app.include_router(profiles_router, prefix="/api/v1")
-    _app.include_router(orders_router, prefix="/api/v1")
-    _app.include_router(prices_router, prefix="/api/v1")
-    _app.include_router(search_router, prefix="/api/v1")
-    _app.include_router(withdraw_router, prefix="/api/v1")
-    _app.include_router(contact_router, prefix="/api/v1")
-    _app.include_router(balance_history_router, prefix="/api/v1")
-    _app.include_router(sensitive_data_router, prefix="/api/v1")
-    _app.include_router(sse_router, prefix="/api/v1")
-    _app.include_router(deposit_router, prefix="/api/v1")
-    _app.include_router(withdrawal_router, prefix="/api/v1")
-    _app.include_router(ws_router, prefix="/ws")
-    _app.include_router(security_router, prefix="/api/v1")
-    _app.include_router(kyc_router, prefix="/api/v1")
-    _app.include_router(v1_router, prefix="/api/v1")
-    _app.include_router(market_data.router, prefix="/api/v1")
-    _app.include_router(payments.router, prefix="/api/v1")
-    _app.include_router(admin.router, prefix="/api/v1")
+@app.get("/api/redoc", include_in_schema=False)
+async def get_redoc_documentation():
+    """
+    Custom ReDoc UI route that only shows in non-production environments.
+    """
+    if settings.ENVIRONMENT == "production" and not settings.ENABLE_SWAGGER:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": "Documentation not available in production"}
+        )
+    
+    return get_redoc_html(
+        openapi_url="/api/openapi.json",
+        title=f"{app.title} - ReDoc",
+        redoc_js_url="https://cdn.jsdelivr.net/npm/redoc@next/bundles/redoc.standalone.js",
+        redoc_favicon_url="https://fastapi.tiangolo.com/img/favicon.png",
+    )
 
-    return _app
 
-app = create_app()
+# Custom OpenAPI schema with proper tags
+def custom_openapi():
+    """
+    Generate a custom OpenAPI schema with organized tags and extended descriptions.
+    """
+    if app.openapi_schema:
+        return app.openapi_schema
+    
+    openapi_schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        routes=app.routes,
+    )
+    
+    # Organize tags
+    openapi_schema["tags"] = [
+        {
+            "name": "authentication",
+            "description": "Authentication endpoints for user login, registration, and token management",
+        },
+        {
+            "name": "users",
+            "description": "User profile management and account settings",
+        },
+        {
+            "name": "wallet",
+            "description": "Digital wallet operations for gold and fiat currencies",
+        },
+        {
+            "name": "orders",
+            "description": "Trading order creation and management",
+        },
+        {
+            "name": "admin",
+            "description": "Administrative endpoints for platform management",
+        },
+        {
+            "name": "kyc",
+            "description": "Know Your Customer verification processes",
+        },
+        {
+            "name": "security",
+            "description": "Security features including 2FA and session management",
+        },
+        {
+            "name": "notifications",
+            "description": "User notification management",
+        },
+        {
+            "name": "health",
+            "description": "System health and status checks",
+        },
+    ]
+    
+    app.openapi_schema = openapi_schema
+    return app.openapi_schema
 
-@app.get("/health")
-async def health_check():
-    return {"status": "healthy"}
 
-@app.get("/")
+app.openapi = custom_openapi
+
+
+# Root endpoint
+@app.get("/", tags=["root"])
 async def root():
-    return {"message": "Welcome to MelliGold API"}
+    """
+    Root endpoint returning basic API information.
+    """
+    return {
+        "name": "MelliGold NextGen API",
+        "version": settings.VERSION,
+        "environment": settings.ENVIRONMENT,
+        "documentation": "/api/docs" if settings.ENVIRONMENT != "production" or settings.ENABLE_SWAGGER else None
+    }
 
+
+# Run application if this file is executed directly
 if __name__ == "__main__":
     uvicorn.run(
         "app.main:app",
-        host=settings.HOST,
-        port=settings.PORT,
+        host="0.0.0.0",
+        port=8000,
         reload=settings.DEBUG,
+        log_level="info" if settings.DEBUG else "warning",
     )

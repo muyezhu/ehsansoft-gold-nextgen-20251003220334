@@ -74,8 +74,11 @@ class Settings(BaseSettings):
 
     # Price feed configuration
     PRIMARY_PRICE_API_URL: Optional[str] = "https://api.metals.dev/v1/spot"
+    PRIMARY_PRICE_API_KEY: Optional[str] = os.environ.get("PRIMARY_PRICE_API_KEY", "")
     SECONDARY_PRICE_API_URL: Optional[str] = "https://api.goldapi.io/api/XAU/USD"
+    SECONDARY_PRICE_API_KEY: Optional[str] = os.environ.get("SECONDARY_PRICE_API_KEY", "")
     TERTIARY_PRICE_API_URL: Optional[str] = "https://api.metalpriceapi.com/v1/latest"
+    TERTIARY_PRICE_API_KEY: Optional[str] = os.environ.get("TERTIARY_PRICE_API_KEY", "")
 
     BACKEND_CORS_ORIGINS: List[AnyHttpUrl] = ["http://localhost:3000"]  # Default for local development
 

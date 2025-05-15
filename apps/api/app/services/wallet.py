@@ -190,6 +190,7 @@ async def deposit_funds(
     """
     Deposit funds into the user's wallet.
     This creates a transaction record and initiates the payment process.
+    All database operations are wrapped in a single transaction for atomicity.
     """
     token_data = await get_token_data(credentials)
     user_id = get_user_id_from_token(token_data)
@@ -198,7 +199,7 @@ async def deposit_funds(
     transaction_id = str(uuid.uuid4())
     
     try:
-        # Start a transaction to ensure atomicity
+        # Begin a transaction to ensure atomicity of all operations
         db.begin()
         
         # Create transaction record
@@ -214,7 +215,8 @@ async def deposit_funds(
         )
         db.add(transaction)
         
-        # Update wallet balance atomically
+        # Update wallet balance - the transaction is already started,
+        # so update_wallet_balance will use the existing transaction
         wallet = await update_wallet_balance(
             user_id=user_id,
             currency=request.currency,
@@ -224,6 +226,7 @@ async def deposit_funds(
         )
         
         # Create ledger entries (double-entry accounting)
+        # The ledger entry creation is also part of the same transaction
         await post_entry(
             db=db,
             debit_account=f"{AccountType.USER_WALLET}:{user_id}:{request.currency}",
@@ -234,40 +237,46 @@ async def deposit_funds(
             description=f"Deposit of {request.amount} {request.currency}"
         )
         
-        # Commit the transaction
+        # Commit the transaction - this will commit all changes at once
+        # If any part fails, the entire transaction will be rolled back
         db.commit()
+        logger.info(f"Successfully processed deposit for user {user_id}: {request.amount} {request.currency}")
         
-        # Send notification (in background)
+        # Send notification (in background) - this happens after the transaction is committed
+        # so it won't affect the atomicity of the financial operations
         async def send_notification():
-            notification = Notification(
-                id=str(uuid.uuid4()),
-                user_id=user_id,
-                title="واریز موفق",
-                message=f"مبلغ {request.amount} {request.currency} با موفقیت به کیف پول شما واریز شد.",
-                type="success",
-                read=False,
-                action_url="/wallet/transactions"
-            )
-            db.add(notification)
-            await db.commit()
-            
-            # Publish to Redis stream
-            redis_conn = await get_redis_conn()
-            stream_key = f"notifications:{user_id}"
-            notification_data = {
-                "id": str(notification.id),
-                "title": notification.title,
-                "message": notification.message,
-                "type": notification.type,
-                "created_at": datetime.now().isoformat(),
-                "action_url": notification.action_url
-            }
-            
-            await redis_conn.xadd(
-                stream_key,
-                {"data": json.dumps(notification_data)},
-                maxlen=100
-            )
+            # Use a new session for the background task
+            from app.database import get_session
+            async with get_session() as notify_db:
+                notification = Notification(
+                    id=str(uuid.uuid4()),
+                    user_id=user_id,
+                    title="واریز موفق",
+                    message=f"مبلغ {request.amount} {request.currency} با موفقیت به کیف پول شما واریز شد.",
+                    type="success",
+                    read=False,
+                    action_url="/wallet/transactions"
+                )
+                notify_db.add(notification)
+                await notify_db.commit()
+                
+                # Publish to Redis stream
+                redis_conn = await get_redis_conn()
+                stream_key = f"notifications:{user_id}"
+                notification_data = {
+                    "id": str(notification.id),
+                    "title": notification.title,
+                    "message": notification.message,
+                    "type": notification.type,
+                    "created_at": datetime.now().isoformat(),
+                    "action_url": notification.action_url
+                }
+                
+                await redis_conn.xadd(
+                    stream_key,
+                    {"data": json.dumps(notification_data)},
+                    maxlen=100
+                )
         
         background_tasks.add_task(send_notification)
         
@@ -304,6 +313,7 @@ async def withdraw_funds(
     """
     Withdraw funds from the user's wallet to a bank account.
     This creates a transaction record and initiates the withdrawal process.
+    All database operations are wrapped in a single transaction for atomicity.
     """
     token_data = await get_token_data(credentials)
     user_id = get_user_id_from_token(token_data)
@@ -312,8 +322,15 @@ async def withdraw_funds(
     transaction_id = str(uuid.uuid4())
     
     try:
-        # Start a transaction to ensure atomicity
+        # Begin a transaction to ensure atomicity of all operations
         db.begin()
+        
+        # Acquire advisory lock for the user to prevent race conditions
+        lock_query = """
+        SELECT pg_advisory_xact_lock(hashtext($1)::bigint);
+        """
+        await db.execute(lock_query, (user_id,))
+        logger.debug(f"Acquired advisory lock for user {user_id} during withdrawal")
         
         # Check if user has sufficient balance - using update_wallet_balance will handle this
         # But we'll first check to give a better error message
@@ -342,7 +359,8 @@ async def withdraw_funds(
         )
         db.add(transaction)
         
-        # Update wallet balance atomically
+        # Update wallet balance - the transaction is already started,
+        # so update_wallet_balance will use the existing transaction
         wallet = await update_wallet_balance(
             user_id=user_id,
             currency=request.currency,
@@ -352,6 +370,7 @@ async def withdraw_funds(
         )
         
         # Create ledger entries (double-entry accounting)
+        # The ledger entry creation is also part of the same transaction
         await post_entry(
             db=db,
             debit_account=AccountType.PENDING_WITHDRAWAL,
@@ -362,29 +381,37 @@ async def withdraw_funds(
             description=f"Withdrawal of {request.amount} {request.currency}"
         )
         
-        # Create notification
-        notification = Notification(
-            id=str(uuid.uuid4()),
-            user_id=user_id,
-            title="درخواست برداشت",
-            message=f"درخواست برداشت {request.amount} {request.currency} با موفقیت ثبت شد.",
-            type="info",
-            read=False,
-            action_url=f"/wallet/transactions/{transaction_id}"
-        )
-        db.add(notification)
+        # Store the transaction creation time for response
+        transaction_time = transaction.created_at
         
-        # Commit the transaction
+        # Commit the transaction - this will commit all changes at once
+        # If any part fails, the entire transaction will be rolled back
         db.commit()
+        logger.info(f"Successfully processed withdrawal for user {user_id}: {request.amount} {request.currency}")
         
-        # Publish notification to Redis stream
-        background_tasks.add_task(
-            publish_notification,
-            user_id=user_id,
-            notification_id=str(notification.id)
-        )
+        # Create notification in a separate operation after the financial transaction is committed
+        # This ensures the core financial operations are atomic
+        async def create_notification():
+            # Use a new session for the notification to separate it from the financial transaction
+            from app.database import get_session
+            async with get_session() as notify_db:
+                notification = Notification(
+                    id=str(uuid.uuid4()),
+                    user_id=user_id,
+                    title="درخواست برداشت",
+                    message=f"درخواست برداشت {request.amount} {request.currency} با موفقیت ثبت شد.",
+                    type="info",
+                    read=False,
+                    action_url=f"/wallet/transactions/{transaction_id}"
+                )
+                notify_db.add(notification)
+                await notify_db.commit()
+                
+                # Publish notification to Redis stream
+                await publish_notification(user_id=user_id, notification_id=str(notification.id))
         
-        # Enqueue withdrawal task for processing
+        # Enqueue background tasks
+        background_tasks.add_task(create_notification)
         background_tasks.add_task(
             enqueue_withdrawal_task,
             transaction_id=transaction_id,
@@ -401,7 +428,7 @@ async def withdraw_funds(
             amount=request.amount,
             currency=request.currency,
             status="pending",
-            created_at=datetime.now().isoformat(),
+            created_at=transaction_time.isoformat(),
             reference_id=str(transaction.reference_id),
             description=transaction.description
         )
@@ -537,7 +564,7 @@ async def get_transaction(
 async def update_wallet_balance(
     user_id: str,
     currency: str,
-    amount: float,
+    amount: Decimal,
     operation: str,  # "add" or "subtract"
     db: Session
 ) -> Dict:
@@ -570,6 +597,14 @@ async def update_wallet_balance(
             detail="Operation must be 'add' or 'subtract'"
         )
     
+    # Track if we need to commit the transaction
+    should_commit = False
+    if not db.in_transaction():
+        # Start a transaction if one is not already in progress
+        db.begin()
+        should_commit = True
+        logger.debug(f"Started new transaction for wallet update: {user_id}, {currency}, {amount}, {operation}")
+    
     try:
         # Acquire a row-level lock on the wallet record
         # FOR UPDATE ensures the record is locked until transaction completes
@@ -583,10 +618,12 @@ async def update_wallet_balance(
             wallet = Wallet(
                 user_id=user_id,
                 currency=currency,
-                balance=0.0
+                balance=Decimal("0.0")
             )
             db.add(wallet)
         elif not wallet:
+            if should_commit:
+                db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Wallet for currency {currency} not found"
@@ -597,6 +634,8 @@ async def update_wallet_balance(
             wallet.balance += amount
         else:  # subtract
             if wallet.balance < amount:
+                if should_commit:
+                    db.rollback()
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Insufficient balance in {currency} wallet"
@@ -614,26 +653,182 @@ async def update_wallet_balance(
         # Save changes
         wallet.updated_at = datetime.utcnow()
         
-        # Don't commit here - let the calling function control the transaction
-        # db.commit()
+        # Commit only if we started the transaction
+        if should_commit:
+            db.commit()
+            logger.debug(f"Committed wallet update transaction: {user_id}, {currency}, {amount}, {operation}")
         
         # Return the updated wallet
         return wallet.as_dict
         
     except HTTPException:
-        # Let HTTPExceptions pass through
+        # Let HTTPExceptions pass through, but rollback if we started the transaction
+        if should_commit:
+            db.rollback()
         raise
     except SQLAlchemyError as e:
+        # Always rollback on database errors if we started the transaction
+        if should_commit:
+            db.rollback()
         logger.error(f"Database error updating wallet balance: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Database error updating wallet balance"
         )
     except Exception as e:
+        # Always rollback on unexpected errors if we started the transaction
+        if should_commit:
+            db.rollback()
         logger.error(f"Error updating wallet balance: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An error occurred while updating wallet balance"
+        )
+
+async def debit_wallet_with_advisory_lock(
+    db: Session,
+    user_id: str,
+    currency: str,
+    amount: Decimal,
+    reference_id: str,
+    description: str
+) -> Dict:
+    """
+    Debit a user's wallet with an advisory lock to prevent race conditions.
+    Uses pg_advisory_xact_lock to lock the user's wallet until the transaction completes.
+    This method ensures the debit operation and transaction record creation are atomic.
+    
+    Args:
+        db: Database session
+        user_id: User ID
+        currency: Currency code (IRT, XAU, XAG)
+        amount: Amount to debit (must be positive)
+        reference_id: Reference ID (e.g., order ID)
+        description: Transaction description
+        
+    Returns:
+        Dict: Updated wallet information and transaction details
+        
+    Raises:
+        HTTPException: If operation fails or insufficient funds
+    """
+    if amount <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Amount must be positive"
+        )
+    
+    # Track if we need to commit the transaction
+    should_commit = False
+    if not db.in_transaction():
+        # Start a transaction if one is not already in progress
+        db.begin()
+        should_commit = True
+        logger.debug(f"Started new transaction for wallet debit: {user_id}, {currency}, {amount}")
+    
+    try:
+        # Convert user_id to a stable integer for advisory lock
+        # We use hashtext function in PostgreSQL to convert the string ID to a bigint
+        lock_query = """
+        SELECT pg_advisory_xact_lock(hashtext($1)::bigint);
+        """
+        await db.execute(lock_query, (user_id,))
+        logger.debug(f"Acquired advisory lock for user: {user_id}")
+        
+        # Now that we have the lock, get the wallet record
+        wallet = db.query(Wallet).filter(
+            Wallet.user_id == user_id,
+            Wallet.currency == currency
+        ).with_for_update().first()
+        
+        if not wallet:
+            if should_commit:
+                db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Wallet for currency {currency} not found"
+            )
+        
+        # Check if sufficient balance
+        if wallet.balance < amount:
+            if should_commit:
+                db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Insufficient balance in {currency} wallet"
+            )
+        
+        # Create transaction record first before updating balance
+        # This ensures we have a record of the attempted operation
+        transaction_id = str(uuid.uuid4())
+        transaction = WalletTransaction(
+            id=transaction_id,
+            user_id=user_id,
+            type="withdraw",
+            amount=amount,
+            currency=currency,
+            status="completed",
+            reference_id=reference_id,
+            description=description
+        )
+        db.add(transaction)
+        
+        # Update wallet balance
+        wallet.balance -= amount
+        
+        # Round balance to appropriate precision
+        if currency == "XAU" or currency.startswith("XAU"):
+            # For gold, use more decimal places
+            wallet.balance = round(wallet.balance, 6)
+        else:
+            # For fiat currencies, 2 decimal places
+            wallet.balance = round(wallet.balance, 2)
+        
+        # Save changes
+        wallet.updated_at = datetime.utcnow()
+        
+        # Commit only if we started the transaction
+        if should_commit:
+            db.commit()
+            logger.debug(f"Committed wallet debit transaction: {user_id}, {currency}, {amount}, txid: {transaction_id}")
+        
+        # Return the updated wallet and transaction
+        return {
+            "wallet": wallet.as_dict,
+            "transaction": {
+                "id": transaction_id,
+                "user_id": user_id,
+                "type": "withdraw",
+                "amount": amount,
+                "currency": currency,
+                "status": "completed",
+                "reference_id": reference_id,
+                "description": description,
+                "created_at": transaction.created_at.isoformat()
+            }
+        }
+    except HTTPException:
+        # Let HTTPExceptions pass through, but rollback if we started the transaction
+        if should_commit:
+            db.rollback()
+        raise
+    except SQLAlchemyError as e:
+        # Always rollback on database errors if we started the transaction
+        if should_commit:
+            db.rollback()
+        logger.error(f"Database error during wallet debit: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Database error during wallet debit"
+        )
+    except Exception as e:
+        # Always rollback on unexpected errors if we started the transaction
+        if should_commit:
+            db.rollback()
+        logger.error(f"Error during wallet debit: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An error occurred during wallet debit"
         )
 
 async def publish_notification(user_id: str, notification_id: str):

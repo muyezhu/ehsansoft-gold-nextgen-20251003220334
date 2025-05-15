@@ -1,0 +1,23 @@
+"""
+Admin router package initialization.
+"""
+from fastapi import APIRouter
+from app.routers.admin.data_retention import router as data_retention_router
+from app.routers.admin.roles import router as roles_router
+from app.routers.admin.permissions import router as permissions_router
+from app.routers.admin.kyc import router as kyc_router
+from app.routers.admin.audit import router as audit_router
+from app.routers.admin.moderation import router as moderation_router
+
+# Create admin router
+admin_router = APIRouter(prefix="/admin")
+
+# Include sub-routers
+admin_router.include_router(data_retention_router)
+admin_router.include_router(roles_router)
+admin_router.include_router(permissions_router)
+admin_router.include_router(kyc_router)
+admin_router.include_router(audit_router)
+admin_router.include_router(moderation_router)
+
+__all__ = ["admin_router"] 

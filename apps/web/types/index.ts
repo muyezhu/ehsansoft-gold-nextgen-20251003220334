@@ -57,9 +57,9 @@ export interface Transaction {
   user_id: string;
   type: 'buy' | 'sell' | 'deposit' | 'withdraw' | 'transfer';
   status: 'pending' | 'completed' | 'failed' | 'cancelled';
-  amount: number; // In Tomans or grams depending on type
-  weight?: number; // In grams (for gold transactions)
-  price?: number; // Price per gram (for gold transactions)
+  amount: string; // In Tomans or grams depending on type
+  weight?: string; // In grams (for gold transactions)
+  price?: string; // Price per gram (for gold transactions)
   description?: string;
   reference_id?: string;
   created_at: string;

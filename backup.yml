@@ -1,0 +1,161 @@
+version: '3.9'
+
+# Docker Compose configuration for automated backups
+# This file sets up backup containers for PostgreSQL and Redis
+# with nightly scheduled backups to S3 and integrity verification
+services:
+  # PostgreSQL backup service
+  postgres-backup:
+    image: prodrigestivill/postgres-backup-local:14-alpine
+    container_name: melligold_postgres_backup
+    restart: unless-stopped
+    volumes:
+      - postgres_backups:/backups
+      - ./scripts/backup-verification.sh:/scripts/backup-verification.sh:ro
+    environment:
+      # Connection settings
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-melligold}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # Backup settings
+      POSTGRES_BACKUP_ALL: "true"
+      POSTGRES_BACKUP_DIR: /backups
+      POSTGRES_BACKUP_KEEP_DAYS: 7
+      POSTGRES_BACKUP_KEEP_WEEKS: 4
+      POSTGRES_BACKUP_KEEP_MONTHS: 6
+      # Schedule a nightly backup at 1 AM (UTC)
+      SCHEDULE: "0 1 * * *" 
+      # Set gzip compression level
+      COMPRESSION_LEVEL: 6
+      # Add extra options to pg_dump
+      POSTGRES_EXTRA_OPTS: "--clean --if-exists --no-owner --no-privileges --schema=public"
+    networks:
+      - backup_network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    depends_on:
+      - db
+    healthcheck:
+      test: ["CMD", "ls", "-la", "/backups"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # Redis backup service
+  redis-backup:
+    image: redis:7-alpine
+    container_name: melligold_redis_backup
+    restart: unless-stopped
+    command: >
+      sh -c "crond -f & 
+             mkdir -p /backups &&
+             echo '0 2 * * * redis-cli -h redis SAVE && cp /data/dump.rdb /backups/redis-dump-$$(date +\\%Y\\%m\\%d\\%H\\%M\\%S).rdb && find /backups -name \"redis-dump-*.rdb\" -mtime +7 -delete' > /etc/crontabs/root &&
+             tail -f /dev/null"
+    volumes:
+      - redis_backups:/backups
+      - ./scripts/redis-restore.sh:/scripts/redis-restore.sh:ro
+    networks:
+      - backup_network
+    depends_on:
+      - redis
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # S3 backup sync service
+  s3-backup-sync:
+    image: amazon/aws-cli:latest
+    container_name: melligold_s3_sync
+    restart: unless-stopped
+    volumes:
+      - postgres_backups:/backups/postgres:ro
+      - redis_backups:/backups/redis:ro
+      - ./scripts/backup-sync.sh:/scripts/backup-sync.sh:ro
+      - ./logs/backups:/logs
+    environment:
+      # AWS credentials
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      AWS_DEFAULT_REGION: ${AWS_REGION:-us-east-1}
+      # S3 bucket configuration
+      S3_BUCKET: ${S3_BACKUP_BUCKET:-melligold-backups}
+      S3_PREFIX: ${S3_BACKUP_PREFIX:-backups/production}
+      # Schedule settings
+      BACKUP_INTERVAL_SECONDS: 86400  # 24 hours
+      # Checksum verification
+      VERIFY_CHECKSUM: "true"
+    command: ["/bin/sh", "-c", "chmod +x /scripts/backup-sync.sh && /scripts/backup-sync.sh"]
+    networks:
+      - backup_network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Restore verification service (runs once a month to verify backups are restorable)
+  backup-verification:
+    image: alpine:latest
+    container_name: melligold_backup_verification
+    restart: unless-stopped
+    volumes:
+      - postgres_backups:/backups/postgres:ro
+      - redis_backups:/backups/redis:ro
+      - ./scripts/verify-restore.sh:/scripts/verify-restore.sh:ro
+      - ./logs/backups:/logs
+    environment:
+      # Connection settings for test restore
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-melligold}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_HOST: redis
+      # Notification settings
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL}
+      # Verification frequency (first day of the month at 3 AM UTC)
+      VERIFICATION_SCHEDULE: "0 3 1 * *"
+      # Test database name (for restore testing)
+      TEST_DB_NAME: "backup_verification_test"
+    command: >
+      sh -c "apk add --no-cache postgresql-client redis curl &&
+             echo '${VERIFICATION_SCHEDULE} /scripts/verify-restore.sh >> /logs/verification.log 2>&1' > /etc/crontabs/root &&
+             chmod +x /scripts/verify-restore.sh &&
+             crond -f"
+    networks:
+      - backup_network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    depends_on:
+      - db
+      - redis
+
+# Volumes for storing backups
+volumes:
+  postgres_backups:
+    driver: local
+  redis_backups:
+    driver: local
+
+# Network configuration
+networks:
+  backup_network:
+    driver: bridge
+    external:
+      name: melligold_backend_network
+
+# Support scripts to be created:
+# 
+# 1. /scripts/backup-sync.sh - Script to sync backups to S3 with checksums
+# 2. /scripts/backup-verification.sh - Script to verify backup integrity
+# 3. /scripts/redis-restore.sh - Script to restore Redis data 
+# 4. /scripts/verify-restore.sh - Script to perform test restores and verify data 

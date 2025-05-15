@@ -12,6 +12,7 @@ import hmac
 import hashlib
 import secrets
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Dict, List, Optional, Union
 from fastapi import APIRouter, Depends, HTTPException, Query, status, BackgroundTasks
 from pydantic import BaseModel, Field, validator
@@ -34,7 +35,7 @@ router = APIRouter(prefix="/transactions", tags=["transactions"])
 # Pydantic models for request and response
 class TransactionBase(BaseModel):
     """Base model for all transactions"""
-    amount: float = Field(..., gt=0, description="Transaction amount (must be positive)")
+    amount: Decimal = Field(..., gt=0, description="Transaction amount (must be positive)")
     currency: str = Field(..., description="Currency code (e.g., IRT, XAU)")
     description: Optional[str] = Field(None, description="Transaction description")
 
@@ -76,7 +77,7 @@ class TransactionResponse(BaseModel):
     id: int
     user_id: int
     transaction_type: str
-    amount: float
+    amount: Decimal
     currency: str
     status: str
     description: Optional[str]
@@ -86,6 +87,11 @@ class TransactionResponse(BaseModel):
     order_id: Optional[int]
     created_at: datetime
     updated_at: datetime
+    
+    class Config:
+        json_encoders = {
+            Decimal: lambda v: float(v)
+        }
 
 
 class TransactionsResponse(BaseModel):

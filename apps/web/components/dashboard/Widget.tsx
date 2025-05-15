@@ -9,6 +9,9 @@ import { Button } from '@/components/ui/button';
 import { WidgetSettings } from './WidgetSettings';
 import { MarketTrendsWidget } from './widgets/MarketTrendsWidget';
 import { NotificationsWidget } from './widgets/NotificationsWidget';
+import { PortfolioChartWidget } from '../widgets/PortfolioChart';
+import { RecentTransactionsWidget } from '../widgets/RecentTransactions';
+import { WalletSummaryWidget } from '../widgets/WalletSummary';
 
 interface WidgetProps {
   widget: {
@@ -46,6 +49,8 @@ export function Widget({ widget, isEditing, onRemove, onSettingsUpdate }: Widget
         return widget.settings?.title || 'امتیازات';
       case 'recentTransactions':
         return widget.settings?.title || 'تراکنش‌های اخیر';
+      case 'walletSummary':
+        return widget.settings?.title || 'خلاصه موجودی طلا';
       default:
         return widget.settings?.title || 'ابزارک';
     }
@@ -67,6 +72,14 @@ export function Widget({ widget, isEditing, onRemove, onSettingsUpdate }: Widget
         return <MarketTrendsWidget />;
       case 'notifications':
         return <NotificationsWidget />;
+      case 'portfolioChart':
+        return <PortfolioChartWidget widget={widget} />;
+      case 'recentTransactions':
+        return <RecentTransactionsWidget widget={widget} />;
+      case 'irtWallet':
+      case 'goldWallet':
+      case 'walletSummary':
+        return <WalletSummaryWidget widget={widget} />;
       // Other widget types will be rendered based on the widgets defined in the page components
       default:
         return (

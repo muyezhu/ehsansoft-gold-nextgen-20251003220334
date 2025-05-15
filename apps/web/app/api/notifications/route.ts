@@ -1,7 +1,10 @@
+/**
+ * API route to fetch notifications
+ * Used as a fallback when WebSocket notification feed is unavailable
+ */
+
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
-import { prisma } from '@/lib/db';
+import { cookies } from 'next/headers';
 import {
   getUserNotifications,
   getUnreadCount,
@@ -11,71 +14,86 @@ import {
   NotificationType
 } from '@/lib/notifications/service';
 
-/**
- * GET /api/notifications
- * Retrieve notifications for the authenticated user
- * Used as a fallback when WebSockets are not available
- */
-export async function GET(req: NextRequest) {
-  try {
-    const session = await getServerSession(authOptions);
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
+
+interface Notification {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  timestamp: string;
+  read: boolean;
+  link?: string;
+}
+
+    // Get auth token from cookie
+    const cookieStore = cookies();
+    const token = cookieStore.get('auth-token')?.value;
+  
+    if (!token) {
+    return NextResponse.json(
+        { error: 'Unauthorized' },
+      { status: 401 }
+    );
+  }
+  
+    // Get request body
+    const data = await request.json();
+
     
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: 'Authentication required' },
-        { status: 401 }
-      );
+    // Get query parameters
+    const searchParams = request.nextUrl.searchParams;
+    const limit = searchParams.get('limit') || '20';
+    const offset = searchParams.get('offset') || '0';
+    const unreadOnly = searchParams.get('unread') === 'true';
+    
+    // Construct URL to backend API
+    let url = `${API_URL}/user/notifications?limit=${limit}&offset=${offset}`;
+    if (unreadOnly) {
+      url += '&unread=true';
     }
     
-    const userId = session.user.id;
-    
-    // Get limit from query params (default to 50)
-    const url = new URL(req.url);
-    const limit = parseInt(url.searchParams.get('limit') || '50', 10);
-    const onlyUnread = url.searchParams.get('unread') === 'true';
-    
-    // Get notifications for the user
-    const notifications = await prisma.notification.findMany({
-      where: {
-        userId,
-        ...(onlyUnread && { read: false }),
+    // Fetch data from backend
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
       },
-      orderBy: {
-        createdAt: 'desc',
-      },
-      take: Math.min(limit, 100), // Cap at 100 to prevent abuse
+      next: { revalidate: 10 }, // Cache for 10 seconds
     });
     
-    // Format notifications for client
-    const formattedNotifications = notifications.map(notification => ({
-      id: notification.id,
-      type: notification.type,
-      title: notification.title,
-      message: notification.message,
-      timestamp: notification.createdAt.toISOString(),
-      read: notification.read,
-      link: notification.link || undefined,
-      data: notification.data ? JSON.parse(notification.data) : undefined,
-    }));
+    if (!response.ok) {
+      throw new Error(`Backend API error: ${response.status} ${response.statusText}`);
+    }
     
-    // Get unread count
-    const unreadCount = onlyUnread 
-      ? formattedNotifications.length 
-      : await prisma.notification.count({
-          where: {
-            userId,
-            read: false,
-          },
-        });
+    // Parse the data
+    const data = await response.json();
     
-    return NextResponse.json({
-      notifications: formattedNotifications,
-      unreadCount,
-    });
+    // Ensure the data is an array of notifications
+    const notifications: Notification[] = Array.isArray(data) 
+      ? data 
+      : data.notifications || [];
+    
+    // Add the fallback flag to indicate this is from REST API not WebSocket
+    const result = {
+      notifications,
+      fallback: true,
+      timestamp: new Date().toISOString()
+    };
+    
+    return NextResponse.json(result);
   } catch (error) {
     console.error('Error fetching notifications:', error);
+    
+    // Return a graceful error response
     return NextResponse.json(
-      { error: 'Failed to fetch notifications' },
+      { 
+        error: 'Failed to fetch notifications',
+        message: error instanceof Error ? error.message : 'Unknown error',
+        fallback: true,
+        notifications: [] 
+      },
       { status: 500 }
     );
   }
@@ -142,64 +160,65 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// Mark notification as read or delete a notification
+/**
+ * PATCH handler to mark notifications as read
+ */
 export async function PATCH(request: NextRequest) {
-  const session = await getServerSession(authOptions);
-  
-  if (!session?.user?.id) {
-    return NextResponse.json(
-      { error: 'Authentication required' },
-      { status: 401 }
-    );
-  }
-  
   try {
-    const { action, id, all = false, types } = await request.json();
+    // Get auth token from cookie
+    const cookieStore = cookies();
+    const token = cookieStore.get('auth-token')?.value;
     
-    if (!action) {
+    if (!token) {
       return NextResponse.json(
-        { error: 'Action is required' },
+        { error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+    
+    // Get request body
+    const data = await request.json();
+    
+    if (!data.notificationId && !data.markAll) {
+      return NextResponse.json(
+        { error: 'Missing required fields' },
         { status: 400 }
       );
     }
     
-    // Handle different actions
-    switch (action) {
-      case 'markAsRead':
-        if (all) {
-          await markAllAsRead(session.user.id, { types });
-          return NextResponse.json({ success: true, message: 'All notifications marked as read' });
-        } else if (id) {
-          await markAsRead(id, session.user.id);
-          return NextResponse.json({ success: true, message: 'Notification marked as read' });
-        } else {
-          return NextResponse.json(
-            { error: 'Notification ID is required when not marking all as read' },
-            { status: 400 }
-          );
-        }
-        
-      case 'delete':
-        if (!id) {
-          return NextResponse.json(
-            { error: 'Notification ID is required' },
-            { status: 400 }
-          );
-        }
-        
-        await deleteNotification(id, session.user.id);
-        return NextResponse.json({ success: true, message: 'Notification deleted' });
-        
-      default:
-        return NextResponse.json(
-          { error: 'Invalid action' },
-          { status: 400 }
-        );
+    // Construct URL to backend API
+    const url = data.markAll
+      ? `${API_URL}/user/notifications/mark-all-read`
+      : `${API_URL}/user/notifications/${data.notificationId}/read`;
+    
+    // Send request to backend
+    const response = await fetch(url, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify(data),
+    });
+    
+    if (!response.ok) {
+      throw new Error(`Backend API error: ${response.status} ${response.statusText}`);
     }
+    
+    // Return success response
+    return NextResponse.json({ 
+      success: true, 
+      message: data.markAll ? 'All notifications marked as read' : 'Notification marked as read'
+    });
   } catch (error) {
-    console.error('Error updating notification:', error);
+    console.error('Error updating notifications:', error);
+    
+    // Return a graceful error response
     return NextResponse.json(
-      { error: 'Failed to update notification' },
+      { 
+        error: 'Failed to update notifications',
+        message: error instanceof Error ? error.message : 'Unknown error'
+      },
       { status: 500 }
     );
   }

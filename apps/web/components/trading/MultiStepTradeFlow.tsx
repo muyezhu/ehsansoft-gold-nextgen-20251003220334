@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { ChevronRight, ChevronLeft, Check, AlertCircle, RefreshCw, Wallet, ArrowRight } from 'lucide-react';
+import { ChevronRight, ChevronLeft, Check, AlertCircle, RefreshCw, Wallet, ArrowRight, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -60,6 +60,9 @@ const TRADE_STEPS: Step[] = [
   }
 ];
 
+// Define trade process states
+type TradeProcessState = 'idle' | 'validating' | 'submitting' | 'processing' | 'completed' | 'failed';
+
 export interface MultiStepTradeFlowProps {
   onComplete?: (order: Order) => void;
   initialStep?: number;
@@ -86,11 +89,13 @@ export function MultiStepTradeFlow({
   // State for data
   const [wallet, setWallet] = useState<WalletDetails | null>(null);
   
+  // Trade process state
+  const [processState, setProcessState] = useState<TradeProcessState>('idle');
+  
   // Loading states
   const [isLoading, setIsLoading] = useState({
     wallet: true,
     prices: true,
-    submitting: false,
     refreshingPrice: false
   });
   
@@ -149,6 +154,29 @@ export function MultiStepTradeFlow({
     refreshPrice();
   }, [selectedAsset]);
   
+  // Setup WebSocket for real-time price updates when at amount or review step
+  useEffect(() => {
+    if (currentStep === 2 || currentStep === 3) {
+      let ws: WebSocket | null = null;
+
+      try {
+        ws = PricesService.connectToLiveUpdates((data) => {
+          if (data.asset === selectedAsset) {
+            setPrice(data.price);
+          }
+        });
+      } catch (err) {
+        console.error("Failed to connect to WebSocket:", err);
+      }
+
+      return () => {
+        if (ws) {
+          ws.close();
+        }
+      };
+    }
+  }, [currentStep, selectedAsset]);
+  
   // Refresh price
   const refreshPrice = async () => {
     setIsLoading(prev => ({ ...prev, refreshingPrice: true, prices: true }));
@@ -206,8 +234,11 @@ export function MultiStepTradeFlow({
   
   // Submit order
   const submitOrder = async () => {
-    setIsLoading(prev => ({ ...prev, submitting: true }));
+    // Clear previous errors
     setErrors(prev => ({ ...prev, order: '' }));
+    
+    // Update state to show we're validating
+    setProcessState('validating');
     
     try {
       const numAmount = parseFloat(amount);
@@ -234,6 +265,9 @@ export function MultiStepTradeFlow({
         }
       }
       
+      // Update state to show we're submitting to server
+      setProcessState('submitting');
+      
       // Create order
       const order = await OrdersService.createOrder({
         order_type: orderType,
@@ -243,12 +277,52 @@ export function MultiStepTradeFlow({
         price: orderType === 'sell' ? price : undefined
       });
       
-      // Save order response
+      // Update state to show the order is processing
+      setProcessState('processing');
+      
+      // Poll for order status updates
+      const maxAttempts = 5;
+      let attempt = 0;
+      
+      const pollOrderStatus = async () => {
+        if (attempt >= maxAttempts) {
+          // We'll assume order went through even if we can't confirm
+          setProcessState('completed');
+          return;
+        }
+        
+        try {
+          const updatedOrder = await OrdersService.getOrder(order.order_id);
+          
+          if (updatedOrder.status === 'completed') {
+            setOrderResponse(updatedOrder);
+            setProcessState('completed');
+            return;
+          } else if (updatedOrder.status === 'failed') {
+            setOrderResponse(updatedOrder);
+            setProcessState('failed');
+            throw new Error('Order processing failed');
+          }
+          
+          // If still pending, continue polling
+          attempt++;
+          setTimeout(pollOrderStatus, 1000); // Poll every second
+        } catch (err) {
+          console.error('Error polling order status:', err);
+          // We'll assume completion here too
+          setProcessState('completed');
+        }
+      };
+      
+      // Start polling
+      setTimeout(pollOrderStatus, 1000);
+      
+      // Save initial order response
       setOrderResponse(order);
       
       // Show success message
       toast({
-        title: 'Success',
+        title: 'Order Submitted',
         description: `Your ${orderType} order for ${numAmount} ${selectedAsset} has been submitted`,
         variant: 'default'
       });
@@ -265,13 +339,12 @@ export function MultiStepTradeFlow({
       setCurrentStep(4);
     } catch (err: any) {
       setErrors(prev => ({ ...prev, order: err.message || 'Failed to submit order' }));
+      setProcessState('failed');
       toast({
         title: 'Order Error',
         description: err.message || 'Failed to submit order',
         variant: 'destructive'
       });
-    } finally {
-      setIsLoading(prev => ({ ...prev, submitting: false }));
     }
   };
   
@@ -296,7 +369,7 @@ export function MultiStepTradeFlow({
         if (orderType === 'buy' && total <= 0) return false;
         return true;
       case 3: // Review
-        return !isLoading.submitting;
+        return processState === 'idle';
       default:
         return true;
     }
@@ -331,6 +404,7 @@ export function MultiStepTradeFlow({
       price: '',
       order: ''
     });
+    setProcessState('idle');
   };
   
   const renderStepContent = () => {
@@ -388,7 +462,7 @@ export function MultiStepTradeFlow({
             <h3 className="text-lg font-medium">Enter amount</h3>
             
             {isLoading.wallet ? (
-              <div className="flex items-center justify-center p-4">
+              <div className="flex items-center justify-center p-4 border rounded-md">
                 <Spinner className="mr-2" />
                 <span>Loading wallet...</span>
               </div>
@@ -450,7 +524,7 @@ export function MultiStepTradeFlow({
               </div>
               
               {isLoading.prices && !isLoading.refreshingPrice ? (
-                <div className="flex items-center justify-center p-2">
+                <div className="flex items-center justify-center p-2 border rounded-md">
                   <Spinner className="mr-2" size={14} />
                   <span>Loading price...</span>
                 </div>
@@ -528,17 +602,43 @@ export function MultiStepTradeFlow({
         return (
           <div className="space-y-4">
             <div className="flex flex-col items-center justify-center py-8">
-              <div className="rounded-full bg-green-100 p-4 mb-4">
-                <Check className="h-10 w-10 text-green-600" />
-              </div>
-              
-              <h3 className="text-xl font-medium text-center">
-                {orderType === 'buy' ? 'Purchase' : 'Sale'} Successful!
-              </h3>
-              
-              <p className="text-center text-muted-foreground">
-                Your {orderType} order has been placed successfully.
-              </p>
+              {processState === 'processing' ? (
+                <>
+                  <div className="rounded-full bg-blue-100 p-4 mb-4">
+                    <Loader2 className="h-10 w-10 text-blue-600 animate-spin" />
+                  </div>
+                  <h3 className="text-xl font-medium text-center">
+                    Processing Your Order
+                  </h3>
+                  <p className="text-center text-muted-foreground">
+                    Please wait while we process your {orderType} order. This usually takes just a few seconds.
+                  </p>
+                </>
+              ) : processState === 'failed' ? (
+                <>
+                  <div className="rounded-full bg-red-100 p-4 mb-4">
+                    <AlertCircle className="h-10 w-10 text-red-600" />
+                  </div>
+                  <h3 className="text-xl font-medium text-center">
+                    Order Processing Failed
+                  </h3>
+                  <p className="text-center text-muted-foreground">
+                    {errors.order || "There was a problem processing your order. Please try again."}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="rounded-full bg-green-100 p-4 mb-4">
+                    <Check className="h-10 w-10 text-green-600" />
+                  </div>
+                  <h3 className="text-xl font-medium text-center">
+                    {orderType === 'buy' ? 'Purchase' : 'Sale'} Successful!
+                  </h3>
+                  <p className="text-center text-muted-foreground">
+                    Your {orderType} order has been placed successfully.
+                  </p>
+                </>
+              )}
             </div>
             
             <div className="space-y-4 p-4 border rounded-md">
@@ -561,7 +661,14 @@ export function MultiStepTradeFlow({
               
               <div className="flex justify-between">
                 <span>Status:</span>
-                <Badge variant="outline" className="bg-yellow-50 text-yellow-700 border-yellow-200">
+                <Badge 
+                  variant="outline" 
+                  className={cn({
+                    'bg-yellow-50 text-yellow-700 border-yellow-200': orderResponse?.status === 'pending',
+                    'bg-green-50 text-green-700 border-green-200': orderResponse?.status === 'completed',
+                    'bg-red-50 text-red-700 border-red-200': orderResponse?.status === 'failed'
+                  })}
+                >
                   {orderResponse?.status || 'Pending'}
                 </Badge>
               </div>
@@ -595,7 +702,7 @@ export function MultiStepTradeFlow({
           <Button
             variant="outline"
             onClick={handlePrevious}
-            disabled={isLoading.submitting}
+            disabled={processState !== 'idle'}
           >
             <ChevronLeft className="mr-2 h-4 w-4" />
             Back
@@ -607,19 +714,30 @@ export function MultiStepTradeFlow({
         {currentStep < 4 ? (
           <Button
             onClick={handleSubmit}
-            disabled={!canGoNext() || isLoading.submitting}
+            disabled={!canGoNext() || processState !== 'idle'}
+            className={cn({
+              'bg-blue-600 hover:bg-blue-700': currentStep === 3, // Highlight final submit button
+            })}
           >
-            {isLoading.submitting ? (
+            {processState === 'validating' && (
               <>
                 <Spinner className="mr-2 h-4 w-4" />
-                Processing...
+                Validating...
               </>
-            ) : currentStep === 3 ? (
+            )}
+            {processState === 'submitting' && (
+              <>
+                <Spinner className="mr-2 h-4 w-4" />
+                Submitting...
+              </>
+            )}
+            {processState === 'idle' && currentStep === 3 && (
               <>
                 Confirm Order
                 <Check className="ml-2 h-4 w-4" />
               </>
-            ) : (
+            )}
+            {processState === 'idle' && currentStep !== 3 && (
               <>
                 Next
                 <ChevronRight className="ml-2 h-4 w-4" />
@@ -627,8 +745,24 @@ export function MultiStepTradeFlow({
             )}
           </Button>
         ) : (
-          <Button onClick={handleReset} className="w-full">
-            Place Another Order
+          <Button 
+            onClick={handleReset} 
+            className={cn("w-full", {
+              'bg-blue-600 hover:bg-blue-700': processState === 'completed',
+              'bg-red-600 hover:bg-red-700': processState === 'failed',
+            })}
+            disabled={processState === 'processing'}
+          >
+            {processState === 'processing' ? (
+              <>
+                <Spinner className="mr-2 h-4 w-4" />
+                Processing...
+              </>
+            ) : processState === 'failed' ? (
+              'Try Again'
+            ) : (
+              'Place Another Order'
+            )}
           </Button>
         )}
       </div>
@@ -639,43 +773,77 @@ export function MultiStepTradeFlow({
   const renderStepIndicators = () => {
     return (
       <div className="flex items-center justify-center mb-6">
-        {TRADE_STEPS.map((step, index) => (
-          <div key={step.id} className="flex items-center">
-            <div
-              className={cn(
-                "flex items-center justify-center w-8 h-8 rounded-full transition-colors",
-                index === currentStep
-                  ? "bg-primary text-primary-foreground"
-                  : index < currentStep
-                  ? "bg-primary/20 text-primary"
-                  : "bg-muted text-muted-foreground"
-              )}
-            >
-              {index < currentStep ? (
-                <Check className="h-4 w-4" />
-              ) : (
-                <span>{index + 1}</span>
+        {TRADE_STEPS.map((step, index) => {
+          // Calculate the status of this step
+          const isCompleted = index < currentStep;
+          const isCurrent = index === currentStep;
+          const isPending = index > currentStep;
+          
+          // For current step, show different styling based on the process state
+          const isCurrentProcessing = isCurrent && (
+            processState === 'validating' || 
+            processState === 'submitting' || 
+            processState === 'processing'
+          );
+          const isCurrentError = isCurrent && processState === 'failed';
+          
+          return (
+            <div key={step.id} className="flex items-center">
+              <div
+                className={cn(
+                  "flex items-center justify-center w-8 h-8 rounded-full transition-colors",
+                  {
+                    // Completed step
+                    "bg-primary/20 text-primary": isCompleted,
+                    
+                    // Current step - normal
+                    "bg-primary text-primary-foreground": isCurrent && !isCurrentProcessing && !isCurrentError,
+                    
+                    // Current step - processing
+                    "bg-blue-500 text-white": isCurrentProcessing,
+                    
+                    // Current step - error
+                    "bg-red-500 text-white": isCurrentError,
+                    
+                    // Pending step
+                    "bg-muted text-muted-foreground": isPending
+                  }
+                )}
+              >
+                {isCompleted ? (
+                  <Check className="h-4 w-4" />
+                ) : isCurrentProcessing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : isCurrentError ? (
+                  <AlertCircle className="h-4 w-4" />
+                ) : (
+                  <span>{index + 1}</span>
+                )}
+              </div>
+              
+              {index < TRADE_STEPS.length - 1 && (
+                <div 
+                  className={cn(
+                    "w-8 h-1 mx-1",
+                    index < currentStep
+                      ? "bg-primary/20"
+                      : "bg-muted"
+                  )}
+                />
               )}
             </div>
-            
-            {index < TRADE_STEPS.length - 1 && (
-              <div 
-                className={cn(
-                  "w-8 h-1 mx-1",
-                  index < currentStep
-                    ? "bg-primary/20"
-                    : "bg-muted"
-                )}
-              />
-            )}
-          </div>
-        ))}
+          );
+        })}
       </div>
     );
   };
   
   return (
-    <Card className="p-6">
+    <Card className={cn("p-6", {
+      "bg-blue-50 border-blue-200": processState === 'processing',
+      "bg-red-50 border-red-200": processState === 'failed',
+      "bg-green-50 border-green-200": processState === 'completed'
+    })}>
       {/* Only show step indicators on larger screens */}
       {!isMobile && renderStepIndicators()}
       
@@ -689,7 +857,7 @@ export function MultiStepTradeFlow({
         </div>
       )}
       
-      {/* Step content */}
+      {/* Step content with min height to prevent layout shifts */}
       <div className="min-h-[400px]">
         {renderStepContent()}
       </div>

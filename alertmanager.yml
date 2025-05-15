@@ -1,32 +1,84 @@
 global:
   resolve_timeout: 5m
   # Slack configuration
-  slack_api_url: 'https://hooks.slack.com/services/XXXXXXXXX/XXXXXXXXX/XXXXXXXXXXXXXXXXXXXXXXXX'
+  slack_api_url: '${SLACK_WEBHOOK_URL}'
+  # SMTP configuration for email alerts
+  smtp_from: 'alertmanager@melligold.com'
+  smtp_smarthost: '${SMTP_SERVER}:587'
+  smtp_auth_username: '${SMTP_USERNAME}'
+  smtp_auth_password: '${SMTP_PASSWORD}'
+  smtp_require_tls: true
 
+# Template files containing alert descriptions and formatting
+templates:
+  - '/etc/alertmanager/template/*.tmpl'
+
+# Main routing tree
 route:
-  group_by: ['alertname', 'instance', 'severity']
+  # The first-level route - default receiver
+  receiver: 'operations-slack'
+  group_by: ['alertname', 'instance', 'job']
   group_wait: 30s
   group_interval: 5m
   repeat_interval: 12h
-  receiver: 'team-slack'
+  
+  # Child routes for more specific routing
   routes:
+    # Route critical alerts to both Slack and email
     - match:
         severity: critical
-      receiver: 'team-slack-critical'
+      receiver: 'critical-alerts'
       continue: true
+      
+    # Route database-related alerts to DB team
+    - match:
+        domain: database
+      receiver: 'database-team'
+      group_by: ['alertname', 'instance', 'severity']
+      
+    # Route financial alerts to the risk and finance teams
+    - match:
+        domain: finance
+      receiver: 'finance-team'
+      group_by: ['alertname', 'severity']
+      
+    # Route risk-related alerts to the risk team
+    - match:
+        domain: risk
+      receiver: 'risk-team'
+      group_by: ['alertname', 'severity']
+      
+    # Route payment-related alerts to the payment team
+    - match:
+        domain: payments
+      receiver: 'payment-team'
+      group_by: ['alertname', 'severity']
+      
+    # Route compliance alerts to the compliance team
+    - match:
+        domain: compliance
+      receiver: 'compliance-team'
+      group_by: ['alertname', 'severity']
+      
+    # Route warning alerts to general monitoring channel
     - match:
         severity: warning
-      receiver: 'team-slack'
+      receiver: 'operations-slack'
+      group_by: ['alertname', 'severity']
 
+# This section defines rules for muting certain alerts when others are firing
 inhibit_rules:
+  # Inhibit warning alerts if there's a critical alert for the same entity
   - source_match:
       severity: critical
     target_match:
       severity: warning
     equal: ['alertname', 'instance']
 
+# All notification receivers
 receivers:
-  - name: 'team-slack'
+  # Default operational alerts channel
+  - name: 'operations-slack'
     slack_configs:
       - channel: '#monitoring'
         send_resolved: true
@@ -34,16 +86,18 @@ receivers:
         title_link: 'https://prometheus.melligold.com/alerts'
         text: '{{ template "slack.default.text" . }}'
         footer: 'MelliGold Monitoring'
+        color: '{{ if eq .Status "firing" }}warning{{ else }}good{{ end }}'
         actions:
           - type: button
             text: 'View in Grafana'
             url: 'https://grafana.melligold.com/d/xxxx/melligold-overview'
 
-  - name: 'team-slack-critical'
+  # Critical alerts receiver (Slack + Email)
+  - name: 'critical-alerts'
     slack_configs:
       - channel: '#incidents'
         send_resolved: true
-        title: '{{ template "slack.default.title" . }}'
+        title: '🚨 {{ template "slack.default.title" . }}'
         title_link: 'https://prometheus.melligold.com/alerts'
         text: '{{ template "slack.default.text" . }}'
         footer: 'MelliGold Monitoring - CRITICAL ALERT'
@@ -51,4 +105,89 @@ receivers:
         actions:
           - type: button
             text: 'View in Grafana'
-            url: 'https://grafana.melligold.com/d/xxxx/melligold-overview' 
+            url: 'https://grafana.melligold.com/d/xxxx/melligold-overview'
+    email_configs:
+      - to: 'oncall@melligold.com, alerts@melligold.com'
+        send_resolved: true
+        html: '{{ template "email.default.html" . }}'
+        headers:
+          subject: '🚨 [CRITICAL] {{ .CommonLabels.alertname }}'
+
+  # Database team alerts
+  - name: 'database-team'
+    slack_configs:
+      - channel: '#db-ops'
+        send_resolved: true
+        title: '{{ template "slack.default.title" . }}'
+        title_link: 'https://grafana.melligold.com/d/xxxx/database-metrics'
+        text: '{{ template "slack.default.text" . }}'
+        footer: 'MelliGold Database Monitoring'
+        color: '{{ if eq .Status "firing" }}{{ if eq .CommonLabels.severity "critical" }}danger{{ else }}warning{{ end }}{{ else }}good{{ end }}'
+    email_configs:
+      - to: 'db-team@melligold.com'
+        send_resolved: true
+        html: '{{ template "email.database.html" . }}'
+        headers:
+          subject: '[{{ .CommonLabels.severity | toUpper }}] Database Alert: {{ .CommonLabels.alertname }}'
+
+  # Finance team alerts
+  - name: 'finance-team'
+    slack_configs:
+      - channel: '#finance-alerts'
+        send_resolved: true
+        title: '{{ template "slack.finance.title" . }}'
+        title_link: 'https://grafana.melligold.com/d/xxxx/financial-metrics'
+        text: '{{ template "slack.finance.text" . }}'
+        footer: 'MelliGold Financial Monitoring'
+        color: '{{ if eq .Status "firing" }}{{ if eq .CommonLabels.severity "critical" }}danger{{ else }}warning{{ end }}{{ else }}good{{ end }}'
+    email_configs:
+      - to: 'finance@melligold.com'
+        send_resolved: true
+        html: '{{ template "email.finance.html" . }}'
+        headers:
+          subject: '[{{ .CommonLabels.severity | toUpper }}] Financial Alert: {{ .CommonLabels.alertname }}'
+
+  # Risk team alerts
+  - name: 'risk-team'
+    slack_configs:
+      - channel: '#risk-management'
+        send_resolved: true
+        title: '{{ template "slack.risk.title" . }}'
+        title_link: 'https://grafana.melligold.com/d/xxxx/risk-metrics'
+        text: '{{ template "slack.risk.text" . }}'
+        footer: 'MelliGold Risk Monitoring'
+        color: '{{ if eq .Status "firing" }}{{ if eq .CommonLabels.severity "critical" }}danger{{ else }}warning{{ end }}{{ else }}good{{ end }}'
+    email_configs:
+      - to: 'risk@melligold.com'
+        send_resolved: true
+        html: '{{ template "email.risk.html" . }}'
+        headers:
+          subject: '[{{ .CommonLabels.severity | toUpper }}] Risk Alert: {{ .CommonLabels.alertname }}'
+
+  # Payment team alerts
+  - name: 'payment-team'
+    slack_configs:
+      - channel: '#payment-ops'
+        send_resolved: true
+        title: '{{ template "slack.payment.title" . }}'
+        title_link: 'https://grafana.melligold.com/d/xxxx/payment-metrics'
+        text: '{{ template "slack.payment.text" . }}'
+        footer: 'MelliGold Payment Processing Monitoring'
+        color: '{{ if eq .Status "firing" }}{{ if eq .CommonLabels.severity "critical" }}danger{{ else }}warning{{ end }}{{ else }}good{{ end }}'
+
+  # Compliance team alerts
+  - name: 'compliance-team'
+    slack_configs:
+      - channel: '#compliance'
+        send_resolved: true
+        title: '{{ template "slack.compliance.title" . }}'
+        title_link: 'https://grafana.melligold.com/d/xxxx/compliance-metrics'
+        text: '{{ template "slack.compliance.text" . }}'
+        footer: 'MelliGold Compliance Monitoring'
+        color: '{{ if eq .Status "firing" }}{{ if eq .CommonLabels.severity "critical" }}danger{{ else }}warning{{ end }}{{ else }}good{{ end }}'
+    email_configs:
+      - to: 'compliance@melligold.com'
+        send_resolved: true
+        html: '{{ template "email.compliance.html" . }}'
+        headers:
+          subject: '[{{ .CommonLabels.severity | toUpper }}] Compliance Alert: {{ .CommonLabels.alertname }}' 

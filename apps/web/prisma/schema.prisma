@@ -8,8 +8,60 @@ model User {
   twoFactorBackups     TwoFactorBackup[]
   twoFactorRecoveryCodes String[]
   twoFactorLastVerified DateTime?
+  
+  // Non-sensitive user data
+  username      String?   @unique
+  is_active     Boolean   @default(true)
+  language      String?   @default("en-US")
+  
+  // Financial relations
+  wallets              Wallet[]
+  transactions         Transaction[]
+  orders               Order[]
+  autoOrders           AutoOrder[]
+  
+  // Relation to UserProfile for PII data
+  profile             UserProfile?
 
   // ... existing relations ...
+}
+
+// User profile for storing encrypted PII (Personally Identifiable Information)
+model UserProfile {
+  id                String    @id @default(cuid())
+  userId            String    @unique
+  
+  // Encrypted PII data using pgcrypto
+  // Stored as encrypted text with pgp_sym_encrypt
+  fullName          String?   @db.Text // Encrypted
+  phoneNumber       String?   @db.Text // Encrypted
+  nationalId        String?   @db.Text // Encrypted (National ID number)
+  dateOfBirth       String?   @db.Text // Encrypted (stored as ISO date string)
+  address           String?   @db.Text // Encrypted
+  city              String?   @db.Text // Encrypted
+  postalCode        String?   @db.Text // Encrypted
+  country           String?   // ISO country code (not encrypted)
+  
+  // Financial settings (encrypted)
+  bankAccountNumber String?   @db.Text // Encrypted
+  bankIban          String?   @db.Text // Encrypted
+  
+  // KYC-related flags
+  isKycVerified     Boolean   @default(false)
+  kycLevel          Int       @default(0) // 0=none, 1=basic, 2=advanced
+  
+  // Financial limits
+  withdrawalLimit   Decimal   @default(1000.0) @db.Decimal(18, 8)  // Daily withdrawal limit
+  transactionLimit  Decimal   @default(10000.0) @db.Decimal(18, 8) // Single transaction limit
+  
+  // Timestamps
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  // Relation back to User
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("user_profiles")
 }
 
 model TwoFactorBackup {
@@ -42,4 +94,190 @@ enum TwoFactorMethod {
   APP
   SMS
   EMAIL
+}
+
+// Financial models
+enum CurrencyType {
+  XAU // Gold
+  IRT // Iranian Rial Toman
+  USD // US Dollar
+}
+
+// Wallet model - stores user balances for different currencies
+model Wallet {
+  id            String         @id @default(cuid())
+  userId        String
+  currency      CurrencyType
+  balance       Decimal        @db.Decimal(18, 8) // High precision for financial values
+  isActive      Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  
+  // Relations
+  user          User           @relation(fields: [userId], references: [id])
+  transactions  WalletTransaction[]
+  
+  @@unique([userId, currency])
+  @@index([userId])
+  @@index([currency])
+  @@map("wallets")
+  
+  // Check constraint to ensure balance is never negative
+  @@check(balance >= 0)
+}
+
+// Transaction types
+enum TransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  TRANSFER
+  ORDER_SETTLEMENT
+  REFUND
+  FEE
+  ADJUSTMENT
+}
+
+// Transaction status
+enum TransactionStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELED
+  REFUNDED
+}
+
+// Transaction model - records all financial movements
+model Transaction {
+  id                String            @id @default(cuid())
+  userId            String
+  transactionType   TransactionType
+  amount            Decimal           @db.Decimal(18, 8) // High precision for financial values
+  currency          CurrencyType
+  status            TransactionStatus @default(PENDING)
+  description       String?
+  referenceId       String?           @unique // External reference (e.g., payment processor ID)
+  paymentMethodId   String?
+  recipientId       String?
+  orderId           String?
+  signature         String?           // HMAC signature for security
+  metadata          Json?             // Additional transaction data
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  completedAt       DateTime?
+  
+  // Relations
+  user              User              @relation(fields: [userId], references: [id])
+  
+  @@index([userId])
+  @@index([transactionType])
+  @@index([status])
+  @@index([createdAt])
+  @@map("transactions")
+  
+  // Check constraint to ensure amount is positive
+  @@check(amount > 0)
+}
+
+// Wallet transaction for double-entry accounting
+model WalletTransaction {
+  id            String      @id @default(cuid())
+  walletId      String
+  userId        String
+  amount        Decimal     @db.Decimal(18, 8) // High precision for financial values
+  currency      CurrencyType
+  direction     String      // "in" or "out"
+  referenceId   String?
+  referenceType String?     // Type of the reference (e.g., "order", "deposit", "withdrawal")
+  description   String?
+  balanceAfter  Decimal     @db.Decimal(18, 8) // Balance after this transaction
+  createdAt     DateTime    @default(now())
+  
+  // Relations
+  wallet        Wallet      @relation(fields: [walletId], references: [id])
+  
+  @@index([walletId])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("wallet_transactions")
+  
+  // Check constraint to ensure amount is positive
+  @@check(amount > 0)
+}
+
+// Order types
+enum OrderType {
+  BUY
+  SELL
+}
+
+// Order status
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  CANCELED
+  FAILED
+  REJECTED
+}
+
+// Order model for buy/sell operations
+model Order {
+  id              String      @id @default(cuid())
+  userId          String
+  orderType       OrderType
+  asset           String      // Asset being traded (e.g., "GOLD")
+  quantity        Decimal     @db.Decimal(18, 8) // High precision for weight/quantity
+  price           Decimal     @db.Decimal(18, 8) // Price per unit
+  totalAmount     Decimal     @db.Decimal(18, 8) // Total order value
+  status          OrderStatus @default(PENDING)
+  paymentMethodId String?
+  walletAddress   String?     // For crypto withdrawals
+  metadata        Json?       // Additional order data
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  completedAt     DateTime?
+  
+  // Relations
+  user            User        @relation(fields: [userId], references: [id])
+  
+  @@index([userId])
+  @@index([status])
+  @@index([orderType])
+  @@index([createdAt])
+  @@map("orders")
+  
+  // Check constraints to ensure values are positive
+  @@check(quantity > 0)
+  @@check(price > 0)
+  @@check(totalAmount > 0)
+}
+
+// Automated recurring order settings
+model AutoOrder {
+  id              String      @id @default(cuid())
+  userId          String
+  orderType       OrderType
+  asset           String
+  amount          Decimal     @db.Decimal(18, 8) // Amount to spend (for buy) or quantity (for sell)
+  frequency       String      // daily, weekly, biweekly, monthly
+  isActive        Boolean     @default(true)
+  dayOfWeek       Int?        // 1-7 for weekly/biweekly (Monday is 1)
+  dayOfMonth      Int?        // 1-31 for monthly
+  lastExecuted    DateTime?
+  nextScheduled   DateTime?
+  failCount       Int         @default(0)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  
+  // Relations
+  user            User        @relation(fields: [userId], references: [id])
+  
+  @@index([userId])
+  @@index([isActive])
+  @@index([nextScheduled])
+  @@map("auto_orders")
+  
+  // Check constraint to ensure amount is positive
+  @@check(amount > 0)
 } 

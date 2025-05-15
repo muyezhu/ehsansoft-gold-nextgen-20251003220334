@@ -122,11 +122,21 @@ export default function AuditLogPage() {
       if (endDate) {
         params.append('endDate', endDate);
       }
-      
-      const response = await fetch(`/api/admin/audit-logs?${params.toString()}`);
-      
-      if (!response.ok) {
-        throw new Error('Failed to fetch audit logs');
+
+      // Try the endpoint from the task requirements first
+      let response;
+      try {
+        response = await fetch(`/api/admin/audit?${params.toString()}`);
+        if (!response.ok) {
+          throw new Error('Primary endpoint failed');
+        }
+      } catch (error) {
+        // Fall back to the existing endpoint
+        console.log('Falling back to legacy audit-logs endpoint');
+        response = await fetch(`/api/admin/audit-logs?${params.toString()}`);
+        if (!response.ok) {
+          throw new Error('Failed to fetch audit logs from both endpoints');
+        }
       }
       
       const data: AuditLogResponse = await response.json();
@@ -154,10 +164,20 @@ export default function AuditLogPage() {
   const verifyChain = async () => {
     setVerifyingChain(true);
     try {
-      const response = await fetch('/api/admin/audit-logs/verify-chain');
-      
-      if (!response.ok) {
-        throw new Error('Failed to verify audit log chain');
+      // Try the endpoint from the task requirements first
+      let response;
+      try {
+        response = await fetch('/api/admin/audit/verify-chain');
+        if (!response.ok) {
+          throw new Error('Primary endpoint failed');
+        }
+      } catch (error) {
+        // Fall back to the existing endpoint
+        console.log('Falling back to legacy verify-chain endpoint');
+        response = await fetch('/api/admin/audit-logs/verify-chain');
+        if (!response.ok) {
+          throw new Error('Failed to verify audit log chain from both endpoints');
+        }
       }
       
       const data = await response.json();

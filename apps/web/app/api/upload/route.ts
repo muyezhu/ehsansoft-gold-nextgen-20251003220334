@@ -1,78 +1,113 @@
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs';
-import { cookies } from 'next/headers';
-import { NextResponse } from 'next/server';
-import { Database } from '../../../lib/supabase/database.types';
+import { NextRequest, NextResponse } from 'next/server';
+import { join } from 'path';
+import { writeFile, mkdir } from 'fs/promises';
+import { existsSync } from 'fs';
+import { getSession } from '@/lib/auth';
+import { v4 as uuidv4 } from 'uuid';
 
-export async function POST(request: Request) {
-  const supabase = createRouteHandlerClient<Database>({ cookies });
-  
-  // Check if user is authenticated
-  const { data: { session } } = await supabase.auth.getSession();
-  
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+// Configure upload settings
+const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
+const UPLOAD_DIR = join(process.cwd(), 'public', 'uploads');
+const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+// Ensure the uploads directory exists
+const ensureUploadDir = async () => {
+  if (!existsSync(UPLOAD_DIR)) {
+    await mkdir(UPLOAD_DIR, { recursive: true });
   }
-  
-  const userId = session.user.id;
-  
+};
+
+export async function POST(request: NextRequest) {
   try {
-    // Parse the multipart form data
+    // Check authentication
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json(
+        { error: 'You must be logged in to upload files' },
+        { status: 401 }
+      );
+    }
+
+    // Ensure user has permission
+    if (session.user.role !== 'ADMIN' && session.user.role !== 'EDITOR') {
+      return NextResponse.json(
+        { error: 'You do not have permission to upload files' },
+        { status: 403 }
+      );
+    }
+
+    // Get form data
     const formData = await request.formData();
     const file = formData.get('file') as File;
-    
+
     if (!file) {
-      return NextResponse.json({ error: 'No file provided' }, { status: 400 });
-    }
-    
-    // Check file type
-    if (!['image/jpeg', 'image/png', 'application/pdf'].includes(file.type)) {
       return NextResponse.json(
-        { error: 'Invalid file type. Please upload JPEG, PNG, or PDF files only.' }, 
+        { error: 'No file provided' },
         { status: 400 }
       );
     }
-    
-    // Check file size (max 5MB)
-    if (file.size > 5 * 1024 * 1024) {
+
+    // Validate file type
+    if (!ALLOWED_TYPES.includes(file.type)) {
       return NextResponse.json(
-        { error: 'File size exceeds the 5MB limit.' }, 
+        { error: `Invalid file type. Accepted types: ${ALLOWED_TYPES.join(', ')}` },
         { status: 400 }
       );
     }
-    
+
+    // Validate file size
+    if (file.size > MAX_FILE_SIZE) {
+      return NextResponse.json(
+        { error: `File too large. Maximum size: ${MAX_FILE_SIZE / (1024 * 1024)}MB` },
+        { status: 400 }
+      );
+    }
+
     // Generate a unique filename
-    const timestamp = Date.now();
     const fileExtension = file.name.split('.').pop();
-    const fileName = `${userId}/receipts/${timestamp}.${fileExtension}`;
+    const fileName = `${uuidv4()}.${fileExtension}`;
+    const filePath = join(UPLOAD_DIR, fileName);
     
-    // Upload the file to Supabase Storage
-    const { data, error } = await supabase
-      .storage
-      .from('uploads')
-      .upload(fileName, file, {
-        cacheControl: '3600',
-        upsert: false
-      });
+    // Ensure upload directory exists
+    await ensureUploadDir();
+
+    // Get file buffer
+    const buffer = Buffer.from(await file.arrayBuffer());
     
-    if (error) {
-      console.error('Error uploading file:', error);
-      return NextResponse.json({ error: 'Failed to upload file' }, { status: 500 });
-    }
-    
-    // Get the public URL
-    const { data: { publicUrl } } = supabase
-      .storage
-      .from('uploads')
-      .getPublicUrl(fileName);
-    
+    // Save file
+    await writeFile(filePath, buffer);
+
+    // Generate public URL (in production, this would be a CDN URL)
+    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || '';
+    const publicUrl = `${baseUrl}/uploads/${fileName}`;
+
+    // TODO: In production, you would upload to a CDN like S3, Cloudinary, etc.
+    // and store the file metadata in the database
+
+    // For audit tracking
+    console.log(`User ${session.user.id} uploaded file: ${fileName}`);
+
     return NextResponse.json({
-      success: true,
-      fileUrl: publicUrl,
-      fileName: fileName
+      url: publicUrl,
+      fileName,
+      fileSize: file.size,
+      fileType: file.type
     });
-    
   } catch (error) {
-    console.error('Error handling file upload:', error);
-    return NextResponse.json({ error: 'Failed to process file upload' }, { status: 500 });
+    console.error('Error uploading file:', error);
+    return NextResponse.json(
+      { error: 'Failed to upload file' },
+      { status: 500 }
+    );
   }
+}
+
+export async function OPTIONS() {
+  return new NextResponse(null, {
+    status: 204,
+    headers: {
+      'Access-Control-Allow-Methods': 'POST',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    },
+  });
 } 

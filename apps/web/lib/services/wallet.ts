@@ -19,7 +19,7 @@ export interface Transaction {
   transaction_id: string;
   user_id: string;
   type: string;
-  amount: number;
+  amount: string;
   currency: string;
   status: string;
   created_at: string;

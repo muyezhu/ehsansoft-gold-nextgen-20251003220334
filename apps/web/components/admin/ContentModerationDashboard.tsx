@@ -156,7 +156,7 @@ const ContentModerationDashboard: React.FC = () => {
       const response = await fetch(`/api/admin/moderation?${params.toString()}`);
       
       if (!response.ok) {
-        throw new Error('Failed to fetch moderation items');
+        throw new Error(`Failed to fetch moderation items: ${response.status}`);
       }
       
       const data = await response.json();
@@ -234,14 +234,15 @@ const ContentModerationDashboard: React.FC = () => {
         },
         body: JSON.stringify({
           itemId,
-          action: 'approved',
-          reason: '',
+          action: 'approve',
         }),
       });
       
       if (!response.ok) {
-        throw new Error('Failed to approve content');
+        throw new Error(`Failed to approve content: ${response.status}`);
       }
+      
+      const result = await response.json();
       
       // Update local state
       setContentItems(prevItems => 
@@ -254,11 +255,10 @@ const ContentModerationDashboard: React.FC = () => {
       
       toast({
         title: "Content Approved",
-        description: `Content ID: ${itemId} has been approved.`,
-        variant: "default",
+        description: "The content has been approved and is now visible to users.",
       });
     } catch (error) {
-      console.error('Error approving content:', error);
+      console.error("Error approving content:", error);
       toast({
         title: "Error",
         description: "Failed to approve content. Please try again.",
@@ -276,14 +276,16 @@ const ContentModerationDashboard: React.FC = () => {
         },
         body: JSON.stringify({
           itemId,
-          action: 'rejected',
-          reason,
+          action: 'reject',
+          reason: reason,
         }),
       });
       
       if (!response.ok) {
-        throw new Error('Failed to reject content');
+        throw new Error(`Failed to reject content: ${response.status}`);
       }
+      
+      const result = await response.json();
       
       // Update local state
       setContentItems(prevItems => 
@@ -296,11 +298,10 @@ const ContentModerationDashboard: React.FC = () => {
       
       toast({
         title: "Content Rejected",
-        description: `Content ID: ${itemId} has been rejected for ${reason}.`,
-        variant: "destructive",
+        description: `The content has been rejected for reason: ${reason}.`,
       });
     } catch (error) {
-      console.error('Error rejecting content:', error);
+      console.error("Error rejecting content:", error);
       toast({
         title: "Error",
         description: "Failed to reject content. Please try again.",
@@ -318,14 +319,15 @@ const ContentModerationDashboard: React.FC = () => {
         },
         body: JSON.stringify({
           itemId,
-          action: 'under_review',
-          reason: '',
+          action: 'flag',
         }),
       });
       
       if (!response.ok) {
-        throw new Error('Failed to flag content for review');
+        throw new Error(`Failed to flag content: ${response.status}`);
       }
+      
+      const result = await response.json();
       
       // Update local state
       setContentItems(prevItems => 
@@ -337,15 +339,14 @@ const ContentModerationDashboard: React.FC = () => {
       );
       
       toast({
-        title: "Flagged for Review",
-        description: `Content ID: ${itemId} has been flagged for additional review.`,
-        variant: "warning",
+        title: "Content Flagged",
+        description: "The content has been flagged for additional review.",
       });
     } catch (error) {
-      console.error('Error flagging content for review:', error);
+      console.error("Error flagging content:", error);
       toast({
         title: "Error",
-        description: "Failed to flag content for review. Please try again.",
+        description: "Failed to flag content. Please try again.",
         variant: "destructive",
       });
     }

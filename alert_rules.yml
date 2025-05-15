@@ -100,6 +100,15 @@ groups:
           summary: "Excessive failed login attempts"
           description: "There have been {{ $value }} failed login attempts in the last 15 minutes. Possible brute force attack."
 
+      - alert: HighRateLimit
+        expr: sum(increase(melligold_api_http_requests_total{status_code="429"}[5m])) > 50
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High rate limiting activity"
+          description: "{{ $value }} requests have been rate-limited in the last 5 minutes. Possible DoS attack or misconfigured client."
+
       - alert: GoldPriceUpdateFailure
         expr: time() - max(melligold_api_gold_price_updates_total_timestamp_seconds) > 600
         for: 5m
@@ -109,14 +118,23 @@ groups:
           summary: "Gold price feed update failure"
           description: "Gold price feed has not been updated for {{ $value | printf \"%.0f\" }} seconds. Check price feed services."
 
-      - alert: HighRateLimit
-        expr: sum(increase(melligold_api_http_requests_total{status_code="429"}[5m])) > 50
-        for: 10m
+      - alert: GoldPriceDeviation
+        expr: abs(delta(melligold_api_gold_price_value[30m]) / melligold_api_gold_price_value offset 30m) * 100 > 5
+        for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "High rate limiting activity"
-          description: "{{ $value }} requests have been rate-limited in the last 5 minutes. Possible DoS attack or misconfigured client."
+          summary: "Unusual gold price deviation"
+          description: "Gold price has changed by more than 5% in the last 30 minutes. Current value is {{ printf \"$%.2f\" $value }}."
+
+      - alert: PriceSourceFailover
+        expr: melligold_api_price_source_fallback_total > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Price source fallback occurred"
+          description: "Primary price source failed, using fallback source {{ $value }} times in the last 5 minutes."
 
       - alert: TradingServiceLatency
         expr: histogram_quantile(0.95, sum(rate(melligold_api_http_request_duration_seconds_bucket{endpoint=~"/api/v1/orders.*"}[5m])) by (le)) > 2
@@ -127,11 +145,82 @@ groups:
           summary: "High trading service latency"
           description: "Trading service has 95th percentile latency of {{ $value | printf \"%.2f\" }} seconds."
 
-      - alert: PriceSourceFailover
-        expr: melligold_api_price_source_fallback_total > 0
+      - alert: LargeWithdrawalVolume
+        expr: sum(melligold_api_withdrawal_amount_total{currency="IRT"}[1h]) > 2000000000
         for: 5m
         labels:
           severity: warning
+          domain: risk
         annotations:
-          summary: "Price source fallback occurred"
-          description: "Primary price source failed, using fallback source {{ $value }} times in the last 5 minutes." 
+          summary: "Large withdrawal volume detected"
+          description: "Total withdrawal volume in the last hour exceeds 2B IRT. Current total: {{ printf \"%.2f IRT\" $value }}."
+
+      - alert: HighWithdrawalCount
+        expr: sum(increase(melligold_api_withdrawal_count_total[1h])) > 100
+        for: 5m
+        labels:
+          severity: warning
+          domain: risk
+        annotations:
+          summary: "High number of withdrawals"
+          description: "There have been {{ $value }} withdrawal requests in the last hour, which is above normal threshold."
+
+      - alert: UnusualTradingVolume
+        expr: sum(rate(melligold_api_trade_volume_total{currency="gold"}[1h])) > 25
+        for: 5m
+        labels:
+          severity: warning
+          domain: risk
+        annotations:
+          summary: "Unusual trading volume detected"
+          description: "Gold trading volume is {{ $value | printf \"%.2f g/hr\" }}, which is above normal threshold."
+
+      - alert: DatabaseReplicationLag
+        expr: pg_replication_lag > 300
+        for: 5m
+        labels:
+          severity: critical
+          domain: database
+        annotations:
+          summary: "Database replication lag detected"
+          description: "PostgreSQL replication lag is {{ $value | printf \"%.0f\" }} seconds, exceeding the 5-minute threshold."
+
+      - alert: ReplicationWalReceiveLag
+        expr: pg_stat_wal_receiver_status{metric="lag"} > 0
+        for: 5m
+        labels:
+          severity: critical
+          domain: database
+        annotations:
+          summary: "WAL receiver lag detected"
+          description: "PostgreSQL WAL receiver has lag, indicating potential replication issues."
+
+      - alert: TransactionDoubleEntryImbalance
+        expr: melligold_api_ledger_imbalance_count_total > 0
+        for: 1m
+        labels:
+          severity: critical
+          domain: finance
+        annotations:
+          summary: "Transaction double-entry imbalance detected"
+          description: "{{ $value }} ledger entries have unbalanced double-entry records. This indicates a severe accounting issue."
+
+      - alert: FailedPaymentGatewayCallback
+        expr: increase(melligold_api_payment_gateway_callback_failures_total[15m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+          domain: payments
+        annotations:
+          summary: "Multiple payment gateway callback failures"
+          description: "{{ $value }} payment gateway callbacks have failed in the last 15 minutes. Check integration status."
+
+      - alert: KycVerificationStalled
+        expr: sum(melligold_api_kyc_verification_duration_seconds_bucket{le="604800"}) / sum(melligold_api_kyc_verification_total) < 0.95
+        for: 1h
+        labels:
+          severity: warning
+          domain: compliance
+        annotations:
+          summary: "KYC verifications taking too long"
+          description: "Less than 95% of KYC verifications are completing within 7 days. Check KYC provider integration." 

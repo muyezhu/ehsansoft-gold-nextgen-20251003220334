@@ -38,6 +38,16 @@ const DEFAULT_WIDGETS: WidgetItem[] = [
     id: "widget-4",
     type: "goldWallet",
     settings: { title: "موجودی طلا" }
+  },
+  {
+    id: "widget-5",
+    type: "portfolioChart",
+    settings: { title: "ارزش سبد دارایی", period: "1m" }
+  },
+  {
+    id: "widget-6",
+    type: "recentTransactions",
+    settings: { title: "تراکنش‌های اخیر", pageSize: 5, showStatus: true, showRefresh: true }
   }
 ];
 
@@ -177,6 +187,8 @@ export function UserDashboard({ className = '' }: UserDashboardProps) {
       case 'activeOrders': return 'سفارشات فعال';
       case 'rewards': return 'امتیازات';
       case 'recentTransactions': return 'تراکنش‌های اخیر';
+      case 'portfolioChart': return 'ارزش سبد دارایی';
+      case 'walletSummary': return 'خلاصه موجودی';
       default: return 'ابزارک';
     }
   };

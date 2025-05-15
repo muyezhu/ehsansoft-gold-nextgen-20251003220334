@@ -50,12 +50,15 @@ import {
   Trash2, 
   Search, 
   Save,
-  X
+  X,
+  AlertCircle,
+  Loader2
 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 // Types for the role management
 interface Permission {
@@ -87,7 +90,7 @@ const roleFormSchema = z.object({
 
 type RoleFormValues = z.infer<typeof roleFormSchema>;
 
-// Replace mock API functions with real API calls
+// API functions for role management
 const fetchRoles = async (): Promise<Role[]> => {
   const response = await fetch('/api/admin/roles');
   if (!response.ok) {
@@ -165,6 +168,7 @@ export function RoleManagement() {
   const [isEditMode, setIsEditMode] = useState<boolean>(false);
   const [currentRoleId, setCurrentRoleId] = useState<number | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
+  const [submitLoading, setSubmitLoading] = useState<boolean>(false);
   
   const { toast } = useToast();
   
@@ -192,8 +196,8 @@ export function RoleManagement() {
         setRoles(rolesData);
         setPermissions(permissionsData);
       } catch (err) {
-        setError('Failed to load roles and permissions');
         console.error(err);
+        setError(err instanceof Error ? err.message : 'Failed to load roles and permissions');
       } finally {
         setLoading(false);
       }
@@ -263,7 +267,7 @@ export function RoleManagement() {
       } catch (err) {
         toast({
           title: "Error",
-          description: "Failed to delete role. Please try again.",
+          description: err instanceof Error ? err.message : "Failed to delete role. Please try again.",
           variant: "destructive",
         });
         console.error(err);
@@ -273,6 +277,8 @@ export function RoleManagement() {
   
   const onSubmit = async (values: RoleFormValues) => {
     try {
+      setSubmitLoading(true);
+      
       if (isEditMode && currentRoleId) {
         // Update existing role
         const updatedRole = await updateRole(currentRoleId, values);
@@ -304,13 +310,35 @@ export function RoleManagement() {
     } catch (err) {
       toast({
         title: "Error",
-        description: isEditMode 
-          ? "Failed to update role. Please try again." 
-          : "Failed to create role. Please try again.",
+        description: err instanceof Error 
+          ? err.message 
+          : (isEditMode ? "Failed to update role." : "Failed to create role."),
         variant: "destructive",
       });
       console.error(err);
+    } finally {
+      setSubmitLoading(false);
     }
+  };
+
+  const handleRetry = () => {
+    setLoading(true);
+    setError(null);
+    
+    Promise.all([
+      fetchRoles(),
+      fetchPermissions()
+    ])
+    .then(([rolesData, permissionsData]) => {
+      setRoles(rolesData);
+      setPermissions(permissionsData);
+      setLoading(false);
+    })
+    .catch(err => {
+      console.error(err);
+      setError(err instanceof Error ? err.message : 'Failed to load roles and permissions');
+      setLoading(false);
+    });
   };
   
   return (
@@ -323,31 +351,41 @@ export function RoleManagement() {
           </p>
         </div>
         
-        <Button onClick={handleCreateRole}>
+        <Button onClick={handleCreateRole} disabled={loading || !!error}>
           <PlusCircle className="mr-2 h-4 w-4" />
           Create Role
         </Button>
       </div>
       
-      <div className="relative">
-        <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-        <Input
-          type="search"
-          placeholder="Search roles..."
-          className="pl-8"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-        />
-      </div>
+      {!loading && !error && (
+        <div className="relative">
+          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input
+            type="search"
+            placeholder="Search roles..."
+            className="pl-8"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
+        </div>
+      )}
       
       {loading ? (
-        <div className="flex justify-center items-center h-64">
-          <p>Loading roles...</p>
+        <div className="flex flex-col justify-center items-center h-64 space-y-4">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          <p>Loading roles and permissions...</p>
         </div>
       ) : error ? (
-        <div className="flex justify-center items-center h-64">
-          <p className="text-red-500">{error}</p>
-        </div>
+        <Alert variant="destructive" className="my-4">
+          <AlertCircle className="h-4 w-4" />
+          <AlertTitle>Error</AlertTitle>
+          <AlertDescription className="flex flex-col space-y-2">
+            <p>{error}</p>
+            <Button onClick={handleRetry} variant="outline" size="sm" className="w-24 mt-2">
+              Retry
+            </Button>
+          </AlertDescription>
+        </Alert>
       ) : (
         <Card>
           <Table>
@@ -381,15 +419,21 @@ export function RoleManagement() {
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1 max-w-md">
-                        {role.permissions.slice(0, 3).map((permission) => (
-                          <Badge key={permission.id} variant="outline">
-                            {permission.name}
-                          </Badge>
-                        ))}
-                        {role.permissions.length > 3 && (
-                          <Badge variant="outline">
-                            +{role.permissions.length - 3} more
-                          </Badge>
+                        {role.permissions.length === 0 ? (
+                          <span className="text-muted-foreground text-sm italic">No permissions</span>
+                        ) : (
+                          <>
+                            {role.permissions.slice(0, 3).map((permission) => (
+                              <Badge key={permission.id} variant="outline">
+                                {permission.name}
+                              </Badge>
+                            ))}
+                            {role.permissions.length > 3 && (
+                              <Badge variant="outline">
+                                +{role.permissions.length - 3} more
+                              </Badge>
+                            )}
+                          </>
                         )}
                       </div>
                     </TableCell>
@@ -485,52 +529,62 @@ export function RoleManagement() {
                     </FormDescription>
                     
                     <ScrollArea className="h-72 rounded-md border p-4">
-                      <div className="space-y-6">
-                        {Object.entries(groupedPermissions).map(([resourceType, permissions]) => (
-                          <div key={resourceType} className="space-y-2">
-                            <h4 className="font-medium capitalize">{resourceType}</h4>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                              {permissions.map((permission) => (
-                                <FormField
-                                  key={permission.id}
-                                  control={form.control}
-                                  name="permissions"
-                                  render={({ field }) => {
-                                    return (
-                                      <FormItem
-                                        key={permission.id}
-                                        className="flex flex-row items-start space-x-3 space-y-0"
-                                      >
-                                        <FormControl>
-                                          <Checkbox
-                                            checked={field.value?.includes(permission.name)}
-                                            onCheckedChange={(checked) => {
-                                              const newValue = checked
-                                                ? [...field.value, permission.name]
-                                                : field.value?.filter(
-                                                    (value) => value !== permission.name
-                                                  );
-                                              field.onChange(newValue);
-                                            }}
-                                          />
-                                        </FormControl>
-                                        <div className="space-y-1 leading-none">
-                                          <FormLabel className="font-normal">
-                                            {permission.name}
-                                          </FormLabel>
-                                          <p className="text-xs text-muted-foreground">
-                                            {permission.description}
-                                          </p>
-                                        </div>
-                                      </FormItem>
-                                    );
-                                  }}
-                                />
-                              ))}
+                      {Object.keys(groupedPermissions).length === 0 ? (
+                        <div className="flex flex-col items-center justify-center h-full text-center p-4">
+                          <AlertCircle className="h-8 w-8 text-muted-foreground mb-2" />
+                          <p className="text-muted-foreground">No permissions available</p>
+                          <p className="text-sm text-muted-foreground mt-1">
+                            There are no permissions defined in the system or there was an error loading them.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-6">
+                          {Object.entries(groupedPermissions).map(([resourceType, permissions]) => (
+                            <div key={resourceType} className="space-y-2">
+                              <h4 className="font-medium capitalize">{resourceType}</h4>
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                {permissions.map((permission) => (
+                                  <FormField
+                                    key={permission.id}
+                                    control={form.control}
+                                    name="permissions"
+                                    render={({ field }) => {
+                                      return (
+                                        <FormItem
+                                          key={permission.id}
+                                          className="flex flex-row items-start space-x-3 space-y-0"
+                                        >
+                                          <FormControl>
+                                            <Checkbox
+                                              checked={field.value?.includes(permission.name)}
+                                              onCheckedChange={(checked) => {
+                                                const newValue = checked
+                                                  ? [...field.value, permission.name]
+                                                  : field.value?.filter(
+                                                      (value) => value !== permission.name
+                                                    );
+                                                field.onChange(newValue);
+                                              }}
+                                            />
+                                          </FormControl>
+                                          <div className="space-y-1 leading-none">
+                                            <FormLabel className="font-normal">
+                                              {permission.name}
+                                            </FormLabel>
+                                            <p className="text-xs text-muted-foreground">
+                                              {permission.description}
+                                            </p>
+                                          </div>
+                                        </FormItem>
+                                      );
+                                    }}
+                                  />
+                                ))}
+                              </div>
                             </div>
-                          </div>
-                        ))}
-                      </div>
+                          ))}
+                        </div>
+                      )}
                     </ScrollArea>
                     <FormMessage />
                   </FormItem>
@@ -542,10 +596,12 @@ export function RoleManagement() {
                   type="button"
                   variant="outline"
                   onClick={() => setIsDialogOpen(false)}
+                  disabled={submitLoading}
                 >
                   Cancel
                 </Button>
-                <Button type="submit">
+                <Button type="submit" disabled={submitLoading}>
+                  {submitLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                   {isEditMode ? 'Update Role' : 'Create Role'}
                 </Button>
               </DialogFooter>

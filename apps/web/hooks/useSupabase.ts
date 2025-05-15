@@ -155,7 +155,7 @@ export function useSupabase() {
         throw new Error('Not authenticated');
       }
       
-      // For mock implementation, return static data
+      // For mock implementation, return static data with pending transactions
       return [
         {
           id: '1',
@@ -176,6 +176,34 @@ export function useSupabase() {
           description: 'فروش طلا',
           status: 'completed',
           created_at: new Date(Date.now() - 86400000).toISOString()
+        },
+        {
+          id: '3',
+          user_id: session.user.id,
+          type: 'buy',
+          amount: 0.75,
+          gold_price: 25500000,
+          description: 'خرید طلا',
+          status: 'pending',
+          created_at: new Date(Date.now() - 3600000).toISOString() // 1 hour ago
+        },
+        {
+          id: '4',
+          user_id: session.user.id,
+          type: 'deposit',
+          amount: 15000000,
+          description: 'واریز به کیف پول',
+          status: 'pending',
+          created_at: new Date(Date.now() - 7200000).toISOString() // 2 hours ago
+        },
+        {
+          id: '5',
+          user_id: session.user.id,
+          type: 'withdraw',
+          amount: 8000000,
+          description: 'برداشت از کیف پول',
+          status: 'pending',
+          created_at: new Date(Date.now() - 10800000).toISOString() // 3 hours ago
         }
       ];
     } catch (error) {

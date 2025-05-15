@@ -1,0 +1,92 @@
+---
+# ZAP Configuration for MelliGold NextGen
+# This file configures the ZAP security scanner for the MelliGold application
+
+# Scan Configuration
+scan:
+  # Maximum depth to crawl
+  maxDepth: 10
+  
+  # Maximum children to crawl (0 means unlimited)
+  maxChildren: 0
+  
+  # Maximum duration in minutes (0 means unlimited)
+  maxDuration: 60
+  
+  # Thread count for scanning
+  threadCount: 5
+
+# Authentication Configuration
+authentication:
+  # Login URL
+  loginUrl: "${target.url}/api/auth/login"
+  
+  # Login form parameters
+  loginRequestData: "email={%username%}&password={%password%}"
+  
+  # Logged-in indicator regex
+  loggedInIndicator: "\\QLogout\\E"
+  
+  # Logged-out indicator regex
+  loggedOutIndicator: "\\QLogin\\E"
+
+# API Scan Configuration
+api:
+  # Include paths for API scanning
+  include:
+    - "^${target.url}/api/.*$"
+  
+  # Exclude paths from API scanning
+  exclude:
+    - "^${target.url}/api/health$"
+    - "^${target.url}/api/metrics$"
+
+# Context Configuration
+context:
+  # Include paths in context
+  include:
+    - "^${target.url}.*$"
+  
+  # Exclude paths from context
+  exclude:
+    - "^${target.url}/static/.*$"
+    - "^${target.url}/assets/.*$"
+    - "^${target.url}/api/health$"
+
+# Alert Filters
+alerts:
+  # Ignore specific alerts (example)
+  ignore:
+    - name: "Cookie No HttpOnly Flag"
+      url: "^${target.url}/api/auth/.*$"
+    - name: "X-Content-Type-Options Header Missing"
+      url: "^${target.url}/static/.*$"
+
+# Passive Scan Rules
+passiveScan:
+  # Rules to disable
+  disableRules:
+    - 10038  # Content Security Policy Scanner
+    - 10063  # Feature Policy Scanner
+  
+  # Maximum alerts to report per rule (0 means unlimited)
+  maxAlertsPerRule: 100
+
+# Active Scan Rules
+activeScan:
+  # Rules to enable
+  enableRules:
+    - 40018  # SQL Injection
+    - 40014  # CSRF
+    - 40012  # Cross Site Scripting
+  
+  # Rules to disable
+  disableRules:
+    - 40015  # LDAP Injection
+    - 40016  # XPath Injection
+  
+  # Attack strength (LOW, MEDIUM, HIGH, INSANE)
+  attackStrength: MEDIUM
+  
+  # Alert threshold (OFF, LOW, MEDIUM, HIGH)
+  alertThreshold: MEDIUM 

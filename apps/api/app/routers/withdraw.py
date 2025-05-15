@@ -2,7 +2,7 @@
 Withdrawal endpoint for transferring funds from user wallets to bank accounts.
 
 This module provides a FastAPI router for handling withdrawal requests,
-including creating transactions and enqueueing them in Kafka.
+including creating transactions and enqueueing them in Redis.
 """
 
 import json
@@ -15,16 +15,19 @@ from decimal import Decimal
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Header, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, validator
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
 
 from app.models import WalletTransaction, Notification
 from app.core.rate_limit import rate_limit
 from app.services.notifications import get_redis_conn, get_user_id_from_token
-from app.core.redis import get_redis_client
+from app.core.redis import get_redis_client, RedisChannel
 from app.db.session import get_db
 from app.models.wallet import Wallet, CurrencyType, WalletTransaction, TransactionDirection
 from app.models.user import User
 from app.services.auth import get_current_user
 from app.models.audit import AuditLog, AuditActionType
+from app.services.ledger import post_entry, AccountType
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -36,6 +39,14 @@ router = APIRouter(
     tags=["withdrawals"],
     responses={404: {"description": "Not found"}},
 )
+
+# Constants for withdrawal fees
+WITHDRAWAL_FEE_PERCENT = 0.1  # 0.1% fee
+MIN_WITHDRAWAL_FEE = 10000  # 10,000 IRT minimum fee
+MAX_WITHDRAWAL_FEE = 50000  # 50,000 IRT maximum fee
+
+# Redis queue name
+WITHDRAWAL_QUEUE = "withdrawals:pending"
 
 # Pydantic models
 class WithdrawRequest(BaseModel):
@@ -56,35 +67,64 @@ class WithdrawResponse(BaseModel):
     transaction_id: str
     currency: CurrencyType
     amount: Decimal
+    fee: Decimal
+    net_amount: Decimal
     status: str
     estimated_completion_time: str
 
-# Kafka helper functions - to be moved to a separate module in production
-async def enqueue_in_kafka(transaction: dict):
+def calculate_withdrawal_fee(amount: Decimal) -> Decimal:
     """
-    Enqueue a transaction in Kafka topic 'withdraw.request'.
+    Calculate withdrawal fee based on amount.
     
-    Note: This is a placeholder implementation. In a production environment,
-    this would use a proper Kafka client library.
+    Args:
+        amount: Withdrawal amount
+        
+    Returns:
+        Fee amount
+    """
+    fee = amount * Decimal(str(WITHDRAWAL_FEE_PERCENT / 100))
+    
+    # Apply minimum and maximum fee limits
+    if fee < Decimal(MIN_WITHDRAWAL_FEE):
+        fee = Decimal(MIN_WITHDRAWAL_FEE)
+    elif fee > Decimal(MAX_WITHDRAWAL_FEE):
+        fee = Decimal(MAX_WITHDRAWAL_FEE)
+        
+    return fee
+
+async def enqueue_in_redis(transaction: dict):
+    """
+    Enqueue a transaction in Redis queue for withdrawal processing.
+    
+    Args:
+        transaction: The transaction details to enqueue
+        
+    Returns:
+        Success status
     """
     try:
-        logger.info(f"Enqueuing transaction {transaction['id']} in Kafka topic withdraw.request")
-        # In a real implementation, we would use a Kafka producer to send the message
-        # For now, we'll just log it
-        logger.info(f"Transaction data: {json.dumps(transaction)}")
+        redis_client = await get_redis_client()
         
-        # In production, this would be something like:
-        # from app.core.kafka import get_kafka_producer
-        # producer = await get_kafka_producer()
-        # await producer.send_and_wait(
-        #     topic="withdraw.request",
-        #     value=json.dumps(transaction).encode("utf-8"),
-        #     key=str(transaction["user_id"]).encode("utf-8")
-        # )
+        # Convert transaction to JSON string
+        transaction_json = json.dumps(transaction)
         
+        # Push to Redis list
+        await redis_client.lpush(WITHDRAWAL_QUEUE, transaction_json)
+        
+        # Publish an event that a new withdrawal has been queued
+        await redis_client.publish(
+            RedisChannel.SYSTEM_EVENTS, 
+            json.dumps({
+                "event": "withdrawal_queued",
+                "transaction_id": transaction["id"],
+                "timestamp": datetime.utcnow().isoformat()
+            })
+        )
+        
+        logger.info(f"Enqueued withdrawal transaction {transaction['id']} in Redis queue {WITHDRAWAL_QUEUE}")
         return True
     except Exception as e:
-        logger.error(f"Error enqueuing in Kafka: {str(e)}")
+        logger.error(f"Error enqueueing in Redis: {str(e)}")
         return False
 
 async def log_audit(db: AsyncSession, user_id: int, action: AuditActionType, 
@@ -142,6 +182,10 @@ async def create_withdrawal(
             detail=f"No wallet found for currency {withdraw_request.currency}"
         )
     
+    # Calculate withdrawal fee
+    fee = calculate_withdrawal_fee(withdraw_request.amount)
+    net_amount = withdraw_request.amount - fee
+    
     # Check if sufficient balance
     if wallet.balance < float(withdraw_request.amount):
         raise HTTPException(
@@ -155,7 +199,7 @@ async def create_withdrawal(
     # Deduct from wallet
     wallet.balance -= float(withdraw_request.amount)
     
-    # Create wallet transaction
+    # Create wallet transaction for the withdrawal
     transaction = WalletTransaction(
         id=transaction_id,
         wallet_id=wallet.id,
@@ -171,6 +215,46 @@ async def create_withdrawal(
     )
     db.add(transaction)
     
+    # Create a fee transaction if fee is greater than 0
+    fee_transaction_id = None
+    if fee > 0:
+        fee_transaction_id = str(uuid.uuid4())
+        fee_transaction = WalletTransaction(
+            id=fee_transaction_id,
+            wallet_id=wallet.id,
+            user_id=str(current_user.id),
+            amount=float(fee),
+            currency=withdraw_request.currency,
+            direction=TransactionDirection.OUT,
+            reference_id=transaction_id,
+            reference_type="withdrawal_fee",
+            description=f"Fee for withdrawal {transaction_id}",
+            balance_after=wallet.balance
+        )
+        db.add(fee_transaction)
+        
+        # Create ledger entries for the fee
+        await post_entry(
+            db=db,
+            transaction_id=fee_transaction_id,
+            from_account=AccountType.USER_WALLET,
+            to_account=AccountType.FEE_REVENUE,
+            amount=float(fee),
+            currency=withdraw_request.currency,
+            description=f"Withdrawal fee for transaction {transaction_id}"
+        )
+    
+    # Create ledger entries for the withdrawal
+    await post_entry(
+        db=db,
+        transaction_id=transaction_id,
+        from_account=AccountType.USER_WALLET,
+        to_account=AccountType.WITHDRAWAL_PENDING,
+        amount=float(net_amount),
+        currency=withdraw_request.currency,
+        description=f"Withdrawal to {withdraw_request.destination_address}"
+    )
+    
     # Log audit
     await log_audit(
         db=db,
@@ -182,6 +266,27 @@ async def create_withdrawal(
                    f"to {withdraw_request.destination_address}"
     )
     
+    # Prepare transaction data for queue
+    transaction_data = {
+        "id": transaction_id,
+        "user_id": str(current_user.id),
+        "amount": str(withdraw_request.amount),
+        "net_amount": str(net_amount),
+        "fee": str(fee),
+        "currency": str(withdraw_request.currency),
+        "destination_address": withdraw_request.destination_address,
+        "note": withdraw_request.note,
+        "created_at": datetime.utcnow().isoformat(),
+        "fee_transaction_id": fee_transaction_id
+    }
+    
+    # Enqueue transaction in Redis
+    enqueue_success = await enqueue_in_redis(transaction_data)
+    
+    # If enqueueing fails, log an error but still commit the transaction
+    if not enqueue_success:
+        logger.error(f"Failed to enqueue withdrawal {transaction_id} in Redis")
+    
     await db.commit()
     
     # Return response
@@ -189,6 +294,8 @@ async def create_withdrawal(
         transaction_id=transaction_id,
         currency=withdraw_request.currency,
         amount=withdraw_request.amount,
+        fee=fee,
+        net_amount=net_amount,
         status="pending",
         estimated_completion_time="1-2 business days" if withdraw_request.currency == CurrencyType.IRT 
                                else "10-30 minutes"

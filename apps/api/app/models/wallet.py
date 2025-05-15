@@ -1,7 +1,14 @@
+"""
+Wallet models for the MelliGold application.
+
+This module defines wallet-related models for handling user funds across
+different currencies. Each user can have multiple wallets, one per currency type.
+"""
 from datetime import datetime
+from decimal import Decimal
 from enum import Enum
 from typing import Optional
-from sqlmodel import Field, SQLModel, Column, String, Text, Boolean, DateTime, ForeignKey, Numeric, BigInteger, Integer
+from sqlmodel import Field, SQLModel, Column, String, Text, Boolean, DateTime, ForeignKey, Numeric, Integer
 
 
 class CurrencyType(str, Enum):
@@ -25,14 +32,14 @@ class Wallet(SQLModel, table=True):
     __tablename__ = "wallets"
 
     id: str = Field(primary_key=True)
-    user_id: str = Field(
-        sa_column=Column(String(100), ForeignKey("users.id"), index=True),
+    user_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("users.id"), index=True),
         description="ID of the wallet owner"
     )
     currency: CurrencyType = Field(
         description="Currency type of this wallet"
     )
-    balance: float = Field(
+    balance: Decimal = Field(
         sa_column=Column(Numeric(precision=24, scale=8), default=0),
         description="Current balance in the wallet (8 decimal places for crypto/gold)"
     )
@@ -53,6 +60,9 @@ class Wallet(SQLModel, table=True):
 
     class Config:
         unique_together = [("user_id", "currency")]
+        json_encoders = {
+            Decimal: lambda v: float(v)
+        }
 
 
 class WalletTransaction(SQLModel, table=True):
@@ -67,11 +77,11 @@ class WalletTransaction(SQLModel, table=True):
         sa_column=Column(String(100), ForeignKey("wallets.id"), index=True),
         description="ID of the wallet"
     )
-    user_id: str = Field(
-        sa_column=Column(String(100), index=True),
+    user_id: int = Field(
+        sa_column=Column(Integer, index=True),
         description="ID of the wallet owner"
     )
-    amount: float = Field(
+    amount: Decimal = Field(
         sa_column=Column(Numeric(precision=24, scale=8)),
         description="Amount of the transaction"
     )
@@ -96,7 +106,7 @@ class WalletTransaction(SQLModel, table=True):
         sa_column=Column(String(255)),
         description="Human-readable description of the transaction"
     )
-    balance_after: float = Field(
+    balance_after: Decimal = Field(
         sa_column=Column(Numeric(precision=24, scale=8)),
         description="Balance after this transaction"
     )
@@ -105,6 +115,11 @@ class WalletTransaction(SQLModel, table=True):
         sa_column=Column(DateTime, nullable=False, index=True),
         description="When the transaction occurred"
     )
+    
+    class Config:
+        json_encoders = {
+            Decimal: lambda v: float(v)
+        }
 
 
 class WalletSnapshot(SQLModel, table=True):
@@ -119,18 +134,18 @@ class WalletSnapshot(SQLModel, table=True):
         sa_column=Column(String(100), ForeignKey("wallets.id"), index=True),
         description="ID of the wallet"
     )
-    user_id: str = Field(
-        sa_column=Column(String(100), index=True),
+    user_id: int = Field(
+        sa_column=Column(Integer, index=True),
         description="ID of the wallet owner"
     )
     currency: CurrencyType = Field(
         description="Currency type of this wallet"
     )
-    balance: float = Field(
+    balance: Decimal = Field(
         sa_column=Column(Numeric(precision=24, scale=8)),
         description="Balance at the time of snapshot"
     )
-    equivalent_value: Optional[float] = Field(
+    equivalent_value: Optional[Decimal] = Field(
         default=None,
         sa_column=Column(Numeric(precision=24, scale=8)),
         description="Value in IRT at the time of snapshot (for non-IRT wallets)"
@@ -138,4 +153,9 @@ class WalletSnapshot(SQLModel, table=True):
     snapshot_time: datetime = Field(
         sa_column=Column(DateTime, nullable=False, index=True),
         description="When the snapshot was taken"
-    ) 
+    )
+    
+    class Config:
+        json_encoders = {
+            Decimal: lambda v: float(v)
+        } 

@@ -1,156 +1,134 @@
-import { useState } from 'react';
-import { Button } from '../ui/Button';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../ui/Card';
-import { Input } from '../ui/Input';
-import { Alert, AlertDescription } from '../ui/Alert';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/Tabs';
+'use client';
 
-type DisableTwoFactorProps = {
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { AlertTriangle, Loader2 } from 'lucide-react';
+import { toast } from '@/components/ui/use-toast';
+
+interface DisableTwoFactorProps {
   onComplete: () => void;
   onCancel: () => void;
-};
+}
 
 export function DisableTwoFactor({ onComplete, onCancel }: DisableTwoFactorProps) {
   const [verificationCode, setVerificationCode] = useState('');
-  const [recoveryCode, setRecoveryCode] = useState('');
-  const [activeTab, setActiveTab] = useState<'code' | 'recovery'>('code');
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
-  
-  // Disable 2FA using a verification code
-  const disableWithCode = async () => {
-    setIsLoading(true);
-    setErrorMessage('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     
+    if (verificationCode.length !== 6) {
+      setError('Verification code must be 6 digits');
+      return;
+    }
+
     try {
+      setIsSubmitting(true);
+      setError(null);
+      
       const response = await fetch('/api/auth/2fa/disable', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          token: verificationCode,
-        }),
+        body: JSON.stringify({ code: verificationCode }),
       });
       
-      const data = await response.json();
-      
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to disable two-factor authentication');
+        const data = await response.json();
+        throw new Error(data.message || 'Invalid verification code');
       }
       
-      onComplete();
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'An unknown error occurred');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-  
-  // Disable 2FA using a recovery code
-  const disableWithRecovery = async () => {
-    setIsLoading(true);
-    setErrorMessage('');
-    
-    try {
-      const response = await fetch('/api/auth/2fa/disable', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          recoveryCode,
-        }),
+      toast({
+        title: 'Two-factor authentication disabled',
+        description: 'Your account is no longer protected by two-factor authentication',
       });
       
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to disable two-factor authentication');
-      }
-      
       onComplete();
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'An unknown error occurred');
+    } catch (err) {
+      console.error('Verification error:', err);
+      setError(err instanceof Error ? err.message : 'Failed to verify code');
+      toast({
+        title: 'Verification failed',
+        description: err instanceof Error ? err.message : 'Failed to verify code',
+        variant: 'destructive',
+      });
     } finally {
-      setIsLoading(false);
+      setIsSubmitting(false);
     }
   };
-  
+
   return (
-    <Card className="w-full max-w-md mx-auto">
+    <Card>
       <CardHeader>
         <CardTitle>Disable Two-Factor Authentication</CardTitle>
         <CardDescription>
-          You're about to disable the additional security provided by two-factor authentication
+          You'll need to verify your identity to disable two-factor authentication
         </CardDescription>
       </CardHeader>
-      
       <CardContent>
-        {errorMessage && (
-          <Alert variant="destructive" className="mb-4">
-            <AlertDescription>{errorMessage}</AlertDescription>
+        <div className="space-y-6">
+          <Alert variant="destructive">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertTitle>Warning</AlertTitle>
+            <AlertDescription>
+              Disabling two-factor authentication will make your account less secure.
+              Anyone who knows your password will be able to access your account.
+            </AlertDescription>
           </Alert>
-        )}
-        
-        <Tabs defaultValue="code" onValueChange={(value) => setActiveTab(value as 'code' | 'recovery')}>
-          <TabsList className="grid grid-cols-2">
-            <TabsTrigger value="code">Verification Code</TabsTrigger>
-            <TabsTrigger value="recovery">Recovery Code</TabsTrigger>
-          </TabsList>
           
-          <TabsContent value="code" className="space-y-4 pt-4">
-            <p>
-              Enter the 6-digit code from your authentication app to disable two-factor authentication.
-            </p>
-            <Input
-              type="text"
-              value={verificationCode}
-              onChange={(e) => setVerificationCode(e.target.value)}
-              maxLength={6}
-              pattern="[0-9]*"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              placeholder="000000"
-              className="text-center font-mono text-lg"
-            />
-            <div className="flex justify-end pt-2">
-              <Button 
-                onClick={disableWithCode} 
-                disabled={isLoading || verificationCode.length !== 6}
-              >
-                {isLoading ? 'Verifying...' : 'Disable 2FA'}
-              </Button>
+          <form onSubmit={handleSubmit}>
+            <div className="space-y-2">
+              <Label htmlFor="verificationCode">Current Verification Code</Label>
+              <Input
+                id="verificationCode"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={6}
+                placeholder="Enter 6-digit code"
+                value={verificationCode}
+                onChange={(e) => setVerificationCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                className="text-center tracking-widest text-lg"
+                disabled={isSubmitting}
+                aria-describedby="verification-code-description"
+              />
+              <p id="verification-code-description" className="text-sm text-muted-foreground">
+                Enter the current verification code from your authenticator app to confirm your identity
+              </p>
+              {error && (
+                <p className="text-sm text-destructive mt-1">{error}</p>
+              )}
             </div>
-          </TabsContent>
-          
-          <TabsContent value="recovery" className="space-y-4 pt-4">
-            <p>
-              If you don't have access to your authentication app, you can use one of the recovery
-              codes you saved when setting up two-factor authentication.
-            </p>
-            <Input
-              type="text"
-              value={recoveryCode}
-              onChange={(e) => setRecoveryCode(e.target.value)}
-              placeholder="Enter recovery code"
-              className="font-mono"
-            />
-            <div className="flex justify-end pt-2">
-              <Button 
-                onClick={disableWithRecovery} 
-                disabled={isLoading || !recoveryCode}
-              >
-                {isLoading ? 'Verifying...' : 'Disable 2FA'}
-              </Button>
-            </div>
-          </TabsContent>
-        </Tabs>
+          </form>
+        </div>
       </CardContent>
-      
       <CardFooter className="flex justify-between">
-        <Button variant="ghost" onClick={onCancel}>
+        <Button
+          variant="outline"
+          onClick={onCancel}
+          disabled={isSubmitting}
+        >
           Cancel
+        </Button>
+        <Button
+          variant="destructive"
+          onClick={handleSubmit}
+          disabled={verificationCode.length !== 6 || isSubmitting}
+        >
+          {isSubmitting ? (
+            <>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Disabling...
+            </>
+          ) : (
+            'Disable Two-Factor Authentication'
+          )}
         </Button>
       </CardFooter>
     </Card>
