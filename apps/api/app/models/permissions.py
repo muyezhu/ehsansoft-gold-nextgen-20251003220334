@@ -1,14 +1,17 @@
+"""
+Permissions and role-based access control (RBAC) models.
+
+This module defines the permission and role system for user authorization.
+"""
 from enum import Enum
 from typing import List, Optional, Dict, Any, Set
-from sqlmodel import Field, Relationship, SQLModel
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, Table, Text, DateTime, JSON, Enum
-from sqlalchemy.orm import relationship
-from sqlalchemy.ext.declarative import declarative_base
+from sqlmodel import Field, Relationship, SQLModel, Column, Field, ForeignKey
+from sqlalchemy import String, Boolean, Text, DateTime, JSON, Enum as SQLAEnum
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.sql import func
 
-from app.core.database import Base
+from app.core.database import db_session
 
 
 class PermissionType(str, Enum):
@@ -17,6 +20,9 @@ class PermissionType(str, Enum):
     WRITE = "write"
     DELETE = "delete"
     ADMIN = "admin"
+    APPROVE = "approve"
+    REJECT = "reject"
+    EXECUTE = "execute"
 
 
 class ResourceType(str, Enum):
@@ -30,6 +36,12 @@ class ResourceType(str, Enum):
     KYC = "kyc"
     SYSTEM = "system"
     ANALYTICS = "analytics"
+    SETTING = "setting"
+    PRICE = "price"
+    REPORT = "report"
+    AUDIT = "audit"
+    RISK = "risk"
+    NOTIFICATION = "notification"
 
 
 class Permission(SQLModel, table=True):
@@ -39,8 +51,8 @@ class Permission(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str = Field(index=True, unique=True)
     description: str
-    resource_type: ResourceType
-    permission_type: PermissionType
+    resource_type: ResourceType = Field(sa_column=Column(SQLAEnum(ResourceType)))
+    permission_type: PermissionType = Field(sa_column=Column(SQLAEnum(PermissionType)))
     created_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: datetime = Field(default_factory=datetime.utcnow)
     
@@ -54,14 +66,52 @@ class Role(SQLModel, table=True):
 
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str = Field(index=True, unique=True)
-    description: str
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
-    is_system_role: bool = Field(default=False)  # Indicates if this is a predefined system role
+    description: str = Field(sa_column=Column(Text, nullable=True))
+    permissions_array: List[str] = Field(
+        default=[],
+        sa_column=Column(ARRAY(String), nullable=False, default=[]),
+        description="Array of permission codes"
+    )
+    is_system_role: bool = Field(default=False, description="Indicates if this is a predefined system role")
+    created_at: datetime = Field(
+        default_factory=datetime.utcnow,
+        sa_column=Column(DateTime(timezone=True), server_default=func.now())
+    )
+    updated_at: datetime = Field(
+        default_factory=datetime.utcnow,
+        sa_column=Column(DateTime(timezone=True), onupdate=func.now())
+    )
     
     # Relationships
     permissions: List["Permission"] = Relationship(back_populates="roles", link_model="RolePermissionLink")
     users: List["User"] = Relationship(back_populates="roles", link_model="UserRoleLink")
+    user_roles: List["UserRole"] = Relationship(back_populates="role")
+    
+    def has_permission(self, permission: "PermissionEnum") -> bool:
+        """Check if this role has a specific permission."""
+        return permission.value in self.permissions_array
+    
+    def add_permission(self, permission: "PermissionEnum") -> None:
+        """Add a permission to this role."""
+        if permission.value not in self.permissions_array:
+            self.permissions_array.append(permission.value)
+    
+    def remove_permission(self, permission: "PermissionEnum") -> None:
+        """Remove a permission from this role."""
+        if permission.value in self.permissions_array:
+            self.permissions_array.remove(permission.value)
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert role to dictionary."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "description": self.description,
+            "permissions": self.permissions_array,
+            "is_system_role": self.is_system_role,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+        }
 
 
 class RolePermissionLink(SQLModel, table=True):
@@ -90,352 +140,351 @@ class UserRoleLink(SQLModel, table=True):
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
-# Predefined system roles
+class UserRole(SQLModel, table=True):
+    """UserRole model for the many-to-many relationship between users and roles"""
+    __tablename__ = "user_roles"
+    
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", nullable=False)
+    role_id: int = Field(foreign_key="roles.id", nullable=False)
+    assigned_by: Optional[int] = Field(
+        default=None, 
+        foreign_key="users.id", 
+        nullable=True,
+        description="Admin who assigned the role"
+    )
+    assigned_at: datetime = Field(
+        default_factory=datetime.utcnow,
+        sa_column=Column(DateTime(timezone=True), server_default=func.now())
+    )
+    
+    # Relationships
+    role: Optional["Role"] = Relationship(back_populates="user_roles")
+    user: Optional["User"] = Relationship(
+        sa_relationship_kwargs={"foreign_keys": "[UserRole.user_id]"}
+    )
+    assigner: Optional["User"] = Relationship(
+        sa_relationship_kwargs={"foreign_keys": "[UserRole.assigned_by]", "backref": "assigned_roles"}
+    )
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert user role to dictionary."""
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "role_id": self.role_id,
+            "role_name": self.role.name if self.role else None,
+            "assigned_by": self.assigned_by,
+            "assigned_at": self.assigned_at.isoformat() if self.assigned_at else None
+        }
+
+
+# Define a function to generate permission codes
+def permission_code(resource: ResourceType, action: PermissionType) -> str:
+    """Generate a standardized permission code string."""
+    return f"{resource.value}:{action.value}"
+
+
+# Predefined system roles with their permissions
 SYSTEM_ROLES = {
     "SUPER_ADMIN": {
         "description": "Full access to all features and data",
+        "is_system_role": True,
         "permissions": []  # Will be populated with all permissions
     },
     "ADMIN": {
         "description": "Administrative access to most platform features",
-        "permissions": []  # Will be populated with most permissions except system
+        "is_system_role": True,
+        "permissions": []  # Will be populated with most permissions except system critical ones
     },
     "SUPPORT": {
         "description": "Customer support role with limited administrative access",
+        "is_system_role": True,
         "permissions": [
             # User management
-            ("user", "read"),
-            ("kyc", "read"),
+            permission_code(ResourceType.USER, PermissionType.READ),
+            permission_code(ResourceType.KYC, PermissionType.READ),
             # Order management
-            ("order", "read"),
+            permission_code(ResourceType.ORDER, PermissionType.READ),
             # Content management
-            ("content", "read"),
-            ("content", "write"),
+            permission_code(ResourceType.CONTENT, PermissionType.READ),
+            permission_code(ResourceType.CONTENT, PermissionType.WRITE),
+            # Wallet management (view only)
+            permission_code(ResourceType.WALLET, PermissionType.READ),
+            # Transaction management (view only)
+            permission_code(ResourceType.TRANSACTION, PermissionType.READ),
         ]
     },
     "CONTENT_EDITOR": {
         "description": "Can create and edit content",
+        "is_system_role": True,
         "permissions": [
-            ("content", "read"),
-            ("content", "write"),
+            permission_code(ResourceType.CONTENT, PermissionType.READ),
+            permission_code(ResourceType.CONTENT, PermissionType.WRITE),
+            permission_code(ResourceType.CONTENT, PermissionType.DELETE),
         ]
     },
     "ANALYST": {
         "description": "Can view analytics and reports",
+        "is_system_role": True,
         "permissions": [
-            ("analytics", "read"),
-            ("user", "read"),
-            ("order", "read"),
+            permission_code(ResourceType.ANALYTICS, PermissionType.READ),
+            permission_code(ResourceType.USER, PermissionType.READ),
+            permission_code(ResourceType.ORDER, PermissionType.READ),
+            permission_code(ResourceType.TRANSACTION, PermissionType.READ),
+            permission_code(ResourceType.REPORT, PermissionType.READ),
         ]
     },
     "USER": {
         "description": "Regular user with no administrative privileges",
+        "is_system_role": True,
         "permissions": []
     }
 }
 
 
-# Permission combinations to pre-populate
-PERMISSION_COMBINATIONS = [
-    # User resource permissions
-    ("user", "read", "View user details"),
-    ("user", "write", "Create and modify users"),
-    ("user", "delete", "Delete users"),
-    ("user", "admin", "Manage user accounts"),
+# Generate all permission combinations to pre-populate
+def generate_all_permission_combinations():
+    """Generate all valid resource and permission type combinations."""
+    combinations = []
     
-    # Role resource permissions
-    ("role", "read", "View roles"),
-    ("role", "write", "Create and modify roles"),
-    ("role", "delete", "Delete roles"),
-    ("role", "admin", "Manage role system"),
+    # Standard permission patterns that apply to most resources
+    standard_patterns = {
+        PermissionType.READ: "View {resource} details",
+        PermissionType.WRITE: "Create and modify {resource}s",
+        PermissionType.DELETE: "Delete {resource}s",
+        PermissionType.ADMIN: "Full administrative access to {resource}s",
+    }
     
-    # Order resource permissions
-    ("order", "read", "View orders"),
-    ("order", "write", "Create and modify orders"),
-    ("order", "delete", "Cancel or delete orders"),
-    ("order", "admin", "Manage all orders"),
+    # Generate standard permissions for all resources
+    for resource in ResourceType:
+        for action, description_template in standard_patterns.items():
+            # Skip certain combinations that don't make sense
+            if (resource == ResourceType.SYSTEM and action == PermissionType.DELETE):
+                continue
+                
+            description = description_template.format(resource=resource.value)
+            combinations.append((resource.value, action.value, description))
     
-    # Wallet resource permissions
-    ("wallet", "read", "View wallet details"),
-    ("wallet", "write", "Modify wallet balances"),
-    ("wallet", "admin", "Manage all wallets"),
+    # Add special permission combinations
+    special_combinations = [
+        # KYC specific
+        (ResourceType.KYC.value, PermissionType.APPROVE.value, "Approve KYC verifications"),
+        (ResourceType.KYC.value, PermissionType.REJECT.value, "Reject KYC verifications"),
+        
+        # Wallet specific
+        (ResourceType.WALLET.value, PermissionType.EXECUTE.value, "Execute transactions on wallets"),
+        
+        # Risk specific
+        (ResourceType.RISK.value, PermissionType.APPROVE.value, "Approve flagged transactions"),
+        (ResourceType.RISK.value, PermissionType.REJECT.value, "Reject flagged transactions"),
+    ]
     
-    # Transaction resource permissions
-    ("transaction", "read", "View transactions"),
-    ("transaction", "write", "Create transactions"),
-    ("transaction", "admin", "Manage all transactions"),
-    
-    # Content resource permissions
-    ("content", "read", "View content"),
-    ("content", "write", "Create and modify content"),
-    ("content", "delete", "Delete content"),
-    ("content", "admin", "Manage all content"),
-    
-    # KYC resource permissions
-    ("kyc", "read", "View KYC information"),
-    ("kyc", "write", "Process KYC verifications"),
-    ("kyc", "admin", "Manage KYC system"),
-    
-    # System resource permissions
-    ("system", "read", "View system settings"),
-    ("system", "write", "Modify system settings"),
-    ("system", "admin", "Full system administration"),
-    
-    # Analytics resource permissions
-    ("analytics", "read", "View analytics data"),
-    ("analytics", "admin", "Manage analytics system"),
-]
+    combinations.extend(special_combinations)
+    return combinations
 
 
-# Permission Enum defining all possible permissions in the system
 class PermissionEnum(Enum):
     # User Management
-    VIEW_USERS = "view_users"
-    CREATE_USER = "create_user"
-    EDIT_USER = "edit_user"
-    DELETE_USER = "delete_user"
+    VIEW_USERS = permission_code(ResourceType.USER, PermissionType.READ)
+    CREATE_USER = permission_code(ResourceType.USER, PermissionType.WRITE)
+    EDIT_USER = permission_code(ResourceType.USER, PermissionType.WRITE)
+    DELETE_USER = permission_code(ResourceType.USER, PermissionType.DELETE)
+    ADMIN_USERS = permission_code(ResourceType.USER, PermissionType.ADMIN)
     
     # Role Management
-    VIEW_ROLES = "view_roles"
-    CREATE_ROLE = "create_role"
-    EDIT_ROLE = "edit_role"
-    DELETE_ROLE = "delete_role"
-    ASSIGN_ROLE = "assign_role"
+    VIEW_ROLES = permission_code(ResourceType.ROLE, PermissionType.READ)
+    CREATE_ROLE = permission_code(ResourceType.ROLE, PermissionType.WRITE)
+    EDIT_ROLE = permission_code(ResourceType.ROLE, PermissionType.WRITE)
+    DELETE_ROLE = permission_code(ResourceType.ROLE, PermissionType.DELETE)
+    ADMIN_ROLES = permission_code(ResourceType.ROLE, PermissionType.ADMIN)
     
     # Order Management
-    VIEW_ORDERS = "view_orders"
-    CREATE_ORDER = "create_order" 
-    EDIT_ORDER = "edit_order"
-    CANCEL_ORDER = "cancel_order"
-    VIEW_ALL_ORDERS = "view_all_orders"  # Admin permission to see all users' orders
+    VIEW_ORDERS = permission_code(ResourceType.ORDER, PermissionType.READ)
+    CREATE_ORDER = permission_code(ResourceType.ORDER, PermissionType.WRITE)
+    EDIT_ORDER = permission_code(ResourceType.ORDER, PermissionType.WRITE)
+    CANCEL_ORDER = permission_code(ResourceType.ORDER, PermissionType.DELETE)
+    ADMIN_ORDERS = permission_code(ResourceType.ORDER, PermissionType.ADMIN)
     
     # Wallet Management
-    VIEW_WALLET = "view_wallet"
-    DEPOSIT_FUNDS = "deposit_funds"
-    WITHDRAW_FUNDS = "withdraw_funds"
-    TRANSFER_FUNDS = "transfer_funds"
+    VIEW_WALLET = permission_code(ResourceType.WALLET, PermissionType.READ)
+    MODIFY_WALLET = permission_code(ResourceType.WALLET, PermissionType.WRITE)
+    ADMIN_WALLET = permission_code(ResourceType.WALLET, PermissionType.ADMIN)
+    EXECUTE_WALLET_TXN = permission_code(ResourceType.WALLET, PermissionType.EXECUTE)
     
     # Transaction Management
-    VIEW_TRANSACTIONS = "view_transactions"
-    VIEW_ALL_TRANSACTIONS = "view_all_transactions"  # Admin permission
+    VIEW_TRANSACTIONS = permission_code(ResourceType.TRANSACTION, PermissionType.READ)
+    CREATE_TRANSACTION = permission_code(ResourceType.TRANSACTION, PermissionType.WRITE)
+    ADMIN_TRANSACTIONS = permission_code(ResourceType.TRANSACTION, PermissionType.ADMIN)
     
     # KYC Management
-    VIEW_KYC = "view_kyc"
-    APPROVE_KYC = "approve_kyc"
-    REJECT_KYC = "reject_kyc"
+    VIEW_KYC = permission_code(ResourceType.KYC, PermissionType.READ)
+    EDIT_KYC = permission_code(ResourceType.KYC, PermissionType.WRITE)
+    APPROVE_KYC = permission_code(ResourceType.KYC, PermissionType.APPROVE)
+    REJECT_KYC = permission_code(ResourceType.KYC, PermissionType.REJECT)
+    ADMIN_KYC = permission_code(ResourceType.KYC, PermissionType.ADMIN)
     
     # Content Management
-    VIEW_CONTENT = "view_content"
-    CREATE_CONTENT = "create_content"
-    EDIT_CONTENT = "edit_content"
-    DELETE_CONTENT = "delete_content"
-    PUBLISH_CONTENT = "publish_content"
+    VIEW_CONTENT = permission_code(ResourceType.CONTENT, PermissionType.READ)
+    CREATE_CONTENT = permission_code(ResourceType.CONTENT, PermissionType.WRITE)
+    EDIT_CONTENT = permission_code(ResourceType.CONTENT, PermissionType.WRITE)
+    DELETE_CONTENT = permission_code(ResourceType.CONTENT, PermissionType.DELETE)
+    ADMIN_CONTENT = permission_code(ResourceType.CONTENT, PermissionType.ADMIN)
     
-    # Admin Dashboard
-    VIEW_ADMIN_DASHBOARD = "view_admin_dashboard"
-    VIEW_METRICS = "view_metrics"
-    VIEW_SYSTEM_LOGS = "view_system_logs"
-    MANAGE_SETTINGS = "manage_settings"
+    # System Management
+    VIEW_SYSTEM = permission_code(ResourceType.SYSTEM, PermissionType.READ)
+    MODIFY_SYSTEM = permission_code(ResourceType.SYSTEM, PermissionType.WRITE)
+    ADMIN_SYSTEM = permission_code(ResourceType.SYSTEM, PermissionType.ADMIN)
     
-    # Price Management
-    VIEW_PRICES = "view_prices"
-    EDIT_PRICES = "edit_prices"
+    # Analytics
+    VIEW_ANALYTICS = permission_code(ResourceType.ANALYTICS, PermissionType.READ)
+    ADMIN_ANALYTICS = permission_code(ResourceType.ANALYTICS, PermissionType.ADMIN)
+    
+    # Settings
+    VIEW_SETTINGS = permission_code(ResourceType.SETTING, PermissionType.READ)
+    MODIFY_SETTINGS = permission_code(ResourceType.SETTING, PermissionType.WRITE)
+    
+    # Prices
+    VIEW_PRICES = permission_code(ResourceType.PRICE, PermissionType.READ)
+    MODIFY_PRICES = permission_code(ResourceType.PRICE, PermissionType.WRITE)
+    
+    # Reports
+    VIEW_REPORTS = permission_code(ResourceType.REPORT, PermissionType.READ)
+    CREATE_REPORTS = permission_code(ResourceType.REPORT, PermissionType.WRITE)
     
     # Audit
-    VIEW_AUDIT_LOGS = "view_audit_logs"
+    VIEW_AUDIT_LOGS = permission_code(ResourceType.AUDIT, PermissionType.READ)
+    
+    # Risk Management
+    VIEW_RISK = permission_code(ResourceType.RISK, PermissionType.READ)
+    APPROVE_RISK = permission_code(ResourceType.RISK, PermissionType.APPROVE)
+    REJECT_RISK = permission_code(ResourceType.RISK, PermissionType.REJECT)
+    ADMIN_RISK = permission_code(ResourceType.RISK, PermissionType.ADMIN)
+    
+    # Notifications
+    VIEW_NOTIFICATIONS = permission_code(ResourceType.NOTIFICATION, PermissionType.READ)
+    SEND_NOTIFICATIONS = permission_code(ResourceType.NOTIFICATION, PermissionType.WRITE)
 
 
-# Role model
-class Role(Base):
-    """Role model for RBAC system"""
-    __tablename__ = "roles"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String(100), unique=True, nullable=False, index=True)
-    description = Column(Text, nullable=True)
-    permissions = Column(ARRAY(String), nullable=False, default=[])
-    is_system_role = Column(Boolean, default=False)  # System roles cannot be deleted
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
-    
-    # Relationships
-    user_roles = relationship("UserRole", back_populates="role", cascade="all, delete-orphan")
-    
-    def has_permission(self, permission: PermissionEnum) -> bool:
-        """Check if this role has a specific permission"""
-        return permission.value in self.permissions
-    
-    def add_permission(self, permission: PermissionEnum) -> None:
-        """Add a permission to this role"""
-        if permission.value not in self.permissions:
-            self.permissions.append(permission.value)
-    
-    def remove_permission(self, permission: PermissionEnum) -> None:
-        """Remove a permission from this role"""
-        if permission.value in self.permissions:
-            self.permissions.remove(permission.value)
-    
-    def to_dict(self) -> Dict[str, Any]:
-        """Convert role to dictionary representation"""
-        return {
-            "id": self.id,
-            "name": self.name,
-            "description": self.description,
-            "permissions": self.permissions,
-            "is_system_role": self.is_system_role,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None
-        }
-
-
-# UserRole model
-class UserRole(Base):
-    """UserRole model for the many-to-many relationship between users and roles"""
-    __tablename__ = "user_roles"
-    
-    user_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
-    role_id = Column(Integer, ForeignKey("roles.id"), primary_key=True)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    
-    # Relationships
-    role = relationship("Role", back_populates="user_roles")
-    user = relationship("User", back_populates="user_roles")
-
-
-# Update the User model to include the relationship
-from app.models.user import User
-User.user_roles = relationship("UserRole", foreign_keys=[UserRole.user_id], back_populates="user")
-
-
-# Helper function to check if a user has a permission
-def user_has_permission(user: User, permission: PermissionEnum) -> bool:
+async def user_has_permission(user, permission: PermissionEnum) -> bool:
     """
-    Check if a user has a specific permission through any of their assigned roles
+    Check if a user has a specific permission through any of their roles.
     
     Args:
-        user: The user to check
-        permission: The permission to check for
+        user: The user object to check permissions for.
+        permission: The permission to check.
         
     Returns:
-        bool: True if the user has the permission, False otherwise
+        bool: True if the user has the permission, False otherwise.
     """
-    # Super users have all permissions
-    if hasattr(user, 'is_superuser') and user.is_superuser:
+    if user.is_superuser:
         return True
         
-    for user_role in user.user_roles:
+    # Check if user has any roles that have this permission
+    user_roles = user.user_roles if hasattr(user, "user_roles") else []
+    
+    for user_role in user_roles:
         if user_role.role.has_permission(permission):
             return True
+            
     return False
 
 
-# Helper function to get all permissions for a user
-def get_user_permissions(user: User) -> Set[str]:
+async def get_user_permissions(user, db) -> Set[str]:
     """
-    Get all permissions assigned to a user through their roles
+    Get all permissions for a user from their roles.
     
     Args:
-        user: The user to get permissions for
+        user: The user object to get permissions for.
+        db: Database session.
         
     Returns:
-        Set[str]: Set of permission values
+        Set[str]: Set of permission codes the user has.
     """
-    # Super users have all permissions
-    if hasattr(user, 'is_superuser') and user.is_superuser:
+    if user.is_superuser:
+        # Superusers have all permissions
         return {perm.value for perm in PermissionEnum}
         
-    permissions = set()
-    for user_role in user.user_roles:
-        permissions.update(user_role.role.permissions)
-    return permissions
+    all_permissions = set()
+    user_roles = user.user_roles if hasattr(user, "user_roles") else []
+    
+    for user_role in user_roles:
+        role = user_role.role
+        all_permissions.update(role.permissions_array)
+            
+    return all_permissions
 
 
-# Function to initialize default permissions and roles in the database
 async def initialize_permissions_and_roles(db_session):
     """
-    Initialize the default permissions and roles in the database.
-    This should be called during application startup.
+    Initialize the system with predefined permissions and roles.
     
     Args:
-        db_session: Database session
+        db_session: Database session.
     """
-    from sqlalchemy.future import select
+    # Generate all permission combinations
+    all_combinations = generate_all_permission_combinations()
+    all_permissions = {}
     
-    # Create permissions
-    for resource_type, permission_type, description in PERMISSION_COMBINATIONS:
+    # Create permissions if they don't exist
+    for resource, action, description in all_combinations:
+        perm_name = f"{resource}:{action}"
+        
         # Check if permission already exists
-        permission_name = f"{resource_type}:{permission_type}"
-        existing_permission = await db_session.execute(
-            select(Permission).where(Permission.name == permission_name)
-        )
-        if existing_permission.scalars().first() is None:
+        permission = await db_session.execute(f"SELECT id FROM permissions WHERE name = '{perm_name}'")
+        permission = permission.scalar_one_or_none()
+        
+        if not permission:
+            # Create new permission
             new_permission = Permission(
-                name=permission_name,
+                name=perm_name,
                 description=description,
-                resource_type=resource_type,
-                permission_type=permission_type,
+                resource_type=resource,
+                permission_type=action
             )
             db_session.add(new_permission)
+            await db_session.flush()
+            all_permissions[perm_name] = new_permission
     
-    # Create system roles
+    # Create system roles if they don't exist
     for role_name, role_data in SYSTEM_ROLES.items():
         # Check if role already exists
-        existing_role = await db_session.execute(
-            select(Role).where(Role.name == role_name)
-        )
-        if existing_role.scalars().first() is None:
+        role = await db_session.execute(f"SELECT id FROM roles WHERE name = '{role_name}'")
+        role = role.scalar_one_or_none()
+        
+        if not role:
             # Create role
             new_role = Role(
                 name=role_name,
                 description=role_data["description"],
-                is_system_role=True,
+                is_system_role=role_data["is_system_role"],
+                permissions_array=role_data["permissions"]
             )
-            db_session.add(new_role)
-            await db_session.commit()  # Commit to get ID
             
-            # Add permissions for role
+            # For SUPER_ADMIN, add all permissions
             if role_name == "SUPER_ADMIN":
-                # Super admin gets all permissions
-                all_permissions = await db_session.execute(select(Permission))
-                for permission in all_permissions.scalars().all():
-                    link = RolePermissionLink(role_id=new_role.id, permission_id=permission.id)
-                    db_session.add(link)
+                new_role.permissions_array = [perm.value for perm in PermissionEnum]
+            
+            # For ADMIN, add all permissions except critical system ones
             elif role_name == "ADMIN":
-                # Admin gets all non-system permissions
-                admin_permissions = await db_session.execute(
-                    select(Permission).where(Permission.resource_type != "system")
-                )
-                for permission in admin_permissions.scalars().all():
-                    link = RolePermissionLink(role_id=new_role.id, permission_id=permission.id)
-                    db_session.add(link)
-            else:
-                # Other roles get specific permissions
-                for resource_type, permission_type in role_data["permissions"]:
-                    permission = await db_session.execute(
-                        select(Permission).where(
-                            Permission.resource_type == resource_type,
-                            Permission.permission_type == permission_type
-                        )
-                    )
-                    permission = permission.scalars().first()
-                    if permission:
-                        link = RolePermissionLink(role_id=new_role.id, permission_id=permission.id)
-                        db_session.add(link)
+                admin_permissions = [perm.value for perm in PermissionEnum 
+                                   if perm != PermissionEnum.ADMIN_SYSTEM]
+                new_role.permissions_array = admin_permissions
+            
+            db_session.add(new_role)
     
-    # Commit all changes
     await db_session.commit()
 
 
-# Register a startup event to initialize permissions and roles
 def register_permission_init(app):
     """
-    Register the permission initialization function as a startup event
+    Register the permission initialization function to run on app startup.
     
     Args:
-        app: FastAPI application instance
+        app: The FastAPI application.
     """
     @app.on_event("startup")
     async def initialize_permissions():
-        from app.db.session import get_db_session
-        async with get_db_session() as session:
+        """Initialize permissions and roles on app startup."""
+        async with db_session() as session:
             await initialize_permissions_and_roles(session) 

@@ -11,6 +11,11 @@ from datetime import datetime, timedelta
 import ipinfo
 import pycountry
 import os
+import json
+import urllib.request
+from jose import jwt, jwk
+from jose.utils import base64url_decode
+from functools import lru_cache
 
 from app.auth.auth0 import (
     get_token_data, 
@@ -25,6 +30,7 @@ from app.models import User
 from app.models.audit import AuditLog, AuditActionType
 from app.services.notifications import create_notification
 from app.db.session import get_db
+from app.core.config import settings
 
 # Setup logging
 logger = logging.getLogger(__name__)
@@ -61,6 +67,73 @@ class SecurityActivityItem(BaseModel):
     timestamp: datetime
     details: Optional[Dict[str, Any]] = None
 
+@lru_cache(maxsize=1)
+def get_jwks() -> Dict[str, Any]:
+    """
+    Retrieve and cache the JSON Web Key Set (JWKS) from Auth0.
+    
+    Returns:
+        Dict[str, Any]: The JWKS data
+    """
+    jwks_url = f"https://{settings.AUTH0_DOMAIN}/.well-known/jwks.json"
+    with urllib.request.urlopen(jwks_url) as response:
+        return json.loads(response.read())
+
+async def validate_auth0_token(token: str) -> Dict[str, Any]:
+    """
+    Validate a JWT token from Auth0 using RS256 and JWKS.
+    
+    Args:
+        token: The JWT token to validate
+        
+    Returns:
+        Dict[str, Any]: The decoded token payload
+        
+    Raises:
+        JWTError: If token is invalid
+    """
+    # Get the Auth0 JWKS
+    jwks = get_jwks()
+    
+    # Extract the header from the token
+    try:
+        header = jwt.get_unverified_header(token)
+    except Exception as e:
+        raise jwt.JWTError(f"Invalid token header: {str(e)}")
+    
+    # Find the key that matches the token's key ID
+    rsa_key = {}
+    for key in jwks.get("keys", []):
+        if key.get("kid") == header.get("kid"):
+            rsa_key = {
+                "kty": key.get("kty"),
+                "kid": key.get("kid"),
+                "use": key.get("use"),
+                "n": key.get("n"),
+                "e": key.get("e")
+            }
+            break
+    
+    if not rsa_key:
+        raise jwt.JWTError("Unable to find appropriate key in JWKS")
+    
+    # Validate the token
+    try:
+        payload = jwt.decode(
+            token,
+            rsa_key,
+            algorithms=["RS256"],
+            audience=settings.AUTH0_API_AUDIENCE,
+            issuer=f"https://{settings.AUTH0_DOMAIN}/"
+        )
+    except jwt.ExpiredSignatureError:
+        raise jwt.JWTError("Token has expired")
+    except jwt.JWTClaimsError:
+        raise jwt.JWTError("Invalid claims: check audience and issuer")
+    except Exception as e:
+        raise jwt.JWTError(f"Unable to parse authentication token: {str(e)}")
+    
+    return payload
 
 @router.get("/mfa/status", response_model=MFAStatus)
 async def get_mfa_status(

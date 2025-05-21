@@ -14,18 +14,29 @@ import secrets
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Dict, List, Optional, Union
-from fastapi import APIRouter, Depends, HTTPException, Query, status, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, Query, status, BackgroundTasks, Request
 from pydantic import BaseModel, Field, validator
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, and_, or_
+from sqlalchemy import desc, and_, or_, select, func
 
 from app.core.security import get_current_user, get_hmac_signature
 from app.db.session import get_db
 from app.services.notifications import create_notification
 from app.models.user import User
+from app.models.transaction import Transaction, TransactionType, TransactionStatus
 from app.models.orders import Order
 from app.models.payment import PaymentMethod
 from app.services.wallet import update_wallet_balance
+from app.services.metrics_service import record_transaction_metrics
+from app.core.pagination import (
+    get_pagination_params, 
+    get_cursor_pagination_params,
+    OffsetPaginationParams,
+    CursorPaginationParams,
+    paginate_with_offset,
+    paginate_with_cursor,
+    create_paginated_response_model
+)
 
 
 # Create router for transactions
@@ -74,7 +85,7 @@ class TransferCreate(TransactionBase):
 
 class TransactionResponse(BaseModel):
     """Response model for a transaction"""
-    id: int
+    id: str
     user_id: int
     transaction_type: str
     amount: Decimal
@@ -82,9 +93,9 @@ class TransactionResponse(BaseModel):
     status: str
     description: Optional[str]
     reference_id: Optional[str]
-    payment_method_id: Optional[int]
+    payment_method_id: Optional[str]
     recipient_id: Optional[int]
-    order_id: Optional[int]
+    order_id: Optional[str]
     created_at: datetime
     updated_at: datetime
     
@@ -92,6 +103,7 @@ class TransactionResponse(BaseModel):
         json_encoders = {
             Decimal: lambda v: float(v)
         }
+        from_attributes = True
 
 
 class TransactionsResponse(BaseModel):
@@ -101,6 +113,10 @@ class TransactionsResponse(BaseModel):
     page: int
     size: int
     pages: int
+
+
+# Create a paginated response model for transactions
+PaginatedTransactions = create_paginated_response_model(TransactionResponse)
 
 
 # Transaction processing functions
@@ -167,6 +183,19 @@ async def process_deposit(
         "created_at": datetime.utcnow(),
         "updated_at": datetime.utcnow()
     }
+    
+    # Record metrics for this transaction
+    try:
+        await record_transaction_metrics(
+            transaction_type="deposit",
+            currency=deposit_data.currency,
+            status="completed",
+            amount=float(deposit_data.amount),
+            user_id=user.id
+        )
+    except Exception as e:
+        # Don't let metrics recording failure affect transaction processing
+        logger.error(f"Error recording deposit metrics: {e}")
     
     # Send notification
     background_tasks.add_task(
@@ -253,6 +282,19 @@ async def process_withdrawal(
         "updated_at": datetime.utcnow()
     }
     
+    # Record metrics for this transaction
+    try:
+        await record_transaction_metrics(
+            transaction_type="withdrawal",
+            currency=withdrawal_data.currency,
+            status="processing",
+            amount=float(withdrawal_data.amount),
+            user_id=user.id
+        )
+    except Exception as e:
+        # Don't let metrics recording failure affect transaction processing
+        logger.error(f"Error recording withdrawal metrics: {e}")
+    
     # Send notification
     background_tasks.add_task(
         create_notification,
@@ -333,6 +375,28 @@ async def process_order_settlement(
         "updated_at": datetime.utcnow()
     }
     
+    # Record metrics for this transaction
+    try:
+        await record_transaction_metrics(
+            transaction_type="order_settlement",
+            currency="IRT",  # Base currency
+            status="completed",
+            amount=float(order.total_amount),
+            user_id=order.user_id
+        )
+        
+        # Also record asset-specific metrics (e.g., gold volume)
+        await record_transaction_metrics(
+            transaction_type=f"order_{order.order_type}",  # "order_buy" or "order_sell"
+            currency=order.asset,
+            status="completed",
+            amount=float(order.quantity),
+            user_id=order.user_id
+        )
+    except Exception as e:
+        # Don't let metrics recording failure affect transaction processing
+        logger.error(f"Error recording order settlement metrics: {e}")
+    
     # Send notification
     background_tasks.add_task(
         create_notification,
@@ -381,59 +445,141 @@ async def create_withdrawal(
     return transaction
 
 
-@router.get("/history", response_model=TransactionsResponse)
+@router.get("/history", response_model=PaginatedTransactions)
 async def get_transaction_history(
-    page: int = Query(1, ge=1, description="Page number"),
-    size: int = Query(10, ge=1, le=100, description="Page size"),
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    pagination: OffsetPaginationParams = Depends(get_pagination_params),
     transaction_type: Optional[str] = Query(None, description="Filter by transaction type"),
     currency: Optional[str] = Query(None, description="Filter by currency"),
     start_date: Optional[datetime] = Query(None, description="Filter by start date"),
     end_date: Optional[datetime] = Query(None, description="Filter by end date"),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    status: Optional[str] = Query(None, description="Filter by status"),
+    sort_by: str = Query("created_at", description="Field to sort by"),
+    sort_order: str = Query("desc", description="Sort order (asc/desc)"),
+    use_cursor: bool = Query(False, description="Use cursor-based pagination instead of offset")
 ):
     """
-    Get the user's transaction history with optional filtering.
+    Get the user's transaction history with pagination and optional filtering.
+    
+    Supports both offset-based and cursor-based pagination.
     """
-    # In a real implementation, we would query the database
-    # For this placeholder, we'll return mock data
+    # Build query
+    query = select(Transaction).where(Transaction.user_id == current_user.id)
     
-    # Calculate total based on filters
-    total = 25  # Placeholder
+    # Apply filters
+    filters = []
     
-    # Calculate total pages
-    pages = (total + size - 1) // size
-    
-    # Generate mock transactions
-    transactions = []
-    for i in range(10):
-        transaction_type_options = ["deposit", "withdrawal", "order_settlement"]
-        currency_options = ["IRT", "XAU"]
+    if transaction_type:
+        filters.append(Transaction.transaction_type == transaction_type)
         
-        mock_transaction = {
-            "id": 12345 + i,
-            "user_id": current_user.id,
-            "transaction_type": transaction_type_options[i % 3],
-            "amount": 100 * (i + 1),
-            "currency": currency_options[i % 2],
-            "status": "completed",
-            "description": f"Mock transaction {i+1}",
-            "reference_id": f"REF-{i+1}",
-            "payment_method_id": 1 if i % 2 == 0 else None,
-            "recipient_id": None,
-            "order_id": 1000 + i if i % 3 == 2 else None,
-            "created_at": datetime.utcnow() - timedelta(days=i),
-            "updated_at": datetime.utcnow() - timedelta(days=i)
-        }
-        transactions.append(mock_transaction)
+    if currency:
+        filters.append(Transaction.currency == currency)
+        
+    if status:
+        filters.append(Transaction.status == status)
+        
+    if start_date:
+        filters.append(Transaction.created_at >= start_date)
+        
+    if end_date:
+        filters.append(Transaction.created_at <= end_date)
     
-    return {
-        "items": transactions,
-        "total": total,
-        "page": page,
-        "size": size,
-        "pages": pages
-    }
+    if filters:
+        query = query.where(and_(*filters))
+    
+    # Apply sorting
+    sort_field = getattr(Transaction, sort_by)
+    if sort_order.lower() == "desc":
+        query = query.order_by(desc(sort_field))
+    else:
+        query = query.order_by(sort_field)
+    
+    # Check if we should use cursor-based pagination
+    if use_cursor:
+        # Get cursor pagination parameters
+        cursor_params = request.query_params
+        cursor = cursor_params.get("cursor")
+        direction = cursor_params.get("direction", "next")
+        
+        cursor_pagination = CursorPaginationParams(
+            limit=pagination.limit,
+            cursor=cursor,
+            direction=direction
+        )
+        
+        # Use cursor-based pagination
+        result = await paginate_with_cursor(
+            db=db,
+            query=query,
+            params=cursor_pagination,
+            model=Transaction,
+            cursor_field=sort_by
+        )
+    else:
+        # Use offset-based pagination
+        result = await paginate_with_offset(
+            db=db,
+            query=query,
+            params=pagination
+        )
+        
+    return result
+
+
+@router.get("/cursor", response_model=PaginatedTransactions)
+async def get_transaction_history_cursor(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    pagination: CursorPaginationParams = Depends(get_cursor_pagination_params),
+    transaction_type: Optional[str] = Query(None, description="Filter by transaction type"),
+    currency: Optional[str] = Query(None, description="Filter by currency"),
+    start_date: Optional[datetime] = Query(None, description="Filter by start date"),
+    end_date: Optional[datetime] = Query(None, description="Filter by end date"),
+    status: Optional[str] = Query(None, description="Filter by status"),
+    sort_by: str = Query("created_at", description="Field to sort by")
+):
+    """
+    Get the user's transaction history with cursor-based pagination.
+    
+    Provides better performance for large datasets and prevents the "skipped items" problem
+    that can occur with offset pagination when items are added/removed while paginating.
+    """
+    # Build query
+    query = select(Transaction).where(Transaction.user_id == current_user.id)
+    
+    # Apply filters
+    filters = []
+    
+    if transaction_type:
+        filters.append(Transaction.transaction_type == transaction_type)
+        
+    if currency:
+        filters.append(Transaction.currency == currency)
+        
+    if status:
+        filters.append(Transaction.status == status)
+        
+    if start_date:
+        filters.append(Transaction.created_at >= start_date)
+        
+    if end_date:
+        filters.append(Transaction.created_at <= end_date)
+    
+    if filters:
+        query = query.where(and_(*filters))
+    
+    # Use cursor-based pagination
+    result = await paginate_with_cursor(
+        db=db,
+        query=query,
+        params=pagination,
+        model=Transaction,
+        cursor_field=sort_by
+    )
+        
+    return result
 
 
 @router.get("/{transaction_id}", response_model=TransactionResponse)

@@ -125,6 +125,12 @@ async def startup_event():
     """Execute startup tasks."""
     logger.info("Starting MelliGold NextGen API")
     
+    # Validate that no default secrets are used in production
+    # This will abort startup if any secrets match defaults
+    logger.info("Validating security configuration...")
+    settings.validate_production_secrets()
+    logger.info("Security configuration validated successfully")
+    
     # Initialize Redis client
     await redis_client.initialize()
     logger.info("Redis client initialized")

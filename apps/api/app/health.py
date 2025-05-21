@@ -11,6 +11,9 @@ from app.core.logger import logger
 from app.worker import queue
 from app.core.redis import get_redis_client
 from .users.models import User
+from app.core.config import settings
+from app.core.database import get_db
+from app.core.redis import redis_client
 
 router = APIRouter(prefix="/health")
 
@@ -134,3 +137,195 @@ def get_system_health() -> SystemHealth:
         disk_usage_percent=psutil.disk_usage('/').percent,
         python_version=platform.python_version()
     )
+
+
+"""
+Health check module for monitoring system health and service availability.
+
+This module provides health check functions for all critical services and dependencies
+used by the MelliGold API including:
+- Database connection
+- Redis connection 
+- External services
+- Cache status
+"""
+import logging
+from typing import Dict, Any, List, Optional
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import text
+from fastapi import Depends, HTTPException, status
+
+from app.core.config import settings
+from app.core.database import get_db
+from app.core.redis import redis_client
+
+logger = logging.getLogger(__name__)
+
+# Status constants
+STATUS_HEALTHY = "healthy"
+STATUS_DEGRADED = "degraded"
+STATUS_UNHEALTHY = "unhealthy"
+
+
+async def check_database_health(db: AsyncSession) -> Dict[str, Any]:
+    """
+    Check if the database connection is working.
+    
+    Args:
+        db: Database session
+        
+    Returns:
+        Dict with status and metadata
+    """
+    start_time = time.time()
+    status = STATUS_HEALTHY
+    details = {}
+    
+    try:
+        # Execute simple query to verify database connection
+        result = await db.execute(text("SELECT 1"))
+        row = result.scalar()
+        
+        if row != 1:
+            status = STATUS_UNHEALTHY
+            details["error"] = "Database returned unexpected result"
+    except Exception as e:
+        status = STATUS_UNHEALTHY
+        details["error"] = str(e)
+        logger.error(f"Database health check failed: {str(e)}")
+    
+    response_time = time.time() - start_time
+    details["response_time_ms"] = round(response_time * 1000, 2)
+    
+    return {
+        "status": status,
+        "details": details
+    }
+
+
+async def check_redis_health() -> Dict[str, Any]:
+    """
+    Check if Redis is available and responsive.
+    
+    Returns:
+        Dict with status and metadata
+    """
+    start_time = time.time()
+    status = STATUS_HEALTHY
+    details = {}
+    
+    try:
+        # Perform ping to check Redis connection
+        pong = await redis_client.ping()
+        
+        if not pong:
+            status = STATUS_UNHEALTHY
+            details["error"] = "Redis did not respond to PING"
+    except Exception as e:
+        status = STATUS_UNHEALTHY
+        details["error"] = str(e)
+        logger.error(f"Redis health check failed: {str(e)}")
+    
+    response_time = time.time() - start_time
+    details["response_time_ms"] = round(response_time * 1000, 2)
+    
+    return {
+        "status": status,
+        "details": details
+    }
+
+
+async def check_external_services() -> Dict[str, Any]:
+    """
+    Check if critical external services are accessible.
+    
+    Returns:
+        Dict with status of each external service
+    """
+    services = {
+        "price_api": {"status": STATUS_HEALTHY},
+        "sumsub_kyc": {"status": STATUS_HEALTHY},
+        "email_service": {"status": STATUS_HEALTHY},
+    }
+    
+    # Price API health is currently mocked
+    # TODO: Implement real health check for Price API
+    
+    # SumSub KYC health is currently mocked
+    # TODO: Implement real health check for SumSub API
+    
+    # Email service health is currently mocked
+    # TODO: Implement real health check for email service
+    
+    overall_status = STATUS_HEALTHY
+    for service, health in services.items():
+        if health["status"] == STATUS_UNHEALTHY:
+            overall_status = STATUS_UNHEALTHY
+        elif health["status"] == STATUS_DEGRADED and overall_status != STATUS_UNHEALTHY:
+            overall_status = STATUS_DEGRADED
+    
+    return {
+        "status": overall_status,
+        "services": services
+    }
+
+
+async def get_system_health(db: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
+    """
+    Get comprehensive health status of all system components.
+    
+    Args:
+        db: Database session
+        
+    Returns:
+        Dict with overall status and individual component statuses
+    """
+    # Start with healthy status
+    overall_status = STATUS_HEALTHY
+    
+    # Check database health
+    db_health = await check_database_health(db)
+    if db_health["status"] != STATUS_HEALTHY:
+        overall_status = STATUS_DEGRADED
+    
+    # Check Redis health
+    redis_health = await check_redis_health()
+    if redis_health["status"] != STATUS_HEALTHY:
+        overall_status = STATUS_DEGRADED
+    
+    # Check external services
+    external_services_health = await check_external_services()
+    if external_services_health["status"] != STATUS_HEALTHY:
+        if external_services_health["status"] == STATUS_UNHEALTHY:
+            overall_status = STATUS_UNHEALTHY
+        else:
+            overall_status = STATUS_DEGRADED
+    
+    # Compile health check results
+    health = {
+        "status": overall_status,
+        "version": settings.VERSION,
+        "timestamp": time.time(),
+        "environment": settings.ENVIRONMENT,
+        "components": {
+            "database": db_health,
+            "redis": redis_health,
+            "external_services": external_services_health,
+        }
+    }
+    
+    return health
+
+
+def is_system_healthy() -> bool:
+    """
+    Quick check if the system is healthy (to be used by dependencies).
+    
+    Returns:
+        Boolean indicating if system is in healthy state
+    """
+    # For now, rely on cached health status - can be expanded later
+    # to actually perform quick health checks
+    
+    # Default to True for now
+    return True

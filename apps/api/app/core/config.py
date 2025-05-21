@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Optional, Union, List
 import os
+import sys
 
 from pydantic import (
     AnyHttpUrl,
@@ -134,5 +135,44 @@ class Settings(BaseSettings):
         env_file = ".env"
         case_sensitive = True
 
+    def validate_production_secrets(self) -> None:
+        """
+        Validate that no default/placeholder secrets are used in production.
+        Will abort the application startup if any secret equals its default value.
+        """
+        if self.ENVIRONMENT != Environment.prod:
+            return
+            
+        default_secrets = {
+            "SECRET_KEY": "qwtqwubYA0pN1GMmKsFKHMw_WCbboJvdTAgM9Fq-UyM",
+            "JWT_SECRET_KEY": "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7",
+            "ENCRYPTION_KEY": "default-dev-key-please-change-in-production",
+            "AUTH0_CLIENT_ID": "YOUR_CLIENT_ID",
+            "AUTH0_CLIENT_SECRET": "YOUR_CLIENT_SECRET",
+            "REDIS_PASSWORD": None,  # Should not be None in production
+            "PRIMARY_PRICE_API_KEY": "",
+            "SECONDARY_PRICE_API_KEY": "",
+            "TERTIARY_PRICE_API_KEY": "",
+            "SUMSUB_APP_TOKEN": "",
+            "SUMSUB_SECRET_KEY": "",
+            "SUMSUB_WEBHOOK_SECRET": "",
+        }
+        
+        errors = []
+        for key, default_value in default_secrets.items():
+            current_value = getattr(self, key)
+            if current_value == default_value:
+                errors.append(f"Production environment using default value for {key}")
+                
+        if errors:
+            error_message = "CRITICAL SECURITY ERROR: Cannot start in production mode with default secrets\n"
+            error_message += "\n".join(f"- {err}" for err in errors)
+            error_message += "\nPlease configure secure values for these settings in your environment variables or .env file."
+            print(error_message, file=sys.stderr)
+            sys.exit(1)
+
 
 settings = Settings()
+
+# Validate production secrets on application startup
+settings.validate_production_secrets()

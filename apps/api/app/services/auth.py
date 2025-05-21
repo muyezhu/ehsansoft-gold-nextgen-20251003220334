@@ -15,6 +15,7 @@ import hashlib
 import base64
 import secrets
 import json
+import logging
 from typing import Dict, Optional, List, Any, Union
 from fastapi import Depends, HTTPException, status, Request, WebSocket
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -26,6 +27,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db
 from sqlalchemy.future import select
 from sqlalchemy.orm import joinedload
+from app.services.metrics_service import record_login_metrics
+
+# Setup logger
+logger = logging.getLogger(__name__)
 
 # Auth0 configuration
 AUTH0_DOMAIN = settings.auth0_domain
@@ -275,8 +280,7 @@ async def get_current_user(
     db: AsyncSession = Depends(get_db),
 ) -> User:
     """
-    Get the current authenticated user for API endpoints.
-    This is the main dependency to use for protected routes.
+    Get the current authenticated user.
     
     Args:
         token: JWT token
@@ -285,15 +289,24 @@ async def get_current_user(
     Returns:
         User object
     """
-    user = await get_current_user_from_token(token, db)
-    
-    if not user.is_active:
+    try:
+        user = await get_current_user_from_token(token, db)
+        
+        # Record successful login metric
+        await record_login_metrics(success=True)
+        
+        return user
+    except HTTPException as e:
+        # Record failed login metric
+        await record_login_metrics(success=False)
+        raise e
+    except Exception as e:
+        # Record failed login metric
+        await record_login_metrics(success=False)
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="User account is disabled",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Authentication error: {str(e)}",
         )
-    
-    return user
 
 
 async def get_current_user_ws(websocket: WebSocket, token: str) -> Optional[User]:

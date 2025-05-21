@@ -4,14 +4,19 @@ User model for the MelliGold application.
 This module defines the User class for handling user data and authentication.
 """
 from datetime import datetime
-from typing import Dict, List, Optional
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, JSON, Numeric
-from sqlalchemy.orm import relationship
+from typing import Dict, List, Optional, TYPE_CHECKING
+from sqlmodel import Field, SQLModel, Column, String, Boolean, DateTime, JSON, Numeric, Integer, Relationship
 
-from app.db.base_class import Base
+if TYPE_CHECKING:
+    from app.models.payment import PaymentMethod
+    from app.models.orders import Order
+    from app.models.auto_order import AutoOrder
+    from app.models.transaction import Transaction
+    from app.models.permissions import UserRole
+    from app.models.two_factor import TwoFactorAuth
 
 
-class User(Base):
+class User(SQLModel, table=True):
     """
     User model for storing user account information.
     
@@ -19,49 +24,138 @@ class User(Base):
     """
     __tablename__ = "users"
     
-    id = Column(Integer, primary_key=True, index=True)
-    email = Column(String(255), unique=True, index=True, nullable=False)
-    auth0_id = Column(String(100), unique=True, index=True, nullable=False)
-    full_name = Column(String(255))
-    short_name = Column(String(100))
-    phone_number = Column(String(20))
+    id: int = Field(primary_key=True, index=True)
+    email: str = Field(
+        sa_column=Column(String(255), unique=True, index=True, nullable=False),
+        description="User's email address"
+    )
+    auth0_id: str = Field(
+        sa_column=Column(String(100), unique=True, index=True, nullable=False),
+        description="Auth0 user identifier"
+    )
+    full_name: Optional[str] = Field(
+        sa_column=Column(String(255)),
+        description="User's full name"
+    )
+    short_name: Optional[str] = Field(
+        sa_column=Column(String(100)),
+        description="User's preferred display name"
+    )
+    phone_number: Optional[str] = Field(
+        sa_column=Column(String(20)),
+        description="User's contact phone number"
+    )
     
     # Profile information
-    profile_image = Column(String(500))
-    bio = Column(String(1000))
-    country = Column(String(2))  # ISO country code
-    language = Column(String(5), default="en-US")  # Language preference
+    profile_image: Optional[str] = Field(
+        sa_column=Column(String(500)),
+        description="URL to user's profile image"
+    )
+    bio: Optional[str] = Field(
+        sa_column=Column(String(1000)),
+        description="User's biographical information"
+    )
+    country: Optional[str] = Field(
+        sa_column=Column(String(2)),
+        description="ISO country code"
+    )
+    language: str = Field(
+        default="en-US",
+        sa_column=Column(String(5)),
+        description="Language preference"
+    )
     
     # Account status
-    is_active = Column(Boolean, default=True)
-    is_verified = Column(Boolean, default=False)
-    is_superuser = Column(Boolean, default=False)
-    has_completed_kyc = Column(Boolean, default=False)
-    kyc_level = Column(Integer, default=0)  # 0=none, 1=basic, 2=advanced
+    is_active: bool = Field(
+        default=True, 
+        description="Whether the user account is active"
+    )
+    is_verified: bool = Field(
+        default=False,
+        description="Whether the user's email/phone is verified"
+    )
+    is_superuser: bool = Field(
+        default=False,
+        description="Whether the user has superuser permissions"
+    )
+    has_completed_kyc: bool = Field(
+        default=False,
+        description="Whether the user has completed KYC verification"
+    )
+    kyc_level: int = Field(
+        default=0,
+        description="KYC verification level: 0=none, 1=basic, 2=advanced"
+    )
     
     # Financial information
-    withdrawal_limit = Column(Numeric(precision=18, scale=8), default=1000.0)  # Daily withdrawal limit
-    transaction_limit = Column(Numeric(precision=18, scale=8), default=10000.0)  # Single transaction limit
+    withdrawal_limit: float = Field(
+        default=1000.0,
+        sa_column=Column(Numeric(precision=18, scale=8)),
+        description="Daily withdrawal limit"
+    )
+    transaction_limit: float = Field(
+        default=10000.0,
+        sa_column=Column(Numeric(precision=18, scale=8)),
+        description="Single transaction limit"
+    )
     
     # User preferences
-    preferences = Column(JSON, default=dict)
+    preferences: Dict = Field(
+        default_factory=dict,
+        sa_column=Column(JSON),
+        description="User preferences and settings"
+    )
     
     # Timestamps
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
-    last_login = Column(DateTime, nullable=True)
+    created_at: datetime = Field(
+        default_factory=datetime.utcnow,
+        sa_column=Column(DateTime, nullable=False),
+        description="When the user account was created"
+    )
+    updated_at: datetime = Field(
+        default_factory=datetime.utcnow,
+        sa_column=Column(DateTime, nullable=False, onupdate=datetime.utcnow),
+        description="When the user account was last updated"
+    )
+    last_login: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(DateTime, nullable=True),
+        description="When the user last logged in"
+    )
     
-    # Relationships
-    payment_methods = relationship("PaymentMethod", back_populates="user", cascade="all, delete-orphan")
-    orders = relationship("Order", back_populates="user", cascade="all, delete-orphan")
-    auto_orders = relationship("AutoOrder", back_populates="user", cascade="all, delete-orphan")
-    transactions = relationship("Transaction", foreign_keys="Transaction.user_id", back_populates="user", cascade="all, delete-orphan")
-    
-    # RBAC relationships
-    user_roles = relationship("UserRole", back_populates="user", cascade="all, delete-orphan")
-    
-    # Two-factor authentication relationship
-    two_factor_auth = relationship("TwoFactorAuth", back_populates="user", uselist=False, cascade="all, delete-orphan")
+    # SQLModel relationships are defined here, but linked after the classes are defined
+    if not TYPE_CHECKING:
+        # These will be populated with proper Relationship objects after class definition
+        payment_methods: List["PaymentMethod"] = Relationship(
+            back_populates="user", 
+            sa_relationship_kwargs={"cascade": "all, delete-orphan"}
+        )
+        orders: List["Order"] = Relationship(
+            back_populates="user", 
+            sa_relationship_kwargs={"cascade": "all, delete-orphan"}
+        )
+        auto_orders: List["AutoOrder"] = Relationship(
+            back_populates="user", 
+            sa_relationship_kwargs={"cascade": "all, delete-orphan"}
+        )
+        transactions: List["Transaction"] = Relationship(
+            back_populates="user", 
+            sa_relationship_kwargs={
+                "cascade": "all, delete-orphan",
+                "foreign_keys": "Transaction.user_id"
+            }
+        )
+        user_roles: List["UserRole"] = Relationship(
+            back_populates="user", 
+            sa_relationship_kwargs={"cascade": "all, delete-orphan"}
+        )
+        two_factor_auth: Optional["TwoFactorAuth"] = Relationship(
+            back_populates="user", 
+            sa_relationship_kwargs={
+                "uselist": False,
+                "cascade": "all, delete-orphan"
+            }
+        )
     
     def __repr__(self):
         return f"<User {self.id}: {self.email}>"

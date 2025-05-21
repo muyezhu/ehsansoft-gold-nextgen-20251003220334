@@ -5,11 +5,13 @@ This module defines classes related to user orders for buying and selling assets
 """
 from datetime import datetime
 from enum import Enum
-from typing import Dict, Optional
-from sqlalchemy import Column, String, Float, DateTime, ForeignKey, Numeric, Boolean
-from sqlalchemy.orm import relationship
+from typing import Dict, Optional, List, TYPE_CHECKING
+from sqlmodel import Field, SQLModel, Column, String, DateTime, Numeric, Boolean, Relationship
 
-from app.db.base_class import Base
+if TYPE_CHECKING:
+    from app.models.user import User
+    from app.models.payment import PaymentMethod
+    from app.models.transaction import Transaction
 
 
 class OrderType(str, Enum):
@@ -35,7 +37,7 @@ class FrequencyType(str, Enum):
     MONTHLY = "monthly"
 
 
-class Order(Base):
+class Order(SQLModel, table=True):
     """
     Order model for buy/sell operations.
     
@@ -43,25 +45,72 @@ class Order(Base):
     """
     __tablename__ = "orders"
     
-    id = Column(String, primary_key=True, index=True)
-    user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
-    order_type = Column(String(10), nullable=False, index=True)  # buy, sell
-    asset = Column(String(10), nullable=False, index=True)  # XAU, XAG
-    quantity = Column(Numeric(precision=18, scale=6), nullable=False)
-    price = Column(Numeric(precision=18, scale=2), nullable=False)
-    total_amount = Column(Numeric(precision=18, scale=2), nullable=False)
-    status = Column(String(20), nullable=False, index=True, default="pending")
-    completed_at = Column(DateTime, nullable=True)
-    transaction_id = Column(String(255), nullable=True)
-    payment_method_id = Column(String, ForeignKey("payment_methods.id"), nullable=True)
-    wallet_address = Column(String(255), nullable=True)
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
-    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    id: str = Field(primary_key=True, index=True)
+    user_id: str = Field(
+        sa_column=Column(String, foreign_key="users.id", nullable=False, index=True),
+        description="ID of the user who placed the order"
+    )
+    order_type: str = Field(
+        sa_column=Column(String(10), nullable=False, index=True),
+        description="Type of order (buy, sell)"
+    )
+    asset: str = Field(
+        sa_column=Column(String(10), nullable=False, index=True),
+        description="Asset code (XAU, XAG)"
+    )
+    quantity: float = Field(
+        sa_column=Column(Numeric(precision=18, scale=6), nullable=False),
+        description="Quantity of the asset"
+    )
+    price: float = Field(
+        sa_column=Column(Numeric(precision=18, scale=2), nullable=False),
+        description="Price per unit of the asset"
+    )
+    total_amount: float = Field(
+        sa_column=Column(Numeric(precision=18, scale=2), nullable=False),
+        description="Total transaction amount (quantity * price)"
+    )
+    status: str = Field(
+        default="pending",
+        sa_column=Column(String(20), nullable=False, index=True),
+        description="Current status of the order"
+    )
+    completed_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(DateTime, nullable=True),
+        description="When the order was completed"
+    )
+    transaction_id: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String(255), nullable=True),
+        description="ID of associated transaction"
+    )
+    payment_method_id: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String, foreign_key="payment_methods.id", nullable=True),
+        description="ID of the payment method used"
+    )
+    wallet_address: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String(255), nullable=True),
+        description="Wallet address for crypto transactions"
+    )
+    created_at: datetime = Field(
+        default_factory=datetime.utcnow,
+        sa_column=Column(DateTime, nullable=False, index=True),
+        description="When the order was created"
+    )
+    updated_at: datetime = Field(
+        default_factory=datetime.utcnow,
+        sa_column=Column(DateTime, nullable=False, onupdate=datetime.utcnow),
+        description="When the order was last updated"
+    )
     
-    # Relationships
-    user = relationship("User", back_populates="orders")
-    payment_method = relationship("PaymentMethod", back_populates="orders")
-    transactions = relationship("Transaction", back_populates="order")
+    # SQLModel relationships
+    if not TYPE_CHECKING:
+        user: "User" = Relationship(back_populates="orders")
+        payment_method: Optional["PaymentMethod"] = Relationship(back_populates="orders")
+        transactions: List["Transaction"] = Relationship(back_populates="order")
     
     def __repr__(self):
         return f"<Order {self.id}: {self.order_type} {self.quantity} {self.asset}>"
@@ -87,7 +136,7 @@ class Order(Base):
         }
 
 
-class AutoOrder(Base):
+class AutoOrder(SQLModel, table=True):
     """
     Model for automated recurring orders.
     
@@ -95,20 +144,54 @@ class AutoOrder(Base):
     """
     __tablename__ = "auto_orders"
     
-    id = Column(String, primary_key=True, index=True)
-    user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
-    asset = Column(String(10), nullable=False, index=True)  # XAU, XAG
-    frequency = Column(String(10), nullable=False)  # daily, weekly, monthly
-    amount = Column(Numeric(precision=18, scale=2), nullable=False)
-    start_date = Column(DateTime, nullable=False)
-    end_date = Column(DateTime, nullable=True)
-    active = Column(Boolean, default=True)
-    next_execution = Column(DateTime, nullable=False, index=True)
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    id: str = Field(primary_key=True, index=True)
+    user_id: str = Field(
+        sa_column=Column(String, foreign_key="users.id", nullable=False, index=True),
+        description="ID of the user who created this auto order"
+    )
+    asset: str = Field(
+        sa_column=Column(String(10), nullable=False, index=True),
+        description="Asset code (XAU, XAG)"
+    )
+    frequency: str = Field(
+        sa_column=Column(String(10), nullable=False),
+        description="Order frequency (daily, weekly, monthly)"
+    )
+    amount: float = Field(
+        sa_column=Column(Numeric(precision=18, scale=2), nullable=False),
+        description="Amount to invest each period"
+    )
+    start_date: datetime = Field(
+        sa_column=Column(DateTime, nullable=False),
+        description="When to start the recurring orders"
+    )
+    end_date: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(DateTime, nullable=True),
+        description="When to end the recurring orders (optional)"
+    )
+    active: bool = Field(
+        default=True,
+        description="Whether the auto order is currently active"
+    )
+    next_execution: datetime = Field(
+        sa_column=Column(DateTime, nullable=False, index=True),
+        description="Date and time of next scheduled execution"
+    )
+    created_at: datetime = Field(
+        default_factory=datetime.utcnow,
+        sa_column=Column(DateTime, nullable=False),
+        description="When the auto order was created"
+    )
+    updated_at: datetime = Field(
+        default_factory=datetime.utcnow,
+        sa_column=Column(DateTime, nullable=False, onupdate=datetime.utcnow),
+        description="When the auto order was last updated"
+    )
     
-    # Relationships
-    user = relationship("User", back_populates="auto_orders")
+    # SQLModel relationships
+    if not TYPE_CHECKING:
+        user: "User" = Relationship(back_populates="auto_orders")
     
     def __repr__(self):
         return f"<AutoOrder {self.id}: {self.frequency} buy {self.asset}>"

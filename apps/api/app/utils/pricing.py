@@ -17,6 +17,8 @@ import json
 
 from app.core.config import settings
 from app.core.redis import get_redis_client
+from app.utils.circuit_breaker import CircuitBreaker
+from app.utils.circuit_registry import circuit_registry
 
 # Configure logger
 logger = logging.getLogger(__name__)
@@ -34,9 +36,51 @@ class PriceUnavailable(Exception):
     pass
 
 
-async def fetch_price_from_source(source_name: str, url: str, headers: Optional[Dict[str, str]] = None) -> Tuple[bool, Optional[Dict[str, Any]]]:
+# Create circuit breakers for each price source
+primary_source_cb = CircuitBreaker(
+    name="price_source_primary",
+    failure_threshold=5,
+    recovery_timeout=60.0,
+)
+circuit_registry.register(primary_source_cb)
+
+secondary_source_cb = CircuitBreaker(
+    name="price_source_secondary",
+    failure_threshold=5,
+    recovery_timeout=60.0,
+)
+circuit_registry.register(secondary_source_cb)
+
+tertiary_source_cb = CircuitBreaker(
+    name="price_source_tertiary",
+    failure_threshold=5,
+    recovery_timeout=60.0,
+)
+circuit_registry.register(tertiary_source_cb)
+
+
+# Use the appropriate circuit breaker for each source
+@primary_source_cb
+async def fetch_primary_price(url: str, headers: Optional[Dict[str, str]] = None) -> Tuple[bool, Optional[Dict[str, Any]]]:
+    """Fetch price from primary source with circuit breaker protection."""
+    return await _fetch_price("primary", url, headers)
+
+
+@secondary_source_cb
+async def fetch_secondary_price(url: str, headers: Optional[Dict[str, str]] = None) -> Tuple[bool, Optional[Dict[str, Any]]]:
+    """Fetch price from secondary source with circuit breaker protection."""
+    return await _fetch_price("secondary", url, headers)
+
+
+@tertiary_source_cb
+async def fetch_tertiary_price(url: str, headers: Optional[Dict[str, str]] = None) -> Tuple[bool, Optional[Dict[str, Any]]]:
+    """Fetch price from tertiary source with circuit breaker protection."""
+    return await _fetch_price("tertiary", url, headers)
+
+
+async def _fetch_price(source_name: str, url: str, headers: Optional[Dict[str, str]] = None) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """
-    Fetch price data from a specific source.
+    Internal function to fetch price data from a specific source.
     
     Args:
         source_name: Name of the price source
@@ -80,6 +124,31 @@ async def fetch_price_from_source(source_name: str, url: str, headers: Optional[
     except Exception as e:
         logger.error(f"Error fetching price from {source_name}: {str(e)}")
         return False, None
+
+
+async def fetch_price_from_source(source_name: str, url: str, headers: Optional[Dict[str, str]] = None) -> Tuple[bool, Optional[Dict[str, Any]]]:
+    """
+    Fetch price data from a specific source using circuit breakers.
+    
+    Args:
+        source_name: Name of the price source
+        url: API endpoint URL
+        headers: Optional HTTP headers for authentication
+        
+    Returns:
+        Tuple of (success, data)
+    """
+    # Use the appropriate circuit breaker based on source
+    if source_name == "primary":
+        return await fetch_primary_price(url, headers)
+    elif source_name == "secondary":
+        return await fetch_secondary_price(url, headers)
+    elif source_name == "tertiary":
+        return await fetch_tertiary_price(url, headers)
+    else:
+        # For unknown sources, use the base fetch function without circuit breaker
+        logger.warning(f"Using unprotected fetch for unknown source: {source_name}")
+        return await _fetch_price(source_name, url, headers)
 
 
 async def extract_gold_price(source_name: str, data: Dict[str, Any]) -> Optional[Decimal]:

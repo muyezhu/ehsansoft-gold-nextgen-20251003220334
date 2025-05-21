@@ -28,6 +28,7 @@ from app.models.user import User
 from app.services.auth import get_current_user
 from app.models.audit import AuditLog, AuditActionType
 from app.services.ledger import post_entry, AccountType
+from app.dependencies.authenticated_user import require_verified_email_and_mfa, CurrentUser, SecureUser
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -38,6 +39,7 @@ router = APIRouter(
     prefix="/withdraw",
     tags=["withdrawals"],
     responses={404: {"description": "Not found"}},
+    dependencies=[Depends(get_current_active_user)],
 )
 
 # Constants for withdrawal fees
@@ -142,10 +144,16 @@ async def log_audit(db: AsyncSession, user_id: int, action: AuditActionType,
     db.add(audit_log)
     await db.commit()
 
-@router.post("", response_model=WithdrawResponse, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "",
+    response_model=WithdrawResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new withdrawal request",
+    dependencies=[Depends(require_verified_email_and_mfa)]
+)
 async def create_withdrawal(
     withdraw_request: WithdrawRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: CurrentUser,
     db: AsyncSession = Depends(get_db)
 ):
     """

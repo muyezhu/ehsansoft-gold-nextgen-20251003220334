@@ -5,6 +5,9 @@ Handles WebSocket connections and Redis pub/sub integration.
 import asyncio
 import json
 import logging
+import os
+import socket
+import time
 from typing import Dict, List, Optional, Union, Any, Set
 
 from fastapi import WebSocket, WebSocketDisconnect
@@ -26,7 +29,12 @@ class WebSocketManager:
         self.user_connections: Dict[str, Set[WebSocket]] = {}
         self.pubsub: Optional[PubSub] = None
         self.background_task: Optional[asyncio.Task] = None
+        self.metrics_task: Optional[asyncio.Task] = None
         self.is_running: bool = False
+        
+        # Get unique instance ID for this server (for scaling metrics)
+        self.instance_id = os.environ.get("INSTANCE_ID", f"api-{socket.gethostname()}")
+        logger.info(f"WebSocketManager initialized with instance_id: {self.instance_id}")
 
     async def connect(self, websocket: WebSocket, client_id: str, channel: str, user_id: Optional[str] = None):
         """
@@ -57,6 +65,7 @@ class WebSocketManager:
             websocket.state.channel = channel
             websocket.state.user_id = user_id
             websocket.state.is_connected = True
+            websocket.state.connected_at = time.time()
             
             # Start the background task if it's not running
             if not self.is_running:
@@ -70,10 +79,20 @@ class WebSocketManager:
                     user_channel = await RedisChannel.get_user_channel(user_id)
                     await self.pubsub.subscribe(user_channel)
             
-            logger.info(f"Client {client_id} connected to channel {channel}")
+            # Log connection and report metrics
+            logger.info(f"Client {client_id} connected to channel {channel} on instance {self.instance_id}")
+            await self.update_metrics()
             
             # Send welcome message
-            await self.send_message({"type": "connection", "status": "connected", "channel": channel}, websocket)
+            await self.send_message(
+                {
+                    "type": "connection", 
+                    "status": "connected", 
+                    "channel": channel,
+                    "server_id": self.instance_id
+                }, 
+                websocket
+            )
             
             return True
         except Exception as e:
@@ -122,6 +141,9 @@ class WebSocketManager:
             if not self.active_connections and not self.user_connections:
                 await self.stop_background_task()
             
+            # Update metrics after disconnect
+            await self.update_metrics()
+            
             logger.info(f"Client disconnected from channel {channel}")
         except Exception as e:
             logger.error(f"Error disconnecting client: {str(e)}")
@@ -138,6 +160,11 @@ class WebSocketManager:
             if isinstance(message, dict):
                 message = json.dumps(message)
             await websocket.send_text(message)
+            
+            # Record message delivery metrics
+            channel = getattr(websocket.state, "channel", "unknown")
+            await self.record_message_received(channel)
+            
             return True
         except WebSocketDisconnect:
             await self.disconnect(websocket)
@@ -168,6 +195,7 @@ class WebSocketManager:
             try:
                 await websocket.send_text(message)
                 sent_count += 1
+                await self.record_message_received(channel)
             except WebSocketDisconnect:
                 disconnected.append(websocket)
             except Exception as e:
@@ -201,6 +229,10 @@ class WebSocketManager:
             try:
                 await websocket.send_text(message)
                 sent_count += 1
+                
+                # Record metrics
+                channel = getattr(websocket.state, "channel", "user_channel")
+                await self.record_message_received(channel)
             except WebSocketDisconnect:
                 disconnected.append(websocket)
             except Exception as e:
@@ -218,7 +250,12 @@ class WebSocketManager:
         if not self.is_running and not self.background_task:
             self.background_task = asyncio.create_task(self.listen_for_redis_messages())
             self.is_running = True
-            logger.info("Started WebSocket background task")
+            
+            # Also start the metrics reporting task
+            if not self.metrics_task:
+                self.metrics_task = asyncio.create_task(self.report_metrics())
+                
+            logger.info("Started WebSocket background tasks")
 
     async def stop_background_task(self):
         """Stop the background task for Redis message listening."""
@@ -230,13 +267,21 @@ class WebSocketManager:
                 pass
             self.background_task = None
         
+        if self.metrics_task and not self.metrics_task.done():
+            self.metrics_task.cancel()
+            try:
+                await self.metrics_task
+            except asyncio.CancelledError:
+                pass
+            self.metrics_task = None
+        
         if self.pubsub:
             await self.pubsub.unsubscribe()
             await self.pubsub.close()
             self.pubsub = None
         
         self.is_running = False
-        logger.info("Stopped WebSocket background task")
+        logger.info("Stopped WebSocket background tasks")
 
     async def listen_for_redis_messages(self):
         """
@@ -260,7 +305,7 @@ class WebSocketManager:
                 user_channel = await RedisChannel.get_user_channel(user_id)
                 await self.pubsub.subscribe(user_channel)
             
-            logger.info(f"Subscribed to {len(channels)} channels")
+            logger.info(f"Subscribed to {len(channels)} channels on instance {self.instance_id}")
             
             # Listen for messages
             while True:
@@ -274,6 +319,14 @@ class WebSocketManager:
                         try:
                             # Try to parse as JSON
                             json_data = json.loads(data)
+                            
+                            # Add metadata about the source
+                            if isinstance(json_data, dict):
+                                # Only add if not already present (prevent duplicates on re-broadcasts)
+                                if "server_id" not in json_data:
+                                    json_data["server_id"] = self.instance_id
+                                if "timestamp" not in json_data:
+                                    json_data["timestamp"] = time.time()
                             
                             # Check if this is a user-specific channel
                             if channel.startswith("user:") and channel.endswith(":notifications"):
@@ -320,6 +373,92 @@ class WebSocketManager:
             await asyncio.sleep(5)
             if self.active_connections or self.user_connections:
                 self.start_background_task()
+
+    async def update_metrics(self):
+        """Update WebSocket connection metrics in Redis."""
+        try:
+            redis_client = await get_redis_client()
+            
+            # Prepare metrics data
+            metrics = {
+                "connections": {channel: len(conns) for channel, conns in self.active_connections.items()},
+                "users": len(self.user_connections),
+                "updated_at": time.time()
+            }
+            
+            # Store metrics in Redis with instance ID
+            key = f"ws:metrics:instance:{self.instance_id}"
+            await redis_client.set(key, json.dumps(metrics), ex=60)  # Expire after 60s
+            
+        except Exception as e:
+            logger.error(f"Error updating metrics: {str(e)}")
+
+    async def record_message_published(self, channel: str):
+        """Record a message published to a channel in Redis metrics."""
+        try:
+            redis_client = await get_redis_client()
+            
+            # Increment message counter
+            key = f"ws:metrics:channel:{channel}"
+            
+            # Get existing data or create new
+            data = await redis_client.get(key)
+            if data:
+                metrics = json.loads(data)
+                metrics["messages_published"] = metrics.get("messages_published", 0) + 1
+                metrics["updated_at"] = time.time()
+            else:
+                metrics = {"messages_published": 1, "updated_at": time.time()}
+            
+            # Store updated metrics
+            await redis_client.set(key, json.dumps(metrics), ex=3600)  # Expire after 1 hour
+            
+        except Exception as e:
+            logger.error(f"Error recording message published: {str(e)}")
+
+    async def record_message_received(self, channel: str):
+        """Record a message received by a client in Redis metrics."""
+        try:
+            redis_client = await get_redis_client()
+            
+            # Get instance metrics key
+            key = f"ws:metrics:instance:{self.instance_id}"
+            
+            # Get existing data or create new
+            data = await redis_client.get(key)
+            if data:
+                metrics = json.loads(data)
+                if "messages_received" not in metrics:
+                    metrics["messages_received"] = {}
+                
+                metrics["messages_received"][channel] = metrics["messages_received"].get(channel, 0) + 1
+                metrics["updated_at"] = time.time()
+            else:
+                metrics = {
+                    "connections": {channel: len(self.active_connections.get(channel, []))},
+                    "messages_received": {channel: 1},
+                    "updated_at": time.time()
+                }
+            
+            # Store updated metrics
+            await redis_client.set(key, json.dumps(metrics), ex=60)  # Expire after 60s
+            
+        except Exception as e:
+            logger.error(f"Error recording message received: {str(e)}")
+
+    async def report_metrics(self):
+        """Background task to periodically report metrics to Redis."""
+        try:
+            while True:
+                await self.update_metrics()
+                await asyncio.sleep(10)  # Update every 10 seconds
+        except asyncio.CancelledError:
+            logger.info("Metrics reporting task cancelled")
+        except Exception as e:
+            logger.error(f"Error in metrics reporting: {str(e)}")
+            # Restart the task after a delay
+            await asyncio.sleep(5)
+            self.metrics_task = asyncio.create_task(self.report_metrics())
 
 
 # Create a single instance of the WebSocket manager to be used across the application

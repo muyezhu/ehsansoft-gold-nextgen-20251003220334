@@ -4,14 +4,16 @@ Payment method models for the MelliGold application.
 This module defines models for different payment methods used in transactions.
 """
 from datetime import datetime
-from typing import Dict, List, Optional
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, DateTime
-from sqlalchemy.orm import relationship
+from typing import Dict, List, Optional, TYPE_CHECKING
+from sqlmodel import Field, SQLModel, Column, String, Boolean, DateTime, Relationship
 
-from app.db.base_class import Base
+if TYPE_CHECKING:
+    from app.models.user import User
+    from app.models.orders import Order
+    from app.models.transaction import Transaction
 
 
-class PaymentMethod(Base):
+class PaymentMethod(SQLModel, table=True):
     """
     Payment method model for storing user payment methods.
     
@@ -19,34 +21,90 @@ class PaymentMethod(Base):
     """
     __tablename__ = "payment_methods"
     
-    id = Column(String, primary_key=True, index=True)
-    user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
-    method_type = Column(String(20), nullable=False)  # card, crypto, bank_account
-    name = Column(String(100), nullable=False)  # Card/bank/wallet name
+    id: str = Field(primary_key=True, index=True)
+    user_id: str = Field(
+        sa_column=Column(String, foreign_key="users.id", nullable=False, index=True),
+        description="ID of the user who owns this payment method"
+    )
+    method_type: str = Field(
+        sa_column=Column(String(20), nullable=False),
+        description="Type of payment method (card, crypto, bank_account)"
+    )
+    name: str = Field(
+        sa_column=Column(String(100), nullable=False),
+        description="Card/bank/wallet name"
+    )
     
     # For bank cards
-    card_number = Column(String(30), nullable=True)  # Last 4 digits for display
-    card_holder = Column(String(100), nullable=True)
-    expiry_date = Column(String(10), nullable=True)
+    card_number: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String(30), nullable=True),
+        description="Last 4 digits for display"
+    )
+    card_holder: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String(100), nullable=True),
+        description="Name of the card holder"
+    )
+    expiry_date: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String(10), nullable=True),
+        description="Card expiry date (MM/YY)"
+    )
     
     # For bank accounts
-    account_number = Column(String(30), nullable=True)
-    iban = Column(String(50), nullable=True)
-    swift_code = Column(String(20), nullable=True)
+    account_number: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String(30), nullable=True),
+        description="Bank account number"
+    )
+    iban: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String(50), nullable=True),
+        description="International Bank Account Number"
+    )
+    swift_code: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String(20), nullable=True),
+        description="SWIFT/BIC code for international transfers"
+    )
     
     # For crypto wallets
-    wallet_address = Column(String(255), nullable=True)
-    wallet_network = Column(String(50), nullable=True)  # ETH, BTC, etc.
+    wallet_address: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String(255), nullable=True),
+        description="Crypto wallet address"
+    )
+    wallet_network: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String(50), nullable=True),
+        description="Network type (ETH, BTC, etc.)"
+    )
     
-    is_default = Column(Boolean, default=False)
-    is_verified = Column(Boolean, default=False)
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
-    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    is_default: bool = Field(
+        default=False,
+        description="Whether this is the default payment method"
+    )
+    is_verified: bool = Field(
+        default=False,
+        description="Whether this payment method has been verified"
+    )
+    created_at: datetime = Field(
+        default_factory=datetime.utcnow,
+        sa_column=Column(DateTime, nullable=False),
+        description="When the payment method was created"
+    )
+    updated_at: datetime = Field(
+        default_factory=datetime.utcnow,
+        sa_column=Column(DateTime, nullable=False, onupdate=datetime.utcnow),
+        description="When the payment method was last updated"
+    )
     
-    # Relationships
-    user = relationship("User", back_populates="payment_methods")
-    orders = relationship("Order", back_populates="payment_method")
-    transactions = relationship("Transaction", back_populates="payment_method")
+    # SQLModel relationships
+    if not TYPE_CHECKING:
+        user: "User" = Relationship(back_populates="payment_methods")
+        orders: List["Order"] = Relationship(back_populates="payment_method")
+        transactions: List["Transaction"] = Relationship(back_populates="payment_method")
     
     def __repr__(self):
         return f"<PaymentMethod {self.id}: {self.method_type} {self.name}>"

@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Dict, List, Optional, Any, Union
 
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query, Path, status
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query, Path, status, Request
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
@@ -21,6 +21,7 @@ from app.utils.pricing import (
     get_gold_price, get_current_prices, get_price_sources_status,
     PriceUnavailable, FALLBACK_PRICE_AGE_SECONDS
 )
+from app.utils.cache import cache_endpoint, cache_response
 
 # Configure logger
 logger = logging.getLogger(__name__)
@@ -216,14 +217,19 @@ async def run_price_updater():
 
 # API Endpoints
 @router.get("/current", response_model=CurrentPrice, status_code=status.HTTP_200_OK)
-async def get_current_price():
+@cache_endpoint(prefix="prices:current", expire_seconds=5, add_cdn_headers=True)
+async def get_current_price(request: Request):
     """
     Get the current gold price.
     
     Returns:
         Current buy and sell prices, along with daily statistics.
     """
+    # This function is now wrapped by the cache_endpoint decorator,
+    # which will handle the Redis caching and CDN headers.
+    
     # Try to get from Redis cache
+    # (This is now handled by the decorator, but kept for fallback)
     redis_client = await get_redis_client()
     cached_price = await redis_client.get(CACHE_KEY_CURRENT_PRICE)
     
@@ -293,7 +299,14 @@ async def get_sources_status():
 
 
 @router.get("/history", response_model=PriceHistory, status_code=status.HTTP_200_OK)
+@cache_endpoint(
+    prefix="prices:history", 
+    expire_seconds=300,  # 5 minutes cache for historical data
+    vary_by_query=["interval", "start_time", "end_time"],
+    add_cdn_headers=True
+)
 async def get_price_history(
+    request: Request,
     interval: str = Query("1h", description="Time interval (1m, 5m, 15m, 1h, 4h, 1d)"),
     start_time: Optional[float] = Query(None, description="Start timestamp (default: 24h ago)"),
     end_time: Optional[float] = Query(None, description="End timestamp (default: now)")
@@ -325,6 +338,7 @@ async def get_price_history(
         )
     
     # Try to get from Redis cache
+    # (This is handled by the decorator now, but kept for fallback)
     cache_key = f"{CACHE_KEY_HISTORY_PREFIX}{interval}:{int(start_time)}:{int(end_time)}"
     redis_client = await get_redis_client()
     cached_data = await redis_client.get(cache_key)
@@ -353,7 +367,7 @@ async def get_price_history(
     # In a production environment, this would fetch from a database or external API
     
     # Generate simulated historical data
-    current_price = await get_current_price()
+    current_price = await get_current_price(request)
     base_price = float(current_price.buy_price)
     
     # Determine number of data points based on interval
@@ -397,7 +411,7 @@ async def get_price_history(
         data=price_points
     )
     
-    # Cache the result
+    # Cache the result (this is now handled by the decorator, kept for fallback)
     await redis_client.set(
         cache_key,
         json.dumps({

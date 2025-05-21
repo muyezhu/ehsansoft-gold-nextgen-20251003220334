@@ -20,6 +20,7 @@ from app.core.redis import setup_redis
 from app.core.kafka import setup_kafka
 from app.core.metrics import setup_metrics_instrumentator
 from app.core.logger import LoggingMiddleware
+from app.core.logging import setup_logging
 from app.core.rate_limit import add_rate_limit_headers
 from app.middleware.admin_auth import AdminAuthMiddleware
 from app.middleware.rate_limit import RateLimitMiddleware
@@ -46,7 +47,13 @@ from app.routers.admin.moderation import router as admin_moderation_router
 from app.routers.admin.audit import router as admin_audit_router
 from app.routers.admin.kyc import router as admin_kyc_router
 from app.routers.admin.users import router as admin_users_router
+from app.routers.admin.circuits import router as admin_circuits_router
+from app.routers.admin.feature_flags import router as admin_feature_flags_router
 from app.routers.auth import router as authentication_router
+from app.services.outgoing_webhooks import router as webhooks_router, start_webhook_processor
+from app.database.chart_of_accounts import register_accounts_init
+from app.api.docs import router as docs_router  # Import the documentation router
+from app.api.v2 import setup_v2_router  # Import v2 API setup function
 
 # Import the risk WebSocket router
 from app.routers import ws_risk
@@ -57,6 +64,10 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+# Setup PII filtering for logs
+setup_logging()
+logger.info("PII log filtering enabled")
 
 # Initialize Sentry if configured
 if settings.ENVIRONMENT == "production" and settings.SENTRY_DSN:
@@ -88,6 +99,17 @@ async def lifespan(app: FastAPI):
         logger.info("Starting price updater background task")
         await start_price_updater()
     
+    # Start webhook processor
+    logger.info("Starting webhook processor background task")
+    await start_webhook_processor()
+    
+    # Register accounts
+    logger.info("Starting accounts initialization")
+    await register_accounts_init(app)
+    
+    # Setup PII filtering for all loggers
+    setup_pii_filter()
+    
     yield
     
     # Shutdown
@@ -100,9 +122,9 @@ app = FastAPI(
     title="MelliGold NextGen API",
     description=create_api_description(),
     version=settings.VERSION,
-    docs_url=None,  # We'll customize the docs URL
-    redoc_url=None,  # We'll customize the redoc URL
-    openapi_url="/api/openapi.json",
+    docs_url="/api/docs" if settings.ENVIRONMENT != "production" else None,
+    redoc_url="/api/redoc" if settings.ENVIRONMENT != "production" else None,
+    openapi_url="/api/openapi.json" if settings.ENVIRONMENT != "production" else None,
     lifespan=lifespan,
 )
 
@@ -134,6 +156,9 @@ v1_router.include_router(notifications_router)
 v1_router.include_router(ws_router)
 v1_router.include_router(contact_router)
 
+# Documentation
+v1_router.include_router(docs_router)  # Add the documentation router
+
 # Admin Endpoints
 admin_router.include_router(admin_orders_router)
 admin_router.include_router(admin_roles_router)
@@ -141,12 +166,18 @@ admin_router.include_router(admin_moderation_router)
 admin_router.include_router(admin_audit_router)
 admin_router.include_router(admin_kyc_router)
 admin_router.include_router(admin_users_router)
+admin_router.include_router(admin_circuits_router)
+admin_router.include_router(webhooks_router)
+admin_router.include_router(admin_feature_flags_router)
 
 # Include routers
 app.include_router(v1_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")
 app.include_router(metrics_router, prefix="/api")
 app.include_router(health_router, prefix="/api")
+
+# Set up v2 API
+setup_v2_router(app)
 
 # Add the risk WebSocket router
 app.include_router(ws_risk.router)
@@ -192,6 +223,9 @@ if settings.ENABLE_METRICS:
 
 # Register startup and shutdown events
 register_startup_and_shutdown_events(app)
+
+# Add PII filtering middleware
+app.add_middleware(PIIFilterMiddleware)
 
 
 def create_api_description():

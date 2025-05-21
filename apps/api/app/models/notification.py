@@ -1,90 +1,126 @@
+"""
+Notification models for the MelliGold application.
+
+This module defines models for user notifications and preferences.
+"""
 from datetime import datetime
-from enum import Enum, auto
-from typing import Optional
-from sqlmodel import Field, SQLModel, Column, String, Text, Boolean, DateTime, ForeignKey
+from enum import Enum
+from typing import Dict, Any, Optional
+from sqlmodel import Field, SQLModel, Column
+from sqlalchemy import String, Text, Boolean, DateTime, JSON, Integer
 
 
 class NotificationType(str, Enum):
-    """Types of notifications that can be sent to users"""
+    """Types of notifications in the system."""
     SYSTEM = "system"
-    ORDER = "order"
     TRANSACTION = "transaction"
     SECURITY = "security"
-    ACCOUNT = "account"
     MARKETING = "marketing"
+    KYC = "kyc"
+    PRICE_ALERT = "price_alert"
+    ADMIN = "admin"
+    NEWS = "news"
+
+
+class NotificationPriority(str, Enum):
+    """Priority levels for notifications."""
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    URGENT = "urgent"
 
 
 class Notification(SQLModel, table=True):
     """
-    Model representing a notification sent to a user.
-    These can be viewed in the notifications center and delivered via different channels.
+    Notification model for storing user notifications.
+    
+    Each notification represents a message to be displayed to a user.
     """
     __tablename__ = "notifications"
-
-    id: str = Field(primary_key=True)
-    user_id: str = Field(
-        sa_column=Column(String(100), ForeignKey("users.id"), index=True),
-        description="ID of the user this notification is for"
+    
+    id: int = Field(primary_key=True)
+    user_id: int = Field(
+        sa_column=Column(Integer, nullable=False, index=True),
+        description="ID of the notification recipient"
     )
     title: str = Field(
-        sa_column=Column(String(255)),
-        description="Short notification title"
+        sa_column=Column(String(255), nullable=False),
+        description="Notification title/heading"
     )
     content: str = Field(
-        sa_column=Column(Text),
-        description="Main content of the notification"
+        sa_column=Column(Text, nullable=False),
+        description="Notification body content"
     )
     type: NotificationType = Field(
-        default=NotificationType.SYSTEM,
+        sa_column=Column(String(50), nullable=False, index=True),
         description="Type of notification"
+    )
+    priority: NotificationPriority = Field(
+        default=NotificationPriority.MEDIUM,
+        sa_column=Column(String(20), nullable=False),
+        description="Priority level of the notification"
     )
     reference_id: Optional[str] = Field(
         default=None,
         sa_column=Column(String(100), index=True),
-        description="Optional reference ID to other entities (e.g., order_id)"
+        description="Optional reference ID to related entity"
     )
     reference_type: Optional[str] = Field(
         default=None,
         sa_column=Column(String(50)),
-        description="Type of referenced entity (e.g., 'order', 'transaction')"
+        description="Type of referenced entity"
     )
     is_read: bool = Field(
         default=False,
-        description="Whether the notification has been read by the user"
+        sa_column=Column(Boolean, index=True),
+        description="Whether notification has been read"
     )
-    is_delivered: bool = Field(
+    is_archived: bool = Field(
         default=False,
-        description="Whether the notification has been delivered via out-of-app channels"
+        sa_column=Column(Boolean, index=True),
+        description="Whether notification has been archived"
     )
-    email_delivered: bool = Field(
-        default=False,
-        description="Whether the notification has been delivered via email"
-    )
-    sms_delivered: bool = Field(
-        default=False,
-        description="Whether the notification has been delivered via SMS"
-    )
-    push_delivered: bool = Field(
-        default=False,
-        description="Whether the notification has been delivered via push notification"
-    )
-    action_url: Optional[str] = Field(
+    metadata: Optional[Dict[str, Any]] = Field(
         default=None,
-        sa_column=Column(String(255)),
-        description="Optional URL for action button"
+        sa_column=Column(JSON),
+        description="Additional data related to the notification"
     )
-    action_text: Optional[str] = Field(
+    expire_at: Optional[datetime] = Field(
         default=None,
-        sa_column=Column(String(50)),
-        description="Text for the action button"
+        sa_column=Column(DateTime, index=True),
+        description="When the notification expires (optional)"
     )
     created_at: datetime = Field(
         default_factory=datetime.utcnow,
         sa_column=Column(DateTime, nullable=False, index=True),
         description="When the notification was created"
     )
-    read_at: Optional[datetime] = Field(
-        default=None,
-        sa_column=Column(DateTime, nullable=True),
-        description="When the notification was read by the user"
-    ) 
+    updated_at: datetime = Field(
+        default_factory=datetime.utcnow,
+        sa_column=Column(DateTime, nullable=False, onupdate=datetime.utcnow),
+        description="When the notification was last updated"
+    )
+    
+    def __repr__(self):
+        """Return string representation of Notification."""
+        return f"<Notification {self.id}: {self.type} for user {self.user_id}>"
+    
+    @property
+    def as_dict(self) -> Dict[str, Any]:
+        """Convert notification to dictionary."""
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "title": self.title,
+            "content": self.content,
+            "type": self.type,
+            "priority": self.priority,
+            "reference_id": self.reference_id,
+            "reference_type": self.reference_type,
+            "is_read": self.is_read,
+            "is_archived": self.is_archived,
+            "metadata": self.metadata,
+            "expire_at": self.expire_at.isoformat() if self.expire_at else None,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None
+        } 
