@@ -1,0 +1,31 @@
+# Crontab for MelliGold NextGen
+# Managed by Ansible - manual changes will be overwritten
+
+# Environment variables
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+MAILTO={{ cron_mailto | default('ops@melligold.com') }}
+
+# Create database partitions for the next 3 months
+# Run on the 1st of every month at 1:00 AM
+0 1 1 * * {{ app_user }} {{ scripts_dir }}/create_monthly_partitions.py --db-uri="{{ db_uri }}" >> {{ log_dir }}/partition_creation.log 2>&1
+
+# Refresh materialized views during off-peak hours
+# Run daily at 2:00 AM
+0 2 * * * {{ app_user }} {{ scripts_dir }}/refresh_mat_views.sh >> {{ log_dir }}/mat_views_refresh.log 2>&1
+
+# Backup database
+# Run daily at 3:00 AM
+0 3 * * * {{ app_user }} {{ scripts_dir }}/backup_database.sh >> {{ log_dir }}/backup.log 2>&1
+
+# Monitor disk space usage
+# Run every 4 hours
+0 */4 * * * {{ app_user }} {{ scripts_dir }}/check_disk_space.sh >> {{ log_dir }}/disk_check.log 2>&1
+
+# Cleanup old log files
+# Run weekly on Sunday at 4:30 AM
+30 4 * * 0 {{ app_user }} find {{ log_dir }} -name "*.log.*" -type f -mtime +30 -delete
+
+# Check health of services
+# Run every 15 minutes
+*/15 * * * * {{ app_user }} {{ scripts_dir }}/check_services.sh >> {{ log_dir }}/service_check.log 2>&1 

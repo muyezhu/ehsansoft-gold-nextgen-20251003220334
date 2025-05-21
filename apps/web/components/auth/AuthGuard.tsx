@@ -24,6 +24,13 @@ export function AuthGuard({
   const { isLoading, isAuthenticated, user, loginWithReturnTo } = useAuth0();
   const router = useRouter();
   const pathname = usePathname();
+  const isDevelopment = process.env.NODE_ENV === 'development';
+
+  // In development mode, bypass authentication if Auth0 is not properly configured
+  if (isDevelopment && process.env.NEXT_PUBLIC_AUTH0_CLIENT_ID === '') {
+    console.log('Development mode: Authentication bypass active for', pathname);
+    return <>{children}</>;
+  }
 
   useEffect(() => {
     // Skip if still loading

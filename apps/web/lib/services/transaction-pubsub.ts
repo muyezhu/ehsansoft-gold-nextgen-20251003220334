@@ -5,7 +5,7 @@ export interface Transaction {
   id: string;
   userId: string;
   type: string;
-  amount: string;
+  amount: number;
   currency: string;
   status: string;
   reference?: string;

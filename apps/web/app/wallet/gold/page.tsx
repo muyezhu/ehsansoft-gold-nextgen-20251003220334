@@ -1,11 +1,35 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import React, { useState, useEffect } from 'react';
 import Navbar from "../../../components/Navbar";
 import Sidebar from "../../../components/Sidebar";
 import { useSupabase } from "../../../hooks/useSupabase";
 import { ArrowUp, ArrowDown, TrendingUp, ChevronDown, ChevronUp, ShoppingCart, Download, Package } from "lucide-react";
 import Link from "next/link";
+import { usePriceUpdates } from '../../../lib/contexts/websocket';
+import type { PriceMessage } from '../../../lib/services/websocket';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '../../../components/ui/card';
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '../../../components/ui/tabs';
+import {
+  ArrowUpRight,
+  ArrowDownRight,
+  Clock,
+  RefreshCw,
+  Wallet,
+} from 'lucide-react';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 export default function GoldWalletPage() {
   const { getWallet, getTransactions, getCurrentGoldPrice } = useSupabase();
@@ -15,6 +39,20 @@ export default function GoldWalletPage() {
   const [loading, setLoading] = useState(true);
   const [chartPeriod, setChartPeriod] = useState<"1w" | "1m" | "3m" | "1y">("1m");
   const [showAllTransactions, setShowAllTransactions] = useState(false);
+  const [activeTab, setActiveTab] = useState('overview');
+  const [currentPrice, setCurrentPrice] = useState(3770000);
+  const [priceChange, setPriceChange] = useState(+20000);
+  const [priceChangePercent, setPriceChangePercent] = useState(+0.53);
+  const [lastUpdated, setLastUpdated] = useState(new Date());
+  const [priceHistory, setPriceHistory] = useState([
+    { time: '00:00', price: 3720000 },
+    { time: '04:00', price: 3735000 },
+    { time: '08:00', price: 3750000 },
+    { time: '12:00', price: 3760000 },
+    { time: '16:00', price: 3750000 },
+    { time: '20:00', price: 3765000 },
+    { time: '23:59', price: 3770000 },
+  ]);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -41,29 +79,87 @@ export default function GoldWalletPage() {
     ? Math.round(walletData.gold_balance * goldPrice) 
     : 0;
 
-  // Mock price history data for chart
-  const priceHistoryData = [
-    { date: "1402/01/01", price: 22500000 },
-    { date: "1402/01/15", price: 23100000 },
-    { date: "1402/02/01", price: 23800000 },
-    { date: "1402/02/15", price: 24200000 },
-    { date: "1402/03/01", price: 25000000 },
-    { date: "1402/03/15", price: 25500000 },
-    { date: "1402/04/01", price: 26000000 },
-    { date: "1402/04/15", price: 25800000 },
-  ];
+  // Use WebSocket for price updates
+  const { 
+    isConnected: isPriceSocketConnected,
+    isConnecting: isPriceSocketConnecting,
+    connectionState: priceConnectionState,
+    latestMessage: latestPriceMessage
+  } = usePriceUpdates(
+    (message) => {
+      // Handle price update message
+      if (message.type === 'price' && message.asset === 'XAU') {
+        const priceMsg = message as PriceMessage;
+        setCurrentPrice(priceMsg.price);
+        setPriceChange(priceMsg.change_24h);
+        setPriceChangePercent(priceMsg.change_percent_24h);
+        setLastUpdated(new Date());
+        
+        // Update price history
+        setPriceHistory(prev => {
+          const newHistory = [...prev];
+          const now = new Date();
+          const timeStr = now.getHours().toString().padStart(2, '0') + ':' + 
+                          now.getMinutes().toString().padStart(2, '0');
+          
+          // Replace the last entry if it's within the last 5 minutes, 
+          // otherwise add a new one
+          if (newHistory.length > 0) {
+            const lastEntry = newHistory[newHistory.length - 1];
+            if (lastEntry && lastEntry.time) {
+              const lastTime = lastEntry.time.split(':');
+              const lastDate = new Date();
+              lastDate.setHours(parseInt(lastTime[0], 10));
+              lastDate.setMinutes(parseInt(lastTime[1], 10));
+              
+              if (now.getTime() - lastDate.getTime() < 5 * 60 * 1000) {
+                newHistory[newHistory.length - 1] = { time: timeStr, price: priceMsg.price };
+              } else {
+                newHistory.push({ time: timeStr, price: priceMsg.price });
+              }
+            } else {
+              newHistory.push({ time: timeStr, price: priceMsg.price });
+            }
+          } else {
+            newHistory.push({ time: timeStr, price: priceMsg.price });
+          }
+          
+          // Keep only the last 24 hours (24 data points in our mock)
+          if (newHistory.length > 24) {
+            newHistory.shift();
+          }
+          
+          return newHistory;
+        });
+      }
+    },
+    true // Auto-connect on component mount
+  );
 
-  // Get data based on selected period
-  const getChartData = () => {
-    if (chartPeriod === "1w") return priceHistoryData.slice(-2);
-    if (chartPeriod === "1m") return priceHistoryData.slice(-4);
-    if (chartPeriod === "3m") return priceHistoryData.slice(-6);
-    return priceHistoryData;
+  // Format price with commas
+  const formatPrice = (price: number) => {
+    return price.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   };
 
-  // Calculate max price for chart scaling
-  const chartData = getChartData();
-  const maxPrice = Math.max(...chartData.map(p => p.price)) * 1.1;
+  // Custom tooltip for chart
+  const CustomTooltip = ({ active, payload, label }: any) => {
+    if (active && payload && payload.length) {
+      return (
+        <div className="bg-white p-3 border border-gray-200 shadow-md rounded-md">
+          <p className="text-sm font-medium">{`${label}`}</p>
+          <p className="text-sm text-primary">{`${formatPrice(payload[0].value)} تومان`}</p>
+        </div>
+      );
+    }
+    return null;
+  };
+
+  // Get chart data based on selected period
+  const getChartData = () => {
+    // In a real implementation, we would filter based on the period
+    // For now, we'll just return all price history
+    return priceHistory;
+  };
 
   return (
     <div className="flex flex-col min-h-screen bg-gray-100">
@@ -126,14 +222,15 @@ export default function GoldWalletPage() {
                       
                       <div className="mb-2">
                         <span className="text-3xl font-bold text-dark-500">
-                          {goldPrice?.toLocaleString()} 
+                          {formatPrice(currentPrice)} 
                         </span>
                         <span className="text-dark-300 mr-2">تومان</span>
                       </div>
                       
                       <div className="text-sm text-success flex items-center mb-6">
                         <ArrowUp className="w-4 h-4 ml-1" />
-                        <span>۳.۲٪ افزایش از هفته گذشته</span>
+                        <span>{formatPrice(Math.abs(priceChange))} تومان</span>
+                        <span className="mx-1">({Math.abs(priceChangePercent).toFixed(2)}%)</span>
                       </div>
                       
                       <div className="flex gap-3">
@@ -163,96 +260,56 @@ export default function GoldWalletPage() {
                         </button>
                       </div>
                       
-                      {/* Simple price chart */}
-                      <div className="mt-4 h-32 relative">
-                        <svg className="w-full h-full" preserveAspectRatio="none">
-                          <path
-                            d={`
-                              M 0 ${(1 - chartData[0].price / maxPrice) * 120}
-                              ${chartData.map((item, index) => {
-                                const x = (index / (chartData.length - 1)) * 100;
-                                const y = (1 - item.price / maxPrice) * 120;
-                                return `L ${x}% ${y}`;
-                              }).join(" ")}
-                            `}
-                            stroke="#7C3AED"
-                            strokeWidth="2"
-                            fill="none"
-                          />
-                        </svg>
+                      {/* Recharts LineChart for price */}
+                      <div className="mt-4 h-40">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <LineChart
+                            data={getChartData()}
+                            margin={{ top: 5, right: 10, left: 10, bottom: 5 }}
+                          >
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                            <XAxis 
+                              dataKey="time" 
+                              axisLine={false}
+                              tickLine={false}
+                              tickMargin={8}
+                              tick={{ fontSize: 10 }}
+                              minTickGap={15}
+                            />
+                            <YAxis 
+                              hide 
+                              domain={[(dataMin: number) => dataMin * 0.995, (dataMax: number) => dataMax * 1.005]} 
+                            />
+                            <Tooltip content={<CustomTooltip />} />
+                            <Line
+                              type="monotone"
+                              dataKey="price"
+                              stroke="#7C3AED"
+                              strokeWidth={2}
+                              dot={false}
+                              activeDot={{ r: 6, fill: "#7C3AED", stroke: "#ffffff", strokeWidth: 2 }}
+                            />
+                          </LineChart>
+                        </ResponsiveContainer>
+                      </div>
+                      
+                      {/* Connection status indicator */}
+                      <div className="mt-2 flex items-center justify-end text-xs text-gray-500">
+                        {isPriceSocketConnected ? (
+                          <div className="flex items-center">
+                            <span className="inline-block w-2 h-2 rounded-full bg-green-500 mr-2"></span>
+                            <span>زنده</span>
+                          </div>
+                        ) : (
+                          <div className="flex items-center">
+                            <span className="inline-block w-2 h-2 rounded-full bg-red-500 mr-2"></span>
+                            <span>آفلاین</span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
                 </div>
-                
-                {/* Pending Transactions */}
-                {transactions.filter(tx => tx.status === 'pending').length > 0 && (
-                  <div className="shadow-[0px_2px_12px_0px_#00000014] border-[3px] border-yellow-100 rounded-2xl p-4 md:p-6 bg-amber-50/45 mb-8">
-                    <div className="flex items-center justify-between mb-4">
-                      <h2 className="font-bold text-dark-500 text-lg">تراکنش‌های در انتظار تایید</h2>
-                    </div>
-                    
-                    <div className="overflow-x-auto">
-                      <table className="w-full min-w-[700px]">
-                        <thead>
-                          <tr className="border-b border-amber-200">
-                            <th className="py-3 px-4 text-right text-dark-300 font-medium">نوع تراکنش</th>
-                            <th className="py-3 px-4 text-right text-dark-300 font-medium">مقدار (گرم)</th>
-                            <th className="py-3 px-4 text-right text-dark-300 font-medium">قیمت هر گرم</th>
-                            <th className="py-3 px-4 text-right text-dark-300 font-medium">مبلغ کل</th>
-                            <th className="py-3 px-4 text-right text-dark-300 font-medium">تاریخ</th>
-                            <th className="py-3 px-4 text-right text-dark-300 font-medium">وضعیت</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {transactions.filter(tx => tx.status === 'pending').map((tx, index) => (
-                            <tr key={tx.id || `pending-${index}`} className="border-b border-amber-200 hover:bg-amber-100/50">
-                              <td className="py-4 px-4">
-                                <div className="flex items-center">
-                                  <div className={`w-8 h-8 rounded-full ${
-                                    tx.type === 'buy' ? 'bg-success/10' : 'bg-danger/10'
-                                  } flex items-center justify-center ml-3`}>
-                                    {tx.type === 'buy' ? (
-                                      <ArrowDown className="w-4 h-4 text-success" />
-                                    ) : (
-                                      <ArrowUp className="w-4 h-4 text-danger" />
-                                    )}
-                                  </div>
-                                  <span className="text-dark-500">
-                                    {tx.type === 'buy' ? 'خرید طلا' : 'فروش طلا'}
-                                  </span>
-                                </div>
-                              </td>
-                              <td className="py-4 px-4">
-                                <span className="text-dark-500">{tx.amount.toFixed(3)}</span>
-                              </td>
-                              <td className="py-4 px-4">
-                                <span className="text-dark-500">{tx.gold_price?.toLocaleString()} تومان</span>
-                              </td>
-                              <td className="py-4 px-4">
-                                <span className="text-dark-500">{(tx.amount * (tx.gold_price || 0)).toLocaleString()} تومان</span>
-                              </td>
-                              <td className="py-4 px-4">
-                                <span className="text-dark-500">
-                                  {new Date(tx.created_at).toLocaleDateString('fa-IR').replace(/\//g, '/')}
-                                </span>
-                              </td>
-                              <td className="py-4 px-4">
-                                <span className="inline-block py-1 px-3 rounded-full bg-warning/10 text-warning text-sm">
-                                  در انتظار تایید
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    
-                    <div className="mt-4 p-3 bg-amber-100/50 rounded-lg text-sm text-dark-500">
-                      <p>تراکنش‌های در انتظار تایید، پس از تایید سیستم به موجودی شما اضافه می‌شوند. این فرایند ممکن است تا ۲۴ ساعت زمان ببرد.</p>
-                    </div>
-                  </div>
-                )}
                 
                 {/* Transactions */}
                 <div className="shadow-[0px_2px_12px_0px_#00000014] border-[3px] border-white rounded-2xl p-4 md:p-6 bg-white/45">

@@ -1,0 +1,8 @@
+# Ignore all files in this deprecated directory
+*
+!.gitignore
+!README.md
+
+# This directory is deprecated and has been moved to apps/api
+# All files have been archived to archived-node-api/packages_api_backup/
+# See README.md for more information 

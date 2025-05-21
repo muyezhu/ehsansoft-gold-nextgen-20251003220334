@@ -223,4 +223,26 @@ groups:
           domain: compliance
         annotations:
           summary: "KYC verifications taking too long"
-          description: "Less than 95% of KYC verifications are completing within 7 days. Check KYC provider integration." 
+          description: "Less than 95% of KYC verifications are completing within 7 days. Check KYC provider integration."
+          
+      - alert: MissingFuturePartitions
+        expr: min(melligold_partitions_total_expected - melligold_partitions_total_existing) > 0
+        for: 5m
+        labels:
+          severity: warning
+          domain: database
+        annotations:
+          summary: "Missing database partitions"
+          description: "{{ $value }} future database partitions are missing. Check partition creation script."
+          runbook: "https://gitlab.com/melligold/runbooks/partition_management.md"
+          
+      - alert: TableMissingPartition
+        expr: melligold_partition_exists == 0
+        for: 5m
+        labels:
+          severity: warning
+          domain: database
+        annotations:
+          summary: "Table missing partition"
+          description: "Table {{ $labels.table }} is missing partition for month {{ $labels.month }}. Run partition creation script."
+          runbook: "https://gitlab.com/melligold/runbooks/partition_management.md" 

@@ -1,20 +1,14 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { useDashboard, WidgetConfig } from '@/lib/dashboard/dashboard-context';
 import { Widget } from './Widget';
 import { DashboardTour } from './DashboardTour';
-import { Plus, Settings, RotateCcw, Save } from 'lucide-react';
+import { Plus, Settings, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { toast } from '@/components/ui/use-toast';
 import dynamic from 'next/dynamic';
-import { Responsive, WidthProvider } from 'react-grid-layout';
-import { WidgetCatalog } from './WidgetCatalog';
-import { v4 as uuidv4 } from 'uuid';
-import 'react-grid-layout/css/styles.css';
-import 'react-resizable/css/styles.css';
-import { DashboardWidget } from './DashboardWidget';
 
 // Dynamically import ReactGridLayout to avoid SSR issues
 const ReactGridLayout = dynamic(
@@ -39,207 +33,57 @@ const ResizeHandle = dynamic(
   { ssr: false }
 );
 
-const ResponsiveGridLayout = WidthProvider(Responsive);
-
 interface DashboardGridProps {
   className?: string;
-  initialLayouts: Record<string, any>;
-  initialWidgets: WidgetConfig[];
-  defaultLayouts: Record<string, any>;
-  onSaveLayout: (layouts: Record<string, any>, widgets: WidgetConfig[]) => Promise<void>;
-  isLoading?: boolean;
 }
 
-export function DashboardGrid({
-  className = '',
-  initialLayouts,
-  initialWidgets,
-  defaultLayouts,
-  onSaveLayout,
-  isLoading = false,
-}: DashboardGridProps) {
+export function DashboardGrid({ className = '' }: DashboardGridProps) {
   const { widgets, updateWidgetPosition, removeWidget, resetDashboard } = useDashboard();
-  const [mounted, setMounted] = useState(false);
-  const [layouts, setLayouts] = useState(initialLayouts);
   const [isEditing, setIsEditing] = useState(false);
   const [isAddingWidget, setIsAddingWidget] = useState(false);
   const [showFirstTimeHelp, setShowFirstTimeHelp] = useState(widgets.length === 0);
-  const [isCatalogOpen, setIsCatalogOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  // Set mounted state on client side
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  // Update layouts when initialLayouts change (e.g. from server)
-  useEffect(() => {
-    if (initialLayouts && Object.keys(initialLayouts).length > 0) {
-      setLayouts(initialLayouts);
-    }
-  }, [initialLayouts]);
-
-  // Update widgets when initialWidgets change
-  useEffect(() => {
-    if (initialWidgets && initialWidgets.length > 0) {
-      setWidgets(initialWidgets);
-    }
-  }, [initialWidgets]);
 
   // Handle layout change from grid
-  const handleLayoutChange = useCallback((currentLayout: any, allLayouts: any) => {
+  const handleLayoutChange = useCallback((layout: any[]) => {
     if (!isEditing) return;
-    setLayouts(allLayouts);
-  }, [isEditing]);
 
-  const handleSaveLayout = async () => {
-    try {
-      setSaving(true);
-      await onSaveLayout(layouts, widgets);
-      setIsEditing(false);
+    // Update positions based on the new layout
+    layout.forEach((item) => {
+      const { i, x, y, w, h } = item;
+      updateWidgetPosition(i, { x, y, w, h });
+    });
+  }, [isEditing, updateWidgetPosition]);
+
+  // Generate layout from widgets
+  const generateLayout = useCallback(() => {
+    return widgets.map((widget) => ({
+      i: widget.id,
+      x: widget.position.x,
+      y: widget.position.y,
+      w: widget.position.w,
+      h: widget.position.h,
+      minW: 1,
+      maxW: 3,
+      minH: 1,
+      maxH: 3,
+      resizeHandles: ['se'] as Array<'s' | 'e' | 'se'>,
+    }));
+  }, [widgets]);
+
+  const handleResetDashboard = () => {
+    if (confirm('Are you sure you want to reset your dashboard to the default configuration? This action cannot be undone.')) {
+      resetDashboard();
       toast({
-        title: "ذخیره شد",
-        description: "تغییرات با موفقیت ذخیره شدند",
+        title: 'Dashboard Reset',
+        description: 'Your dashboard has been reset to the default configuration.',
       });
-    } catch (error) {
-      console.error('Error saving layout:', error);
-      toast({
-        title: "خطا",
-        description: "در ذخیره تغییرات مشکلی پیش آمد",
-        variant: "destructive",
-      });
-    } finally {
-      setSaving(false);
     }
   };
-
-  const handleResetLayout = () => {
-    setLayouts(defaultLayouts);
-    setWidgets(initialWidgets);
-    toast({
-      title: "بازنشانی",
-      description: "چیدمان داشبورد به حالت پیش‌فرض بازگشت",
-    });
-  };
-
-  const handleAddWidget = (widgetType: string) => {
-    // Create a new widget configuration
-    const newWidget: WidgetConfig = {
-      id: uuidv4(),
-      type: widgetType,
-      settings: {}
-    };
-    
-    // Add it to the widgets array
-    setWidgets(prev => [...prev, newWidget]);
-    
-    // Get current breakpoint
-    const currentBreakpoint = window.innerWidth >= 1200 ? 'lg' : 
-                             window.innerWidth >= 996 ? 'md' : 
-                             window.innerWidth >= 768 ? 'sm' : 'xs';
-    
-    // Find a good position for the new widget
-    // For simplicity, we'll place it at the bottom
-    const currentBreakpointLayout = layouts[currentBreakpoint] || [];
-    let maxY = 0;
-    
-    for (const item of currentBreakpointLayout) {
-      const itemBottom = item.y + item.h;
-      if (itemBottom > maxY) {
-        maxY = itemBottom;
-      }
-    }
-    
-    // Add a layout item for the new widget
-    const newLayoutItem = {
-      i: newWidget.id,
-      x: 0,
-      y: maxY,
-      w: currentBreakpoint === 'xs' ? 4 : currentBreakpoint === 'sm' ? 6 : 6,
-      h: 2,
-      minW: 2,
-      minH: 1
-    };
-    
-    // Update layouts for all breakpoints
-    const updatedLayouts = { ...layouts };
-    
-    for (const breakpoint of ['lg', 'md', 'sm', 'xs']) {
-      if (!updatedLayouts[breakpoint]) {
-        updatedLayouts[breakpoint] = [];
-      }
-      
-      if (breakpoint === currentBreakpoint) {
-        updatedLayouts[breakpoint] = [...updatedLayouts[breakpoint], newLayoutItem];
-      } else {
-        // For other breakpoints, adjust the position accordingly
-        const multiplier = 
-          breakpoint === 'lg' ? 1.5 : 
-          breakpoint === 'md' ? 1.25 : 
-          breakpoint === 'sm' ? 1 : 0.75;
-        
-        updatedLayouts[breakpoint] = [
-          ...updatedLayouts[breakpoint], 
-          {
-            ...newLayoutItem,
-            w: Math.max(2, Math.round(newLayoutItem.w * multiplier)),
-            x: 0
-          }
-        ];
-      }
-    }
-    
-    setLayouts(updatedLayouts);
-    
-    toast({
-      title: "ابزارک اضافه شد",
-      description: "ابزارک جدید به داشبورد شما اضافه شد",
-    });
-  };
-
-  const handleRemoveWidget = (widgetId: string) => {
-    // Remove the widget from the widgets array
-    setWidgets(prev => prev.filter(widget => widget.id !== widgetId));
-    
-    // Remove the widget from all layouts
-    const updatedLayouts = { ...layouts };
-    
-    for (const breakpoint of Object.keys(updatedLayouts)) {
-      updatedLayouts[breakpoint] = updatedLayouts[breakpoint].filter(
-        (item: any) => item.i !== widgetId
-      );
-    }
-    
-    setLayouts(updatedLayouts);
-    
-    toast({
-      title: "ابزارک حذف شد",
-      description: "ابزارک از داشبورد شما حذف شد",
-    });
-  };
-
-  const handleWidgetSettingsUpdate = (widgetId: string, newSettings: Record<string, any>) => {
-    setWidgets(prev => 
-      prev.map(widget => 
-        widget.id === widgetId 
-          ? { ...widget, settings: { ...widget.settings, ...newSettings } }
-          : widget
-      )
-    );
-  };
-
+  
   const handleTourComplete = () => {
     console.log('Tour completed');
   };
   
-  if (!mounted || isLoading) {
-    return (
-      <div className="container mx-auto p-6 flex justify-center items-center min-h-[400px]">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary"></div>
-      </div>
-    );
-  }
-
   return (
     <div className={`p-4 ${className}`}>
       <div className="flex justify-between items-center mb-6">
@@ -263,7 +107,7 @@ export function DashboardGrid({
           </Button>
           {isEditing && (
             <Button
-              onClick={handleResetLayout}
+              onClick={handleResetDashboard}
               variant="destructive"
               className="flex items-center"
             >
@@ -299,56 +143,39 @@ export function DashboardGrid({
                 </AlertDescription>
               </Alert>
             )}
-            <ResponsiveGridLayout
+            <ReactGridLayout
               className="layout"
-              layouts={layouts}
-              breakpoints={{ lg: 1200, md: 996, sm: 768, xs: 480 }}
-              cols={{ lg: 12, md: 8, sm: 6, xs: 4 }}
-              rowHeight={100}
+              layouts={{ lg: generateLayout() }}
+              breakpoints={{ lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 }}
+              cols={{ lg: 3, md: 3, sm: 2, xs: 1, xxs: 1 }}
+              rowHeight={200}
+              margin={[16, 16]}
+              containerPadding={[16, 16]}
               isDraggable={isEditing}
               isResizable={isEditing}
               onLayoutChange={handleLayoutChange}
-              margin={[16, 16]}
+              resizeHandle={<ResizeHandle />}
+              draggableHandle=".bg-muted" // Makes only the widget header draggable
+              useCSSTransforms={true}
+              compactType="vertical"
+              preventCollision={false}
             >
               {widgets.map((widget) => (
-                <div key={widget.id} data-grid={layouts?.lg?.find((l: any) => l.i === widget.id)}>
-                  <DashboardWidget
+                <div key={widget.id} className="bg-white dark:bg-gray-800 rounded-xl shadow-sm overflow-hidden">
+                  <Widget
                     widget={widget}
                     isEditing={isEditing}
-                    onRemove={() => handleRemoveWidget(widget.id)}
-                    onSettingsUpdate={(settings: Record<string, any>) => 
-                      handleWidgetSettingsUpdate(widget.id, settings)
-                    }
+                    onRemove={() => removeWidget(widget.id)}
                   />
                 </div>
               ))}
-            </ResponsiveGridLayout>
+            </ReactGridLayout>
           </>
         )}
       </div>
       
       {/* Dashboard Tour */}
       <DashboardTour onComplete={handleTourComplete} />
-
-      {isEditing && (
-        <div className="mt-4 flex justify-center">
-          <Button
-            variant="outline"
-            size="lg"
-            className="flex items-center border-dashed border-2"
-            onClick={() => setIsCatalogOpen(true)}
-          >
-            <Plus className="mr-2 h-5 w-5" />
-            افزودن ابزارک جدید
-          </Button>
-        </div>
-      )}
-      
-      <WidgetCatalog
-        open={isCatalogOpen}
-        onOpenChange={setIsCatalogOpen}
-        onAddWidget={handleAddWidget}
-      />
     </div>
   );
 }

@@ -1,166 +1,124 @@
 "use client";
 
-import React from "react";
-import Navbar from "../../components/Navbar";
-import Sidebar from "../../components/Sidebar";
-import { Award, Users, BookOpen, Shield, DollarSign, Clock, Gem, Target, BarChart2, Shuffle } from "lucide-react";
+import { useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Users, Shield, TrendingUp, Award, CheckCircle, Building, MapPin, Phone, Mail, Globe } from "lucide-react";
+import Navbar from "../../../components/Navbar";
+import Sidebar from "../../../components/Sidebar";
 
-// Team member type
-type TeamMember = {
-  id: number;
-  name: string;
-  role: string;
-  image: string;
-  bio: string;
-};
+export default function AboutUs() {
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState("company");
+  
+  // Company information
+  const companyInfo = {
+    name: "ملی گلد (MelliGold)",
+    founded: "1395",
+    employees: "50+",
+    headquarters: "تهران، ایران",
+    description: "ملی گلد یک پلتفرم پیشرو در زمینه خرید، فروش و نگهداری طلای آنلاین است که با هدف دسترسی آسان، امن و مقرون به صرفه به بازار طلا برای همه ایرانیان ایجاد شده است.",
+    mission: "ماموریت ما خلق فرصت‌های سرمایه‌گذاری در بازار طلا با حذف موانع سنتی، فراهم کردن ابزارهای مدرن مالی و ایجاد تجربه‌ای امن و شفاف برای کاربران است.",
+    vision: "چشم‌انداز ما تبدیل شدن به نخستین انتخاب ایرانیان برای سرمایه‌گذاری و معاملات طلا و نقش آفرینی در ارتقای سواد مالی و دسترسی عادلانه به بازارهای طلا است."
+  };
+  
+  // Core values
+  const coreValues = [
+    {
+      title: "امنیت",
+      description: "امنیت دارایی‌های مشتریان و حفاظت از اطلاعات آن‌ها در بالاترین اولویت ما قرار دارد.",
+      icon: <Shield className="h-10 w-10 text-primary" />
+    },
+    {
+      title: "شفافیت",
+      description: "ما به شفافیت کامل در تمام معاملات، قیمت‌گذاری‌ها و فرآیندهای کاری خود متعهد هستیم.",
+      icon: <TrendingUp className="h-10 w-10 text-primary" />
+    },
+    {
+      title: "کیفیت",
+      description: "ارائه خدمات با کیفیت و محصولات استاندارد با عیار مشخص و تضمین شده به مشتریان.",
+      icon: <Award className="h-10 w-10 text-primary" />
+    },
+    {
+      title: "نوآوری",
+      description: "نوآوری مستمر در ارائه راهکارهای مدرن برای سرمایه‌گذاری و معاملات طلا با استفاده از فناوری‌های پیشرفته.",
+      icon: <CheckCircle className="h-10 w-10 text-primary" />
+    }
+  ];
+  
+  // Team members (featuring placeholder data)
+  const teamMembers = [
+    {
+      name: "علی محمدی",
+      position: "مدیرعامل و بنیانگذار",
+      image: "https://i.pravatar.cc/300?img=1",
+      bio: "علی بیش از 15 سال تجربه در بازارهای مالی و صنعت طلا دارد و قبل از تاسیس ملی گلد، مدیر ارشد یکی از بزرگترین صرافی‌های ارز دیجیتال بوده است."
+    },
+    {
+      name: "سارا احمدی",
+      position: "مدیر فنی",
+      image: "https://i.pravatar.cc/300?img=5",
+      bio: "سارا با بیش از 10 سال تجربه در توسعه نرم‌افزار و سیستم‌های مالی، زیرساخت‌های فنی ملی گلد را مدیریت می‌کند."
+    },
+    {
+      name: "امیر رضایی",
+      position: "مدیر عملیات",
+      image: "https://i.pravatar.cc/300?img=3",
+      bio: "امیر با تجربه گسترده در مدیریت زنجیره تامین و لجستیک، مسئولیت عملیات روزانه و تحویل فیزیکی طلا را بر عهده دارد."
+    },
+    {
+      name: "مریم کریمی",
+      position: "مدیر بازاریابی",
+      image: "https://i.pravatar.cc/300?img=9",
+      bio: "مریم با تخصص در بازاریابی دیجیتال و استراتژی برند، مسئول رشد و توسعه بازار ملی گلد است."
+    }
+  ];
+  
+  // Certifications and licenses
+  const certifications = [
+    {
+      title: "مجوز فعالیت از اتحادیه طلا و جواهر",
+      description: "ملی گلد دارای مجوز رسمی از اتحادیه طلا و جواهر برای خرید و فروش طلا است."
+    },
+    {
+      title: "گواهینامه استاندارد کیفیت ISO 9001",
+      description: "ما دارای گواهینامه بین‌المللی ISO 9001 در زمینه مدیریت کیفیت خدمات هستیم."
+    },
+    {
+      title: "مجوز فعالیت از وزارت صنعت، معدن و تجارت",
+      description: "ملی گلد با مجوز رسمی از وزارت صمت فعالیت می‌کند."
+    },
+    {
+      title: "عضویت در انجمن فین‌تک ایران",
+      description: "ما عضو فعال انجمن فین‌تک ایران و از پیشگامان فناوری مالی در صنعت طلا هستیم."
+    }
+  ];
+  
+  // Contact information
+  const contactInfo = {
+    addresses: [
+      {
+        title: "دفتر مرکزی",
+        address: "تهران، خیابان ولیعصر، بالاتر از میدان ونک، برج آسمان، طبقه 12",
+        phone: "021-12345678",
+        email: "info@melligold.com"
+      },
+      {
+        title: "شعبه اصفهان",
+        address: "اصفهان، خیابان چهارباغ بالا، مجتمع تجاری پارسیان، طبقه 3، واحد 302",
+        phone: "031-12345678",
+        email: "isfahan@melligold.com"
+      }
+    ],
+    social: [
+      { name: "Instagram", url: "https://instagram.com/melligold" },
+      { name: "Twitter", url: "https://twitter.com/melligold" },
+      { name: "LinkedIn", url: "https://linkedin.com/company/melligold" },
+      { name: "Telegram", url: "https://t.me/melligold" }
+    ]
+  };
 
-// Sample team data
-const teamMembers: TeamMember[] = [
-  {
-    id: 1,
-    name: "علی محمدی",
-    role: "مدیرعامل",
-    image: "https://randomuser.me/api/portraits/men/32.jpg",
-    bio: "متخصص در بازارهای مالی با بیش از ۱۵ سال سابقه در صنعت طلا و جواهرات"
-  },
-  {
-    id: 2,
-    name: "سارا کریمی",
-    role: "مدیر فنی",
-    image: "https://randomuser.me/api/portraits/women/44.jpg",
-    bio: "متخصص در توسعه نرم‌افزار و معماری سیستم‌های مالی با رویکرد امنیت بالا"
-  },
-  {
-    id: 3,
-    name: "محمد رضایی",
-    role: "مدیر بازاریابی",
-    image: "https://randomuser.me/api/portraits/men/36.jpg",
-    bio: "صاحب‌نظر در حوزه دیجیتال مارکتینگ با تجربه عمیق در بازارهای سرمایه‌گذاری"
-  },
-  {
-    id: 4,
-    name: "مریم حسینی",
-    role: "مدیر خدمات مشتریان",
-    image: "https://randomuser.me/api/portraits/women/65.jpg",
-    bio: "متخصص در ارتباط با مشتری و بهبود تجربه کاربری در پلتفرم‌های آنلاین"
-  },
-  {
-    id: 5,
-    name: "امیر صادقی",
-    role: "مدیر مالی",
-    image: "https://randomuser.me/api/portraits/men/41.jpg",
-    bio: "متخصص در مدیریت مالی و سرمایه‌گذاری با سابقه کار در بانک‌های معتبر"
-  },
-  {
-    id: 6,
-    name: "نیلوفر اکبری",
-    role: "مدیر امنیت",
-    image: "https://randomuser.me/api/portraits/women/22.jpg",
-    bio: "متخصص در امنیت سایبری با تمرکز بر سیستم‌های مالی و تراکنش‌های آنلاین"
-  }
-];
-
-// History milestone type
-type Milestone = {
-  year: string;
-  title: string;
-  description: string;
-};
-
-// Company history
-const companyHistory: Milestone[] = [
-  {
-    year: "۱۴۰۰",
-    title: "تاسیس ملی گلد",
-    description: "شروع فعالیت به عنوان اولین پلتفرم آنلاین خرید و فروش طلای دیجیتال در ایران"
-  },
-  {
-    year: "۱۴۰۱",
-    title: "راه‌اندازی سرویس کیف پول طلا",
-    description: "معرفی اولین کیف پول دیجیتال طلا در کشور و امکان نگهداری امن دارایی برای کاربران"
-  },
-  {
-    year: "۱۴۰۱",
-    title: "دریافت مجوزهای لازم",
-    description: "کسب مجوزهای قانونی از نهادهای نظارتی و افزایش اعتماد بین کاربران"
-  },
-  {
-    year: "۱۴۰۲",
-    title: "راه‌اندازی سرویس خرید زمانی",
-    description: "معرفی سرویس خرید زمانی طلا برای کمک به پس‌انداز و سرمایه‌گذاری تدریجی"
-  },
-  {
-    year: "۱۴۰۲",
-    title: "گسترش شبکه شعب فیزیکی",
-    description: "افتتاح شعب فیزیکی در شهرهای اصلی برای ارائه خدمات تحویل طلا به مشتریان"
-  },
-  {
-    year: "۱۴۰۳",
-    title: "ارائه سرویس‌های جدید",
-    description: "راه‌اندازی سرویس‌های متنوع جدید شامل کارت هدیه طلا و پلن‌های سرمایه‌گذاری"
-  }
-];
-
-// Core values
-const coreValues = [
-  {
-    icon: <Shield className="w-10 h-10 text-primary" />,
-    title: "امنیت",
-    description: "حفاظت از دارایی‌های مشتریان با بالاترین استانداردهای امنیتی و پروتکل‌های رمزنگاری پیشرفته"
-  },
-  {
-    icon: <Users className="w-10 h-10 text-primary" />,
-    title: "شفافیت",
-    description: "ارائه اطلاعات دقیق و به‌روز از قیمت‌ها و معاملات و شفافیت کامل در تمام فرآیندها"
-  },
-  {
-    icon: <BookOpen className="w-10 h-10 text-primary" />,
-    title: "آموزش",
-    description: "ارائه محتوای آموزشی و راهنمایی‌های کاربردی برای کمک به مشتریان در تصمیم‌گیری‌های هوشمندانه"
-  },
-  {
-    icon: <Award className="w-10 h-10 text-primary" />,
-    title: "کیفیت",
-    description: "تضمین کیفیت و اصالت محصولات طلا و ارائه خدمات با استانداردهای حرفه‌ای"
-  }
-];
-
-// Core features
-const coreFeatures = [
-  {
-    icon: <DollarSign className="w-8 h-8 text-white" />,
-    title: "معامله آنلاین طلا",
-    description: "خرید و فروش آنلاین طلا با بهترین قیمت بازار و کمترین کارمزد"
-  },
-  {
-    icon: <Clock className="w-8 h-8 text-white" />,
-    title: "خرید زمانی طلا",
-    description: "امکان خرید تدریجی و اقساطی طلا برای تمام اقشار جامعه"
-  },
-  {
-    icon: <Gem className="w-8 h-8 text-white" />,
-    title: "کیف پول طلا",
-    description: "نگهداری امن دارایی طلا به صورت دیجیتال با امکان تبدیل به طلای فیزیکی"
-  },
-  {
-    icon: <Target className="w-8 h-8 text-white" />,
-    title: "تحویل فیزیکی",
-    description: "امکان تحویل فیزیکی طلای خریداری شده در شعب سراسر کشور"
-  },
-  {
-    icon: <BarChart2 className="w-8 h-8 text-white" />,
-    title: "تحلیل بازار",
-    description: "ارائه تحلیل‌های تخصصی و به‌روز از بازار طلا برای کمک به تصمیم‌گیری بهتر"
-  },
-  {
-    icon: <Shuffle className="w-8 h-8 text-white" />,
-    title: "تبدیل ارز به طلا",
-    description: "امکان تبدیل انواع ارز به طلای دیجیتال با بهترین نرخ تبدیل"
-  }
-];
-
-export default function AboutUsPage() {
   return (
     <div className="flex flex-col min-h-screen bg-gray-50">
       <Navbar />
@@ -169,192 +127,366 @@ export default function AboutUsPage() {
         <Sidebar />
         
         <div className="flex-1 p-6">
-          <div className="max-w-7xl mx-auto">
+          <div className="max-w-6xl mx-auto">
+            <div className="flex items-center justify-between mb-6">
+              <h1 className="text-2xl font-bold text-dark-500">درباره ملی گلد</h1>
+              <Link href="/" className="text-primary flex items-center hover:underline">
+                <ArrowLeft className="h-4 w-4 ml-1" />
+                بازگشت به خانه
+              </Link>
+            </div>
+            
             {/* Hero Section */}
-            <div className="mb-16 relative rounded-3xl overflow-hidden">
-              <div className="h-96 bg-gradient-to-r from-primary to-purple-700 relative">
-                <div className="absolute inset-0 bg-opacity-70 flex items-center justify-center p-8">
-                  <div className="max-w-3xl text-center text-white relative z-10">
-                    <h1 className="text-4xl md:text-5xl font-bold mb-6">درباره ملی گلد</h1>
-                    <p className="text-xl opacity-90 mb-6 leading-relaxed">
-                      پیشگام در ارائه خدمات نوین سرمایه‌گذاری در طلا به صورت آنلاین و امن
+            <div className="bg-white rounded-2xl shadow-sm overflow-hidden mb-8">
+              <div className="relative h-48 md:h-64 lg:h-80 bg-primary/10">
+                <div className="absolute inset-0 bg-gradient-to-r from-primary/20 to-transparent"></div>
+                <div className="absolute inset-0 flex items-center p-8 md:p-12">
+                  <div className="max-w-2xl">
+                    <h2 className="text-2xl md:text-3xl font-bold text-dark-500 mb-4">
+                      پیشگام در معاملات امن و آسان طلا
+                    </h2>
+                    <p className="text-dark-400 leading-relaxed">
+                      ملی گلد با ترکیب تخصص در بازار طلا و فناوری پیشرفته، تجربه‌ای متفاوت از سرمایه‌گذاری و خرید و فروش طلا را برای شما فراهم می‌کند.
                     </p>
-                    <div className="flex flex-wrap justify-center gap-4 mt-8">
-                      <div className="bg-white/10 backdrop-blur-sm rounded-lg px-6 py-4 border border-white/20">
-                        <div className="text-3xl font-bold">+۳۰۰,۰۰۰</div>
-                        <div className="text-sm opacity-80">کاربر فعال</div>
-                      </div>
-                      <div className="bg-white/10 backdrop-blur-sm rounded-lg px-6 py-4 border border-white/20">
-                        <div className="text-3xl font-bold">+۱,۰۰۰ کیلو</div>
-                        <div className="text-sm opacity-80">طلای معامله شده</div>
-                      </div>
-                      <div className="bg-white/10 backdrop-blur-sm rounded-lg px-6 py-4 border border-white/20">
-                        <div className="text-3xl font-bold">۹۹.۹٪</div>
-                        <div className="text-sm opacity-80">رضایت مشتریان</div>
-                      </div>
-                    </div>
                   </div>
                 </div>
-                
-                {/* Decorative Elements */}
-                <div className="absolute -left-24 -top-24 w-96 h-96 bg-white/5 rounded-full"></div>
-                <div className="absolute right-20 -bottom-32 w-64 h-64 bg-white/5 rounded-full"></div>
-                <div className="absolute right-1/4 top-10 w-16 h-16 bg-white/10 rounded-full"></div>
               </div>
             </div>
             
-            {/* Our Story Section */}
-            <div className="mb-20">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-12 items-center">
+            {/* Tab Navigation */}
+            <div className="flex overflow-x-auto pb-2 mb-6 -mx-2 px-2">
+              <button
+                onClick={() => setActiveTab("company")}
+                className={`px-4 py-2 rounded-xl whitespace-nowrap mr-3 ${
+                  activeTab === "company" 
+                    ? "bg-primary text-white" 
+                    : "bg-white border border-gray-200 text-dark-400"
+                }`}
+              >
+                <Building className="w-4 h-4 inline-block ml-1" />
+                درباره شرکت
+              </button>
+              <button
+                onClick={() => setActiveTab("values")}
+                className={`px-4 py-2 rounded-xl whitespace-nowrap mr-3 ${
+                  activeTab === "values" 
+                    ? "bg-primary text-white" 
+                    : "bg-white border border-gray-200 text-dark-400"
+                }`}
+              >
+                <Shield className="w-4 h-4 inline-block ml-1" />
+                ارزش‌های ما
+              </button>
+              <button
+                onClick={() => setActiveTab("team")}
+                className={`px-4 py-2 rounded-xl whitespace-nowrap mr-3 ${
+                  activeTab === "team" 
+                    ? "bg-primary text-white" 
+                    : "bg-white border border-gray-200 text-dark-400"
+                }`}
+              >
+                <Users className="w-4 h-4 inline-block ml-1" />
+                تیم ما
+              </button>
+              <button
+                onClick={() => setActiveTab("certifications")}
+                className={`px-4 py-2 rounded-xl whitespace-nowrap mr-3 ${
+                  activeTab === "certifications" 
+                    ? "bg-primary text-white" 
+                    : "bg-white border border-gray-200 text-dark-400"
+                }`}
+              >
+                <Award className="w-4 h-4 inline-block ml-1" />
+                مجوزها و گواهی‌نامه‌ها
+              </button>
+              <button
+                onClick={() => setActiveTab("contact")}
+                className={`px-4 py-2 rounded-xl whitespace-nowrap ${
+                  activeTab === "contact" 
+                    ? "bg-primary text-white" 
+                    : "bg-white border border-gray-200 text-dark-400"
+                }`}
+              >
+                <Phone className="w-4 h-4 inline-block ml-1" />
+                تماس با ما
+              </button>
+            </div>
+            
+            {/* Tab Content */}
+            <div className="bg-white rounded-2xl shadow-sm p-6 md:p-8">
+              {/* Company Info */}
+              {activeTab === "company" && (
                 <div>
-                  <h2 className="text-3xl font-bold mb-6 text-gray-800">داستان ملی گلد</h2>
-                  <div className="space-y-4 text-gray-600 leading-relaxed">
-                    <p>
-                      ملی گلد با هدف دموکراتیزه کردن سرمایه‌گذاری در طلا و فراهم کردن امکان دسترسی آسان به بازار طلا برای همه اقشار جامعه تأسیس شد. ما به عنوان اولین پلتفرم تخصصی خرید و فروش آنلاین طلا در ایران، مسیر جدیدی را برای سرمایه‌گذاری امن و مطمئن در بازار طلا ایجاد کرده‌ایم.
-                    </p>
-                    <p>
-                      تیم ما متشکل از متخصصان باتجربه در حوزه‌های مالی، فناوری و بازار طلا است که با ترکیب دانش تخصصی و فناوری‌های نوین، راهکارهای جدیدی برای سرمایه‌گذاری در طلا ارائه می‌دهند. هدف ما از ابتدا این بوده که سرمایه‌گذاری در طلا را از حالت سنتی خارج کرده و آن را به شکلی مدرن، امن و قابل دسترس برای همه ارائه دهیم.
-                    </p>
-                    <p>
-                      ما در ملی گلد معتقدیم که هر ایرانی باید فرصت سرمایه‌گذاری در طلا را داشته باشد. به همین دلیل، ما امکان خرید مقادیر بسیار کم طلا را نیز فراهم کرده‌ایم تا حتی افراد با بودجه محدود نیز بتوانند از مزایای سرمایه‌گذاری در طلا بهره‌مند شوند.
-                    </p>
-                  </div>
-                </div>
-                <div className="relative h-80 md:h-auto w-full rounded-xl overflow-hidden shadow-lg">
-                  <img 
-                    src="https://images.unsplash.com/photo-1618375531912-867984bdfd87?q=80&w=1974" 
-                    alt="ملی گلد" 
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent"></div>
-                  <div className="absolute bottom-6 left-6 bg-white/90 backdrop-blur-sm text-primary font-bold px-4 py-2 rounded-lg">
-                    از سال ۱۴۰۰ در خدمت شما
-                  </div>
-                </div>
-              </div>
-            </div>
-            
-            {/* Our Values Section */}
-            <div className="mb-20">
-              <div className="text-center mb-12">
-                <h2 className="text-3xl font-bold mb-4 text-gray-800">ارزش‌های ما</h2>
-                <p className="text-gray-600 max-w-2xl mx-auto">
-                  ارزش‌های بنیادی ما هستند که مسیر حرکت ما را مشخص می‌کنند و به ما کمک می‌کنند تا بهترین خدمات را به مشتریان خود ارائه دهیم
-                </p>
-              </div>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-                {coreValues.map((value, index) => (
-                  <div key={index} className="bg-white rounded-xl p-6 shadow-sm hover:shadow-md transition-shadow">
-                    <div className="mb-4 flex justify-center">
-                      {value.icon}
+                  <h2 className="text-xl font-bold text-dark-500 mb-6">درباره ملی گلد</h2>
+                  
+                  <div className="space-y-6">
+                    <div className="prose max-w-none text-dark-500">
+                      <p className="leading-relaxed">
+                        {companyInfo.description}
+                      </p>
                     </div>
-                    <h3 className="text-xl font-bold mb-2 text-center text-gray-800">{value.title}</h3>
-                    <p className="text-gray-600 text-center">{value.description}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-            
-            {/* Our Services Section */}
-            <div className="mb-20 bg-gradient-to-r from-primary to-purple-700 rounded-3xl p-10 text-white">
-              <div className="text-center mb-12">
-                <h2 className="text-3xl font-bold mb-4">خدمات ما</h2>
-                <p className="text-white/80 max-w-2xl mx-auto">
-                  ما در ملی گلد طیف گسترده‌ای از خدمات را برای پاسخگویی به نیازهای متنوع مشتریان ارائه می‌دهیم
-                </p>
-              </div>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-                {coreFeatures.map((feature, index) => (
-                  <div key={index} className="bg-white/10 backdrop-blur-sm rounded-xl p-6 border border-white/20 hover:bg-white/20 transition-colors">
-                    <div className="mb-4 inline-flex p-3 rounded-full bg-gradient-to-r from-primary to-purple-500">
-                      {feature.icon}
-                    </div>
-                    <h3 className="text-xl font-bold mb-2">{feature.title}</h3>
-                    <p className="text-white/80">{feature.description}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-            
-            {/* Our History Section */}
-            <div className="mb-20">
-              <div className="text-center mb-12">
-                <h2 className="text-3xl font-bold mb-4 text-gray-800">تاریخچه ملی گلد</h2>
-                <p className="text-gray-600 max-w-2xl mx-auto">
-                  نگاهی به مسیر رشد و توسعه ملی گلد از زمان تأسیس تاکنون
-                </p>
-              </div>
-              
-              <div className="relative">
-                {/* Timeline line */}
-                <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-primary/20 transform -translate-x-1/2 hidden md:block"></div>
-                
-                <div className="space-y-12">
-                  {companyHistory.map((milestone, index) => (
-                    <div key={index} className={`relative flex flex-col md:flex-row ${index % 2 === 0 ? 'md:flex-row-reverse' : ''} items-center md:gap-8`}>
-                      {/* Year bubble */}
-                      <div className="z-10 w-16 h-16 flex items-center justify-center rounded-full bg-primary text-white font-bold mb-4 md:mb-0">
-                        {milestone.year}
+                    
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-8">
+                      <div className="bg-gray-50 rounded-xl p-6">
+                        <h3 className="text-lg font-bold text-dark-500 mb-3">ماموریت ما</h3>
+                        <p className="text-dark-400 leading-relaxed">
+                          {companyInfo.mission}
+                        </p>
                       </div>
                       
-                      {/* Content */}
-                      <div className={`bg-white rounded-xl p-6 shadow-sm w-full md:w-5/12 text-center md:text-right ${index % 2 === 0 ? 'md:text-left' : ''}`}>
-                        <h3 className="text-xl font-bold mb-2 text-gray-800">{milestone.title}</h3>
-                        <p className="text-gray-600">{milestone.description}</p>
+                      <div className="bg-gray-50 rounded-xl p-6">
+                        <h3 className="text-lg font-bold text-dark-500 mb-3">چشم‌انداز ما</h3>
+                        <p className="text-dark-400 leading-relaxed">
+                          {companyInfo.vision}
+                        </p>
                       </div>
                     </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-            
-            {/* Team Section */}
-            <div className="mb-20">
-              <div className="text-center mb-12">
-                <h2 className="text-3xl font-bold mb-4 text-gray-800">تیم ما</h2>
-                <p className="text-gray-600 max-w-2xl mx-auto">
-                  متخصصان با تجربه‌ای که در ملی گلد در تلاش هستند تا بهترین خدمات را به شما ارائه دهند
-                </p>
-              </div>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-                {teamMembers.map((member) => (
-                  <div key={member.id} className="bg-white rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow group">
-                    <div className="relative h-64 overflow-hidden">
-                      <img 
-                        src={member.image} 
-                        alt={member.name}
-                        className="w-full h-full object-cover transition-transform group-hover:scale-105 duration-500"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent"></div>
-                      <div className="absolute bottom-0 left-0 right-0 p-6 text-white">
-                        <h3 className="text-xl font-bold">{member.name}</h3>
-                        <p className="text-white/80">{member.role}</p>
+                    
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-8">
+                      <div className="bg-primary/5 rounded-xl p-4 text-center">
+                        <h4 className="font-bold text-primary text-lg mb-1">
+                          {companyInfo.founded}
+                        </h4>
+                        <p className="text-dark-400 text-sm">سال تاسیس</p>
                       </div>
-                    </div>
-                    <div className="p-6">
-                      <p className="text-gray-600">{member.bio}</p>
+                      
+                      <div className="bg-primary/5 rounded-xl p-4 text-center">
+                        <h4 className="font-bold text-primary text-lg mb-1">
+                          {companyInfo.employees}
+                        </h4>
+                        <p className="text-dark-400 text-sm">کارمند</p>
+                      </div>
+                      
+                      <div className="bg-primary/5 rounded-xl p-4 text-center">
+                        <h4 className="font-bold text-primary text-lg mb-1">
+                          ۱۰۰,۰۰۰+
+                        </h4>
+                        <p className="text-dark-400 text-sm">کاربر فعال</p>
+                      </div>
+                      
+                      <div className="bg-primary/5 rounded-xl p-4 text-center">
+                        <h4 className="font-bold text-primary text-lg mb-1">
+                          ۵۰۰+
+                        </h4>
+                        <p className="text-dark-400 text-sm">تراکنش روزانه</p>
+                      </div>
                     </div>
                   </div>
-                ))}
-              </div>
-            </div>
-            
-            {/* Call to Action */}
-            <div className="mb-10 bg-gray-100 rounded-3xl p-10 text-center">
-              <h2 className="text-3xl font-bold mb-4 text-gray-800">به خانواده ملی گلد بپیوندید</h2>
-              <p className="text-gray-600 max-w-2xl mx-auto mb-8">
-                با ملی گلد، سرمایه‌گذاری در طلا را به شکلی مدرن، امن و هوشمندانه تجربه کنید و از مزایای متعدد آن بهره‌مند شوید
-              </p>
-              <button className="bg-primary text-white px-8 py-3 rounded-lg font-medium hover:bg-primary/90 transition-colors">
-                ثبت‌نام کنید
-              </button>
+                </div>
+              )}
+              
+              {/* Core Values */}
+              {activeTab === "values" && (
+                <div>
+                  <h2 className="text-xl font-bold text-dark-500 mb-6">ارزش‌های ما</h2>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {coreValues.map((value, index) => (
+                      <div key={index} className="bg-gray-50 rounded-xl p-6 flex items-start">
+                        <div className="mr-4 mt-1">
+                          {value.icon}
+                        </div>
+                        <div>
+                          <h3 className="text-lg font-bold text-dark-500 mb-2">{value.title}</h3>
+                          <p className="text-dark-400 leading-relaxed">{value.description}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  
+                  <div className="mt-10 bg-primary/5 rounded-xl p-6">
+                    <h3 className="text-lg font-bold text-dark-500 mb-4">تعهد ما به مشتریان</h3>
+                    <p className="text-dark-400 leading-relaxed mb-6">
+                      در ملی گلد، ما متعهد به ارائه بهترین تجربه ممکن به مشتریان خود هستیم. این تعهد شامل موارد زیر است:
+                    </p>
+                    
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="flex items-start">
+                        <CheckCircle className="h-5 w-5 text-primary mt-0.5 ml-2" />
+                        <p className="text-dark-500">قیمت‌گذاری شفاف و رقابتی</p>
+                      </div>
+                      <div className="flex items-start">
+                        <CheckCircle className="h-5 w-5 text-primary mt-0.5 ml-2" />
+                        <p className="text-dark-500">امنیت بالای دارایی‌ها</p>
+                      </div>
+                      <div className="flex items-start">
+                        <CheckCircle className="h-5 w-5 text-primary mt-0.5 ml-2" />
+                        <p className="text-dark-500">پشتیبانی 24/7</p>
+                      </div>
+                      <div className="flex items-start">
+                        <CheckCircle className="h-5 w-5 text-primary mt-0.5 ml-2" />
+                        <p className="text-dark-500">تحویل سریع و مطمئن</p>
+                      </div>
+                      <div className="flex items-start">
+                        <CheckCircle className="h-5 w-5 text-primary mt-0.5 ml-2" />
+                        <p className="text-dark-500">آموزش و راهنمایی مستمر</p>
+                      </div>
+                      <div className="flex items-start">
+                        <CheckCircle className="h-5 w-5 text-primary mt-0.5 ml-2" />
+                        <p className="text-dark-500">بهبود مداوم خدمات</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+              
+              {/* Team Section */}
+              {activeTab === "team" && (
+                <div>
+                  <h2 className="text-xl font-bold text-dark-500 mb-6">تیم ما</h2>
+                  
+                  <p className="text-dark-400 leading-relaxed mb-8">
+                    تیم ملی گلد متشکل از متخصصان باتجربه در حوزه‌های مالی، فناوری و بازار طلا است که با هدف ارائه بهترین خدمات به مشتریان گرد هم آمده‌اند.
+                  </p>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                    {teamMembers.map((member, index) => (
+                      <div key={index} className="bg-white border border-gray-100 rounded-xl overflow-hidden shadow-sm">
+                        <div className="relative h-48 overflow-hidden">
+                          <img 
+                            src={member.image} 
+                            alt={member.name}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="p-4">
+                          <h3 className="font-bold text-dark-500 mb-1">{member.name}</h3>
+                          <p className="text-primary text-sm mb-3">{member.position}</p>
+                          <p className="text-dark-400 text-sm leading-relaxed">{member.bio}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  
+                  <div className="mt-10 bg-primary/5 rounded-xl p-6 text-center">
+                    <h3 className="text-lg font-bold text-dark-500 mb-3">به تیم ما بپیوندید</h3>
+                    <p className="text-dark-400 leading-relaxed max-w-2xl mx-auto mb-4">
+                      ما همواره به دنبال استعدادهای درخشان برای پیوستن به تیم خود هستیم. اگر به دنبال چالش‌های جدید در صنعت فین‌تک و طلا هستید، با ما همراه شوید.
+                    </p>
+                    <Link href="/careers" className="inline-block bg-primary text-white rounded-xl py-2 px-6">
+                      مشاهده فرصت‌های شغلی
+                    </Link>
+                  </div>
+                </div>
+              )}
+              
+              {/* Certifications Section */}
+              {activeTab === "certifications" && (
+                <div>
+                  <h2 className="text-xl font-bold text-dark-500 mb-6">مجوزها و گواهی‌نامه‌ها</h2>
+                  
+                  <p className="text-dark-400 leading-relaxed mb-8">
+                    ملی گلد با اخذ مجوزهای رسمی و گواهی‌نامه‌های معتبر، به صورت کاملاً قانونی و در چارچوب قوانین و مقررات کشور فعالیت می‌کند.
+                  </p>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {certifications.map((cert, index) => (
+                      <div key={index} className="bg-gray-50 rounded-xl p-6">
+                        <h3 className="font-bold text-dark-500 mb-2 flex items-center">
+                          <Award className="h-5 w-5 text-primary ml-2" />
+                          {cert.title}
+                        </h3>
+                        <p className="text-dark-400 leading-relaxed">{cert.description}</p>
+                      </div>
+                    ))}
+                  </div>
+                  
+                  <div className="mt-10 space-y-6">
+                    <h3 className="text-lg font-bold text-dark-500">تضمین کیفیت و اصالت</h3>
+                    <p className="text-dark-400 leading-relaxed">
+                      تمامی محصولات طلای ملی گلد دارای گواهی اصالت و خلوص بوده و مطابق با استانداردهای بین‌المللی عیارسنجی می‌شوند. مشتریان می‌توانند با اطمینان خاطر از اصالت و کیفیت طلای خریداری شده، سرمایه‌گذاری کنند.
+                    </p>
+                    
+                    <div className="flex flex-wrap gap-4 justify-center">
+                      <div className="bg-white p-4 rounded-xl border border-gray-100 text-center w-32">
+                        <div className="h-16 flex items-center justify-center mb-2">
+                          <Award className="h-12 w-12 text-primary/30" />
+                        </div>
+                        <p className="text-dark-500 text-sm font-medium">استاندارد ملی</p>
+                      </div>
+                      <div className="bg-white p-4 rounded-xl border border-gray-100 text-center w-32">
+                        <div className="h-16 flex items-center justify-center mb-2">
+                          <Award className="h-12 w-12 text-primary/30" />
+                        </div>
+                        <p className="text-dark-500 text-sm font-medium">ISO 9001</p>
+                      </div>
+                      <div className="bg-white p-4 rounded-xl border border-gray-100 text-center w-32">
+                        <div className="h-16 flex items-center justify-center mb-2">
+                          <Award className="h-12 w-12 text-primary/30" />
+                        </div>
+                        <p className="text-dark-500 text-sm font-medium">اتحادیه طلا</p>
+                      </div>
+                      <div className="bg-white p-4 rounded-xl border border-gray-100 text-center w-32">
+                        <div className="h-16 flex items-center justify-center mb-2">
+                          <Award className="h-12 w-12 text-primary/30" />
+                        </div>
+                        <p className="text-dark-500 text-sm font-medium">نماد اعتماد</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+              
+              {/* Contact Section */}
+              {activeTab === "contact" && (
+                <div>
+                  <h2 className="text-xl font-bold text-dark-500 mb-6">تماس با ما</h2>
+                  
+                  <p className="text-dark-400 leading-relaxed mb-8">
+                    شما می‌توانید از طریق راه‌های ارتباطی زیر با ما در تماس باشید. تیم پشتیبانی ما آماده پاسخگویی به سوالات و پیشنهادات شما است.
+                  </p>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-10">
+                    {contactInfo.addresses.map((address, index) => (
+                      <div key={index} className="bg-gray-50 rounded-xl p-6">
+                        <h3 className="font-bold text-dark-500 mb-4 flex items-center">
+                          <Building className="h-5 w-5 text-primary ml-2" />
+                          {address.title}
+                        </h3>
+                        
+                        <div className="space-y-3">
+                          <div className="flex items-start">
+                            <MapPin className="h-5 w-5 text-primary mt-1 ml-2" />
+                            <p className="text-dark-400">{address.address}</p>
+                          </div>
+                          
+                          <div className="flex items-center">
+                            <Phone className="h-5 w-5 text-primary ml-2" />
+                            <p className="text-dark-400">{address.phone}</p>
+                          </div>
+                          
+                          <div className="flex items-center">
+                            <Mail className="h-5 w-5 text-primary ml-2" />
+                            <p className="text-dark-400">{address.email}</p>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  
+                  <div>
+                    <h3 className="text-lg font-bold text-dark-500 mb-4">ما را در شبکه‌های اجتماعی دنبال کنید</h3>
+                    
+                    <div className="flex flex-wrap gap-3">
+                      {contactInfo.social.map((platform, index) => (
+                        <Link 
+                          key={index}
+                          href={platform.url}
+                          target="_blank"
+                          className="bg-primary/10 hover:bg-primary/20 text-primary rounded-xl py-2 px-4 flex items-center"
+                        >
+                          <Globe className="h-5 w-5 ml-2" />
+                          {platform.name}
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
       </div>
     </div>
   );
-} 
+}

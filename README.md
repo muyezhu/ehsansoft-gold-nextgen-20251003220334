@@ -98,3 +98,31 @@ This project is licensed under the [LICENSE](LICENSE) file in the repository roo
 
 - The MelliGold team
 - All contributors who have helped with the development of this platform
+
+## Documentation Site
+
+The MelliGold documentation is available at `/docs`. The documentation site includes:
+
+- API reference documentation for both v1 (stable) and v2 (beta) 
+- User guides and tutorials
+- Full-text search across all documentation
+- Dark/light mode support
+- Versioning support for API documentation
+
+Key features of the documentation site:
+
+1. **Content Management**: Markdown-based content with frontmatter for metadata
+2. **Search**: Full-text search across all documentation using FlexSearch
+3. **Versioning**: Easy switching between API versions (v1 and v2)
+4. **Responsive Design**: Mobile-friendly layout with collapsible navigation
+5. **Theming**: Dark/light mode support
+
+To start the documentation site in development mode:
+
+```bash
+cd apps/docs && pnpm dev
+```
+
+The documentation site will be available at http://localhost:3001.
+
+See [apps/docs/README.md](apps/docs/README.md) for more details.

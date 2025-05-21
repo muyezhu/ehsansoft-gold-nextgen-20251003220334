@@ -17,9 +17,22 @@ interface Auth0ProviderWrapperProps {
 export default function Auth0ProviderWrapper({ children }: Auth0ProviderWrapperProps) {
   const router = useRouter();
   
-  const domain = process.env.NEXT_PUBLIC_AUTH0_DOMAIN || '';
-  const clientId = process.env.NEXT_PUBLIC_AUTH0_CLIENT_ID || '';
-  const audience = process.env.NEXT_PUBLIC_AUTH0_AUDIENCE || '';
+  // Get environment variables or use development defaults
+  const isDevelopment = process.env.NODE_ENV === 'development';
+  
+  // Use development placeholders in development environment if values are missing
+  const domain = process.env.NEXT_PUBLIC_AUTH0_DOMAIN || (isDevelopment ? 'dev-melligold.auth0.com' : '');
+  const clientId = process.env.NEXT_PUBLIC_AUTH0_CLIENT_ID || (isDevelopment ? 'mock_client_id_for_development' : '');
+  const audience = process.env.NEXT_PUBLIC_AUTH0_AUDIENCE || (isDevelopment ? 'https://api.melligold.com' : '');
+  
+  // Log configuration in development mode
+  if (isDevelopment) {
+    console.log('Auth0 Configuration:', { 
+      domain, 
+      clientId: clientId ? `${clientId.substring(0, 3)}...${clientId.substring(clientId.length - 3)}` : 'missing', 
+      audience 
+    });
+  }
   
   // Handle Auth0 redirect callback
   const onRedirectCallback = (appState: any) => {

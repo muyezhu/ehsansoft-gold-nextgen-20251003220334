@@ -45,9 +45,9 @@ module.exports = {
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
         primary: {
-          DEFAULT: "#E69D00",
-          light: "#FFD580",
-          dark: "#B87000",
+          DEFAULT: 'hsl(var(--primary))',
+          light: 'hsl(var(--primary-light))',
+          dark: 'hsl(var(--primary-dark))',
           foreground: 'hsl(var(--primary-foreground))',
         },
         secondary: {
@@ -59,22 +59,23 @@ module.exports = {
           foreground: 'hsl(var(--destructive-foreground))',
         },
         success: {
-          DEFAULT: "#0D9A6D",
-          light: "#D1FAE5",
+          DEFAULT: 'hsl(var(--success))',
+          light: 'hsl(var(--success-light))',
           foreground: 'hsl(var(--success-foreground))',
         },
         warning: {
-          DEFAULT: "#E0A800",
-          light: "#FEF3C7",
+          DEFAULT: 'hsl(var(--warning))',
+          light: 'hsl(var(--warning-light))',
           foreground: 'hsl(var(--warning-foreground))',
         },
         error: {
-          DEFAULT: "#D32F2F",
-          light: "#FEE2E2",
+          DEFAULT: 'hsl(var(--error))',
+          light: 'hsl(var(--error-light))',
+          foreground: 'hsl(var(--error-foreground))',
         },
         info: {
-          DEFAULT: "#2563EB",
-          light: "#DBEAFE",
+          DEFAULT: 'hsl(var(--info))',
+          light: 'hsl(var(--info-light))',
           foreground: 'hsl(var(--info-foreground))',
         },
         muted: {
@@ -82,9 +83,7 @@ module.exports = {
           foreground: 'hsl(var(--muted-foreground))',
         },
         accent: {
-          DEFAULT: "#333333",
-          light: "#666666",
-          dark: "#1A1A1A",
+          DEFAULT: 'hsl(var(--accent))',
           foreground: 'hsl(var(--accent-foreground))',
         },
         popover: {
@@ -95,39 +94,6 @@ module.exports = {
           DEFAULT: 'hsl(var(--card))',
           foreground: 'hsl(var(--card-foreground))',
         },
-        gold: {
-          '100': 'hsl(var(--gold-100))',
-          '200': 'hsl(var(--gold-200))',
-          '300': 'hsl(var(--gold-300))',
-          '400': 'hsl(var(--gold-400))',
-          '500': 'hsl(var(--gold-500))',
-          '600': 'hsl(var(--gold-600))',
-          '700': 'hsl(var(--gold-700))',
-          '800': 'hsl(var(--gold-800))',
-          '900': 'hsl(var(--gold-900))',
-        },
-        dark: {
-          DEFAULT: "#333333",
-          200: "#4D4D4D",
-          300: "#666666",
-          400: "#808080",
-          500: "#8A8A8A",
-          900: "#E6E6E6",
-        },
-      },
-      textColor: {
-        dark: {
-          DEFAULT: "#F2F2F2",
-          muted: "#A3A3A3",
-        },
-      },
-      backgroundColor: {
-        card: "rgba(255, 255, 255, 0.6)",
-        dark: {
-          DEFAULT: "#1A1A1A",
-          card: "#2A2A2A",
-          hover: "#333333",
-        },
       },
       borderRadius: {
         lg: 'var(--radius)',
@@ -136,36 +102,36 @@ module.exports = {
       },
       keyframes: {
         'accordion-down': {
-          from: { height: 0 },
+          from: { height: '0' },
           to: { height: 'var(--radix-accordion-content-height)' },
         },
         'accordion-up': {
           from: { height: 'var(--radix-accordion-content-height)' },
-          to: { height: 0 },
+          to: { height: '0' },
         },
         'fade-in': {
-          from: { opacity: 0 },
-          to: { opacity: 1 },
+          from: { opacity: '0' },
+          to: { opacity: '1' },
         },
         'fade-out': {
-          from: { opacity: 1 },
-          to: { opacity: 0 },
+          from: { opacity: '1' },
+          to: { opacity: '0' },
         },
         'slide-in-right': {
-          '0%': { transform: 'translateX(100%)' },
-          '100%': { transform: 'translateX(0)' },
+          from: { transform: 'translateX(100%)' },
+          to: { transform: 'translateX(0)' },
         },
         'slide-out-right': {
-          '0%': { transform: 'translateX(0)' },
-          '100%': { transform: 'translateX(100%)' },
+          from: { transform: 'translateX(0)' },
+          to: { transform: 'translateX(100%)' },
         },
         'slide-in-left': {
-          '0%': { transform: 'translateX(-100%)' },
-          '100%': { transform: 'translateX(0)' },
+          from: { transform: 'translateX(-100%)' },
+          to: { transform: 'translateX(0)' },
         },
         'slide-out-left': {
-          '0%': { transform: 'translateX(0)' },
-          '100%': { transform: 'translateX(-100%)' },
+          from: { transform: 'translateX(0)' },
+          to: { transform: 'translateX(-100%)' },
         },
       },
       animation: {
@@ -199,6 +165,5 @@ module.exports = {
   },
   plugins: [
     require('tailwindcss-animate'),
-    require('tailwindcss-rtl')(),
   ],
-} 
+}

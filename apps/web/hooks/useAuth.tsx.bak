@@ -1,0 +1,133 @@
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import { useRouter } from 'next/router';
+import { UserProvider, UserProviderProps, useUser as useAuth0User } from '@auth0/nextjs-auth0/client';
+import { api } from '@/lib/api';
+
+// Types for auth context
+interface AuthContextType {
+  isAuthenticated: boolean;
+  user: any | null;
+  isLoading: boolean;
+  error: Error | undefined;
+  login: () => void;
+  logout: () => void;
+}
+
+// Create context
+const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+/**
+ * Auth provider component that handles authentication state using Auth0
+ * with secure HttpOnly cookies instead of localStorage tokens
+ */
+export function AuthProvider({ children, ...props }: { children: React.ReactNode } & UserProviderProps) {
+  const router = useRouter();
+
+  // Login function - simply redirects to the Auth0 login endpoint
+  const login = () => {
+    router.push('/auth/login');
+  };
+
+  // Logout function - simply redirects to the Auth0 logout endpoint
+  const logout = () => {
+    router.push('/auth/logout');
+  };
+
+  return (
+    <UserProvider {...props}>
+      <InternalAuthProvider login={login} logout={logout}>
+        {children}
+      </InternalAuthProvider>
+    </UserProvider>
+  );
+}
+
+// Internal provider that uses the Auth0 hook
+function InternalAuthProvider({ 
+  children, 
+  login, 
+  logout 
+}: { 
+  children: React.ReactNode; 
+  login: () => void; 
+  logout: () => void; 
+}) {
+  const { user, error, isLoading } = useAuth0User();
+  
+  // Auth context value
+  const value = useMemo(
+    () => ({
+      isAuthenticated: !!user,
+      user,
+      isLoading,
+      error,
+      login,
+      logout,
+    }),
+    [user, isLoading, error, login, logout]
+  );
+
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+// Hook for using auth
+export function useAuth() {
+  const context = useContext(AuthContext);
+  if (context === undefined) {
+    throw new Error('useAuth must be used within an AuthProvider');
+  }
+  return context;
+}
+
+// API token interceptor for compatibility with existing code
+export function useAuthInterceptor() {
+  const { isAuthenticated } = useAuth();
+  
+  useEffect(() => {
+    // Request interceptor to get fresh token for requests
+    const requestInterceptor = api.interceptors.request.use(async (config) => {
+      // Only intercept if user is authenticated
+      if (isAuthenticated) {
+        try {
+          // Get a fresh access token from the backend endpoint
+          // This endpoint is provided by Auth0 SDK and handles token refresh
+          const response = await fetch('/auth/access-token');
+          if (response.ok) {
+            const { accessToken } = await response.json();
+            config.headers.Authorization = `Bearer ${accessToken}`;
+          }
+        } catch (error) {
+          console.error('Error getting access token:', error);
+        }
+      }
+      return config;
+    });
+    
+    // Response interceptor to handle auth errors
+    const responseInterceptor = api.interceptors.response.use(
+      (response) => response,
+      async (error) => {
+        // If token is expired or invalid
+        if (error.response?.status === 401) {
+          // The user should be redirected to login
+          // This will happen automatically due to Auth0's middleware
+          return Promise.reject(error);
+        }
+        
+        return Promise.reject(error);
+      }
+    );
+    
+    // Clean up interceptors
+    return () => {
+      api.interceptors.request.eject(requestInterceptor);
+      api.interceptors.response.eject(responseInterceptor);
+    };
+  }, [isAuthenticated]);
+  
+  return null;
+} 

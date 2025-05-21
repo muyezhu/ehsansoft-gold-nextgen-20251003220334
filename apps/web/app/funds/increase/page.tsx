@@ -9,7 +9,7 @@ import { useNotifications } from "../../../components/Notification";
 import { copyToClipboard } from "../../../lib/utils";
 
 export default function IncreaseInventoryPage() {
-  const { user, uploadFile } = useSupabase();
+  const { supabase } = useSupabase();
   const { addNotification } = useNotifications();
   const [amount, setAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"direct" | "transfer">("direct");
@@ -34,7 +34,6 @@ export default function IncreaseInventoryPage() {
         // In a real implementation, redirect to a payment gateway
         addNotification({
           type: 'info',
-          title: 'هدایت به درگاه پرداخت',
           message: 'در یک پیاده‌سازی واقعی، کاربر به درگاه بانکی هدایت می‌شد.',
           duration: 5000
         });
@@ -43,7 +42,6 @@ export default function IncreaseInventoryPage() {
         setTimeout(() => {
           addNotification({
             type: 'success',
-            title: 'پرداخت موفق',
             message: 'مبلغ مورد نظر با موفقیت به کیف پول شما افزوده شد.',
             duration: 5000
           });
@@ -62,33 +60,14 @@ export default function IncreaseInventoryPage() {
           throw new Error("لطفاً تصویر رسید پرداخت را آپلود کنید");
         }
         
-        // Upload receipt image first
-        const uploadResult = await uploadFile(receiptImage);
+        // In a real implementation this would upload the file and create a transaction
+        // For now we'll just simulate the process
         
-        // Create transaction with receipt URL
-        const response = await fetch('/api/transactions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            type: 'deposit',
-            amount: parseFloat(amount.replace(/,/g, '')),
-            description: `افزایش موجودی با انتقال به کارت ${selectedCard}`,
-            status: 'pending', // Requires admin confirmation
-            payment_method: 'transfer',
-            receipt_url: uploadResult.fileUrl
-          }),
-        });
-        
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.error || 'خطا در ثبت تراکنش');
-        }
+        // Simulate API delay
+        await new Promise(resolve => setTimeout(resolve, 1500));
         
         addNotification({
           type: 'success',
-          title: 'درخواست ثبت شد',
           message: 'درخواست افزایش موجودی شما با موفقیت ثبت شد و پس از تایید به کیف پول شما افزوده خواهد شد.',
           duration: 5000
         });
@@ -105,7 +84,6 @@ export default function IncreaseInventoryPage() {
       
       addNotification({
         type: 'error',
-        title: 'خطا',
         message: err.message || 'خطا در ثبت درخواست افزایش موجودی',
         duration: 8000
       });
@@ -122,18 +100,16 @@ export default function IncreaseInventoryPage() {
 
   const handleCopyCardNumber = (cardNumber: string) => {
     const plainNumber = cardNumber.replace(/-/g, '');
-    copyToClipboard(plainNumber).then((success) => {
+    copyToClipboard(plainNumber).then((success: boolean) => {
       if (success) {
         addNotification({
           type: 'info',
-          title: 'کپی شد',
           message: 'شماره کارت با موفقیت کپی شد.',
           duration: 3000
         });
       } else {
         addNotification({
           type: 'error',
-          title: 'خطا',
           message: 'کپی شماره کارت با مشکل مواجه شد.',
           duration: 3000
         });

@@ -104,11 +104,11 @@ export default function CashWalletPage() {
                     </div>
                     <div className="flex space-x-3 space-x-reverse">
                       <a 
-                        href="/funds/increase" 
+                        href="/funds/deposit" 
                         className="inline-flex items-center px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium"
                       >
                         <ArrowUp className="h-4 w-4 ml-1.5" />
-                        افزایش موجودی
+                        واریز به کیف پول
                       </a>
                       <a 
                         href="/funds/withdraw" 

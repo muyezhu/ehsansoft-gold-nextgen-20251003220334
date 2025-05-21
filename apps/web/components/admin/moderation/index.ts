@@ -1,5 +1,4 @@
 export { default as ContentModerationDashboard } from '../ContentModerationDashboard';
-export { ContentModerationQueue } from '../ContentModerationQueue';
 export { default as ContentFilteringRulesEngine } from '../ContentFilteringRulesEngine';
 export { default as AutomatedContentScanning } from '../AutomatedContentScanning';
 export { default as UserReputationSystem } from '../UserReputationSystem';

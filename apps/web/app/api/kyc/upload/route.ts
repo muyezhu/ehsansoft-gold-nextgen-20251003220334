@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 
+// Use the new route segment config
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
 async function getAccessToken() {
   // Try to get token from session cookie
   const cookieStore = cookies();
@@ -14,12 +18,6 @@ async function getAccessToken() {
   // or use a proper auth library function to get the token
   return 'session-token-placeholder';
 }
-
-export const config = {
-  api: {
-    bodyParser: false,
-  },
-};
 
 export async function POST(request: NextRequest) {
   try {

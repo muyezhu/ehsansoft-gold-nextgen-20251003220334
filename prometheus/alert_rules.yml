@@ -1,0 +1,89 @@
+groups:
+  - name: business_kpis
+    rules:
+      - alert: NoTransactionVolume
+        expr: (time() - melligold_business_last_transaction_timestamp{type="trade"}) > 600
+        for: 5m
+        labels:
+          severity: warning
+          service: api
+          category: business
+        annotations:
+          summary: "No trading transactions in over 10 minutes"
+          description: "There have been no trading transactions recorded in the system for more than 10 minutes. This may indicate a problem with the trading system or an unusual drop in user activity."
+          runbook_url: "https://github.com/melligold/runbooks/blob/main/alerts/no_transaction_volume.md"
+      
+      - alert: HighLoginFailureRate
+        expr: sum(rate(melligold_business_auth_attempts_total{result="failure"}[5m])) / sum(rate(melligold_business_auth_attempts_total[5m])) > 0.3
+        for: 5m
+        labels:
+          severity: warning
+          service: auth
+          category: security
+        annotations:
+          summary: "High login failure rate detected"
+          description: "Login failure rate is above 30% over the last 5 minutes. This could indicate a brute force attack or users having trouble with credentials."
+          runbook_url: "https://github.com/melligold/runbooks/blob/main/alerts/high_login_failure_rate.md"
+      
+      - alert: CriticalServiceUnhealthy
+        expr: melligold_business_service_health == 0
+        for: 2m
+        labels:
+          severity: critical
+          category: infrastructure
+        annotations:
+          summary: "Critical service unhealthy: {{ $labels.service }}"
+          description: "The {{ $labels.service }} service is reporting as unhealthy."
+          runbook_url: "https://github.com/melligold/runbooks/blob/main/alerts/service_unhealthy.md"
+  
+  - name: api_performance
+    rules:
+      - alert: HighAPILatency
+        expr: histogram_quantile(0.95, sum(rate(melligold_api_http_request_duration_seconds_bucket[5m])) by (le, endpoint)) > 1
+        for: 5m
+        labels:
+          severity: warning
+          service: api
+          category: performance
+        annotations:
+          summary: "High API latency for endpoint {{ $labels.endpoint }}"
+          description: "95th percentile latency for {{ $labels.endpoint }} is above 1 second over the last 5 minutes."
+          runbook_url: "https://github.com/melligold/runbooks/blob/main/alerts/high_api_latency.md"
+      
+      - alert: HighErrorRate
+        expr: sum(rate(melligold_api_http_requests_total{status_code=~"5.."}[5m])) / sum(rate(melligold_api_http_requests_total[5m])) > 0.02
+        for: 5m
+        labels:
+          severity: critical
+          service: api
+          category: reliability
+        annotations:
+          summary: "High API error rate"
+          description: "Error rate is above 2% over the last 5 minutes."
+          runbook_url: "https://github.com/melligold/runbooks/blob/main/alerts/high_error_rate.md"
+  
+  - name: database
+    rules:
+      - alert: HighDatabaseCPU
+        expr: avg by (instance) (rate(node_cpu_seconds_total{mode!="idle", instance=~"db-.*"}[5m])) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+          service: database
+          category: performance
+        annotations:
+          summary: "High database CPU usage"
+          description: "Database CPU usage has been above 80% for more than 5 minutes."
+          runbook_url: "https://github.com/melligold/runbooks/blob/main/alerts/high_database_cpu.md"
+      
+      - alert: BackupAge
+        expr: time() - melligold_database_last_backup_timestamp > 86400
+        for: 1h
+        labels:
+          severity: critical
+          service: database
+          category: reliability
+        annotations:
+          summary: "Database backup age exceeds 24 hours"
+          description: "The last successful database backup is more than 24 hours old."
+          runbook_url: "https://github.com/melligold/runbooks/blob/main/alerts/backup_age.md" 

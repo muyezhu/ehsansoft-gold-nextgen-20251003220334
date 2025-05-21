@@ -1,36 +1,87 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/create-next-app).
+# MelliGold Documentation Site
+
+This is the official documentation site for MelliGold, built with Next.js, Tailwind CSS, and Markdown.
+
+## Features
+
+- 📝 Markdown-based content management
+- 🔍 Full-text search across all documentation
+- 📊 API reference documentation
+- 📚 User guides and tutorials
+- 🔄 Version selector for API documentation (v1 and v2)
+- 🎨 Dark/light mode support
+- 📱 Fully responsive design
 
 ## Getting Started
 
-First, run the development server:
+### Prerequisites
+
+- Node.js (v18+)
+- pnpm
+
+### Installation
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Development
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+pnpm dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load Inter, a custom Google Font.
+The documentation site will be available at http://localhost:3001.
 
-## Learn More
+## Content Structure
 
-To learn more about Next.js, take a look at the following resources:
+- `/content` - Markdown documentation files
+  - `/content/api` - API reference documentation
+  - `/content/guides` - User guides and tutorials
+  - `/content/v1` - Version 1 API documentation
+  - `/content/v2` - Version 2 API documentation
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Adding Documentation
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### Adding a New Guide
 
-## Deploy on Vercel
+1. Create a new markdown file in `/content/guides/`
+2. Add frontmatter metadata at the top of the file:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```markdown
+---
+title: Guide Title
+keywords: [keyword1, keyword2]
+date: YYYY-MM-DD
+---
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+# Your Guide Content
+```
+
+3. Write your documentation in Markdown format
+
+### Adding API Documentation
+
+1. Create a new markdown file in the appropriate directory:
+   - For v1 API: `/content/v1/`
+   - For v2 API: `/content/v2/`
+2. Add frontmatter metadata
+3. Write your API documentation
+
+## Search Functionality
+
+The search feature indexes all documentation content for quick retrieval. It supports:
+
+- Full-text search across all content
+- Filtering by section and version
+- Keyword weighting for better results
+
+## Deployment
+
+The documentation site is built and deployed automatically via CI/CD pipeline.
+
+## Contributing
+
+1. Create a new branch for your changes
+2. Make your changes to the documentation
+3. Submit a pull request for review

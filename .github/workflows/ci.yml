@@ -68,6 +68,28 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
+      # Check for default/placeholder secrets in environment files
+      - name: Check for default secrets in environment files
+        run: |
+          chmod +x scripts/check-secrets.sh
+          
+          # Check API environment variables 
+          cp .env.sample apps/api/.env.ci-test
+          scripts/check-secrets.sh apps/api/.env.ci-test || {
+            echo "::error::Default secrets found in API environment variables. Please update them with real values."
+            exit 1
+          }
+          
+          # Check Web environment variables
+          cp .env.sample apps/web/.env.ci-test
+          scripts/check-secrets.sh apps/web/.env.ci-test || {
+            echo "::error::Default secrets found in Web environment variables. Please update them with real values."
+            exit 1
+          }
+          
+          # Clean up test files
+          rm apps/api/.env.ci-test apps/web/.env.ci-test
+      
       # Generate Software Bill of Materials (SBOM)
       - name: Generate SBOM
         uses: anchore/sbom-action@v0
@@ -261,6 +283,29 @@ jobs:
     concurrency: staging_environment # Ensure only one deployment runs at a time
     steps:
       - uses: actions/checkout@v4
+      
+      # Check for default/placeholder secrets
+      - name: Check for default secrets
+        run: |
+          # Make the script executable
+          chmod +x scripts/check-secrets.sh
+          
+          # Create test environment files with real secrets for validation
+          echo "SSH_USER=${{ secrets.SSH_USER }}" > .env.deploy-secrets
+          echo "SSH_HOST=${{ secrets.SSH_HOST }}" >> .env.deploy-secrets
+          echo "STAGING_URL=${{ secrets.STAGING_URL }}" >> .env.deploy-secrets
+          echo "API_KEY=${{ secrets.API_KEY }}" >> .env.deploy-secrets
+          echo "JWT_SECRET=${{ secrets.JWT_SECRET }}" >> .env.deploy-secrets
+          echo "DATABASE_URL=${{ secrets.DATABASE_URL }}" >> .env.deploy-secrets
+          
+          # Check if any secrets appear to be placeholders
+          scripts/check-secrets.sh .env.deploy-secrets || {
+            echo "::error::Default or placeholder secrets found in GitHub Actions secrets. Update with real values before deploying."
+            exit 1
+          }
+          
+          # Clean up
+          rm .env.deploy-secrets
       
       # Install SSH key
       - name: Install SSH key

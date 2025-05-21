@@ -1,5 +1,3 @@
-'use client';
-
 import React, { useState, useEffect } from 'react';
 import { 
   Card,
@@ -28,94 +26,27 @@ import {
 } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { 
-  AlertCircle, 
-  CheckCircle, 
-  Search, 
-  Shield, 
-  Clock, 
-  Flag, 
-  Eye, 
-  RefreshCw, 
-  Filter, 
-  MessageSquare, 
-  XCircle,
-  Loader2,
-  User,
-  FileText,
-  Mail,
-  Star,
-  File
-} from 'lucide-react';
+import { AlertCircle, CheckCircle, Search, Shield, Clock, Flag, Eye, RefreshCw, Filter, MessageSquare, XCircle } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
-import { useToast } from '@/components/ui/use-toast';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  Pagination,
-  PaginationContent,
-  PaginationEllipsis,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from '@/components/ui/pagination';
 
-// Enums for moderation
-enum ContentType {
-  COMMENT = 'comment',
-  POST = 'post',
-  PROFILE = 'profile',
-  MESSAGE = 'message',
-  REVIEW = 'review',
-}
-
-enum PriorityLevel {
-  LOW = 'low',
-  MEDIUM = 'medium',
-  HIGH = 'high',
-  CRITICAL = 'critical',
-}
-
-enum ModerationStatus {
-  PENDING = 'pending',
-  APPROVED = 'approved',
-  REJECTED = 'rejected',
-  FLAGGED = 'flagged',
-  UNDER_REVIEW = 'under_review',
-}
-
-enum ModerationReason {
-  SPAM = 'spam',
-  HARASSMENT = 'harassment',
-  HATE_SPEECH = 'hate_speech',
-  VIOLENCE = 'violence',
-  ADULT_CONTENT = 'adult_content',
-  SCAM = 'scam',
-  MISINFORMATION = 'misinformation',
-  OTHER = 'other',
-}
-
-// Type definitions
+// Types for content moderation
 interface ContentItem {
   id: string;
-  userId: string;
-  userName: string;
-  userReputation: number;
-  type: ContentType;
-  content: string;
-  createdAt: Date;
-  priority: PriorityLevel;
-  status: ModerationStatus;
-  flaggedReasons: ModerationReason[];
-  aiConfidence: number;
-  aiSuggestion?: string;
+  contentType: 'comment' | 'review' | 'post' | 'profile' | 'image';
+  title: string;
+  excerpt: string;
+  authorId: string;
+  authorName: string;
+  submittedAt: Date;
+  priority: 'low' | 'medium' | 'high' | 'urgent';
+  status: 'pending' | 'approved' | 'rejected' | 'flagged';
+  flagReason?: string;
+  flaggedBy?: string;
+  flaggedAt?: Date;
+  moderatedBy?: string;
+  moderatedAt?: Date;
+  score?: number; // Automated risk score
+  keywords?: string[];
 }
 
 interface ContentModerationQueueProps {
@@ -125,673 +56,615 @@ interface ContentModerationQueueProps {
 export function ContentModerationQueue({ className }: ContentModerationQueueProps) {
   const [activeTab, setActiveTab] = useState<string>('pending');
   const [contentItems, setContentItems] = useState<ContentItem[]>([]);
+  const [filteredItems, setFilteredItems] = useState<ContentItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
   const [contentTypeFilter, setContentTypeFilter] = useState<string>('all');
   const [selectedItem, setSelectedItem] = useState<ContentItem | null>(null);
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const [totalItems, setTotalItems] = useState<number>(0);
-  const [totalPages, setTotalPages] = useState<number>(0);
-  const [itemsPerPage, setItemsPerPage] = useState<number>(10);
-  const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
-  const [isRejectDialogOpen, setIsRejectDialogOpen] = useState<boolean>(false);
-  const [selectedReason, setSelectedReason] = useState<ModerationReason | null>(null);
-  const [actionLoading, setActionLoading] = useState<boolean>(false);
 
-  const { toast } = useToast();
-
-  // Fetch content items from the API
+  // Fetch content items for moderation
   useEffect(() => {
     fetchContentItems();
-  }, [activeTab, searchQuery, priorityFilter, contentTypeFilter, currentPage, itemsPerPage]);
+  }, []);
 
+  // Apply filters when they change
+  useEffect(() => {
+    if (contentItems.length > 0) {
+      applyFilters();
+    }
+  }, [contentItems, activeTab, searchQuery, priorityFilter, contentTypeFilter]);
+
+  // Fetch content items (mock implementation)
   const fetchContentItems = async () => {
     setLoading(true);
     try {
-      // Build query params
-      const params = new URLSearchParams();
-      if (searchQuery) params.append('search', searchQuery);
+      // In a real implementation, this would be an API call
+      // Mock data for demonstration
+      await new Promise(resolve => setTimeout(resolve, 800));
       
-      // Map the activeTab to status filter
-      if (activeTab !== 'all') {
-        params.append('status', activeTab);
-      }
-      
-      if (priorityFilter !== 'all') params.append('priority', priorityFilter);
-      if (contentTypeFilter !== 'all') params.append('type', contentTypeFilter);
-      params.append('page', currentPage.toString());
-      params.append('per', itemsPerPage.toString());
-      
-      const response = await fetch(`/api/admin/moderation?${params.toString()}`);
-      
-      if (!response.ok) {
-        throw new Error(`Failed to fetch moderation items: ${response.status}`);
-      }
-      
-      const data = await response.json();
-      
-      // Convert string dates to Date objects
-      const formattedItems = data.items.map((item: any) => ({
-        ...item,
-        createdAt: new Date(item.createdAt)
-      }));
-      
-      setContentItems(formattedItems || []);
-      setTotalItems(data.total || 0);
-      setTotalPages(data.totalPages || 0);
+      const mockItems: ContentItem[] = generateMockContentItems(20);
+      setContentItems(mockItems);
     } catch (error) {
       console.error('Error fetching content items:', error);
-      toast({
-        title: "Error",
-        description: "Failed to load moderation data. Please try again.",
-        variant: "destructive",
-      });
     } finally {
       setLoading(false);
     }
   };
 
-  const handleContentAction = async (itemId: string, action: 'approve' | 'reject' | 'flag', reason?: ModerationReason) => {
-    try {
-      setActionLoading(true);
+  // Generate mock content items
+  const generateMockContentItems = (count: number): ContentItem[] => {
+    const contentTypes: ('comment' | 'review' | 'post' | 'profile' | 'image')[] = 
+      ['comment', 'review', 'post', 'profile', 'image'];
+    const priorities: ('low' | 'medium' | 'high' | 'urgent')[] = 
+      ['low', 'medium', 'high', 'urgent'];
+    const statuses: ('pending' | 'approved' | 'rejected' | 'flagged')[] = 
+      ['pending', 'approved', 'rejected', 'flagged'];
+    
+    const flagReasons = [
+      'Inappropriate content',
+      'Spam',
+      'Harassment',
+      'Hate speech',
+      'Misinformation',
+      'Violence',
+      'Fraud',
+    ];
+    
+    const items: ContentItem[] = [];
+    
+    for (let i = 0; i < count; i++) {
+      const contentType = contentTypes[Math.floor(Math.random() * contentTypes.length)];
+      const priority = priorities[Math.floor(Math.random() * priorities.length)];
+      const status = i < count * 0.6 ? 'pending' : statuses[Math.floor(Math.random() * statuses.length)];
       
-      const payload: any = {
-        itemId,
-        action
+      const submittedAt = new Date();
+      submittedAt.setDate(submittedAt.getDate() - Math.floor(Math.random() * 7));
+      
+      let flaggedAt: Date | undefined;
+      let moderatedAt: Date | undefined;
+      
+      if (status === 'flagged') {
+        flaggedAt = new Date(submittedAt);
+        flaggedAt.setHours(flaggedAt.getHours() + Math.floor(Math.random() * 24));
+      }
+      
+      if (status === 'approved' || status === 'rejected') {
+        moderatedAt = new Date(submittedAt);
+        moderatedAt.setHours(moderatedAt.getHours() + Math.floor(Math.random() * 48));
+      }
+      
+      const item: ContentItem = {
+        id: `CONTENT-${10000 + i}`,
+        contentType,
+        title: getContentTitle(contentType, i),
+        excerpt: getContentExcerpt(contentType, i),
+        authorId: `USR-${1000 + Math.floor(Math.random() * 1000)}`,
+        authorName: `User ${1000 + Math.floor(Math.random() * 1000)}`,
+        submittedAt,
+        priority,
+        status,
+        score: Math.floor(Math.random() * 100),
+        keywords: ['gold', 'trading', 'price', 'market'].slice(0, Math.floor(Math.random() * 4))
       };
       
-      if (action === 'reject' && reason) {
-        payload.reason = reason;
+      if (status === 'flagged') {
+        item.flagReason = flagReasons[Math.floor(Math.random() * flagReasons.length)];
+        item.flaggedBy = `USR-${1000 + Math.floor(Math.random() * 1000)}`;
+        item.flaggedAt = flaggedAt;
       }
       
-      const response = await fetch('/api/admin/moderation', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-      
-      if (!response.ok) {
-        throw new Error(`Failed to ${action} content: ${response.status}`);
+      if (status === 'approved' || status === 'rejected') {
+        item.moderatedBy = `MOD-${100 + Math.floor(Math.random() * 100)}`;
+        item.moderatedAt = moderatedAt;
       }
       
-      const result = await response.json();
-      
-      // Update local state based on action
-      let newStatus: ModerationStatus;
-      switch(action) {
-        case 'approve':
-          newStatus = ModerationStatus.APPROVED;
-          break;
-        case 'reject':
-          newStatus = ModerationStatus.REJECTED;
-          break;
-        case 'flag':
-          newStatus = ModerationStatus.UNDER_REVIEW;
-          break;
-        default:
-          newStatus = ModerationStatus.PENDING;
-      }
-      
-      // Update the item in the list
-      setContentItems(prevItems => 
-        prevItems.map(item => 
-          item.id === itemId 
-            ? { ...item, status: newStatus } 
-            : item
-        )
-      );
-      
-      // Update the selected item if in detail view
-      if (selectedItem && selectedItem.id === itemId) {
-        setSelectedItem({ ...selectedItem, status: newStatus });
-      }
-      
-      // Show success toast
-      toast({
-        title: `Content ${action.charAt(0).toUpperCase() + action.slice(1)}ed`,
-        description: result.message || `Content has been ${action}ed successfully.`
-      });
-      
-      // Close any open dialogs
-      setIsRejectDialogOpen(false);
-      
-      // Refresh data
-      fetchContentItems();
-      
-    } catch (error) {
-      console.error(`Error ${action}ing content:`, error);
-      toast({
-        title: "Error",
-        description: `Failed to ${action} content. Please try again.`,
-        variant: "destructive",
-      });
-    } finally {
-      setActionLoading(false);
+      items.push(item);
+    }
+    
+    return items;
+  };
+
+  // Helper functions for mock content generation
+  const getContentTitle = (contentType: string, index: number): string => {
+    switch(contentType) {
+      case 'comment':
+        return `Comment on "Gold price forecast for Q3"`;
+      case 'review':
+        return `Review of trading experience #${index + 1}`;
+      case 'post':
+        return `Market analysis: Gold trends in ${2023 + Math.floor(index / 4)}`;
+      case 'profile':
+        return `User profile update`;
+      case 'image':
+        return `Product image upload`;
+      default:
+        return `Content item #${index + 1}`;
+    }
+  };
+  
+  const getContentExcerpt = (contentType: string, index: number): string => {
+    switch(contentType) {
+      case 'comment':
+        return `I think the price will definitely ${Math.random() > 0.5 ? 'increase' : 'decrease'} in the coming months due to market conditions...`;
+      case 'review':
+        return `The trading experience was ${Math.random() > 0.5 ? 'excellent' : 'terrible'}. The platform is ${Math.random() > 0.5 ? 'easy to use' : 'confusing'} and the customer service is ${Math.random() > 0.5 ? 'helpful' : 'unresponsive'}...`;
+      case 'post':
+        return `In this analysis, we'll look at the key factors affecting gold prices in the coming quarter. Market indicators suggest a ${Math.random() > 0.5 ? 'bullish' : 'bearish'} trend...`;
+      case 'profile':
+        return `Profile information updated including bio, contact information, and preferences.`;
+      case 'image':
+        return `Image uploaded for product listing verification.`;
+      default:
+        return `Content excerpt for item #${index + 1}`;
     }
   };
 
+  // Apply filters based on current state
+  const applyFilters = () => {
+    let filtered = contentItems;
+    
+    // Filter by status tab
+    filtered = filtered.filter(item => {
+      if (activeTab === 'pending') return item.status === 'pending';
+      if (activeTab === 'flagged') return item.status === 'flagged';
+      if (activeTab === 'approved') return item.status === 'approved';
+      if (activeTab === 'rejected') return item.status === 'rejected';
+      return true; // 'all' tab
+    });
+    
+    // Filter by search query
+    if (searchQuery) {
+      const query = searchQuery.toLowerCase();
+      filtered = filtered.filter(item =>
+        item.title.toLowerCase().includes(query) ||
+        item.excerpt.toLowerCase().includes(query) ||
+        item.authorName.toLowerCase().includes(query) ||
+        (item.keywords && item.keywords.some(k => k.toLowerCase().includes(query)))
+      );
+    }
+    
+    // Filter by priority
+    if (priorityFilter !== 'all') {
+      filtered = filtered.filter(item => item.priority === priorityFilter);
+    }
+    
+    // Filter by content type
+    if (contentTypeFilter !== 'all') {
+      filtered = filtered.filter(item => item.contentType === contentTypeFilter);
+    }
+    
+    // Sort based on priority and date
+    filtered.sort((a, b) => {
+      const priorityOrder = { urgent: 0, high: 1, medium: 2, low: 3 };
+      const aPriority = priorityOrder[a.priority] || 4;
+      const bPriority = priorityOrder[b.priority] || 4;
+      
+      if (aPriority !== bPriority) {
+        return aPriority - bPriority;
+      }
+      
+      // If same priority, sort by date (newest first)
+      return b.submittedAt.getTime() - a.submittedAt.getTime();
+    });
+    
+    setFilteredItems(filtered);
+  };
+
+  // Handle content action (approve, reject, flag)
+  const handleContentAction = (item: ContentItem, action: 'approve' | 'reject' | 'flag') => {
+    const updatedItems = contentItems.map(i => {
+      if (i.id === item.id) {
+        const updatedItem = { ...i };
+        updatedItem.status = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'flagged';
+        updatedItem.moderatedBy = 'MOD-CURRENT';
+        updatedItem.moderatedAt = new Date();
+        return updatedItem;
+      }
+      return i;
+    });
+    
+    setContentItems(updatedItems);
+    setSelectedItem(null);
+  };
+
+  // Reset all filters
   const resetFilters = () => {
     setSearchQuery('');
     setPriorityFilter('all');
     setContentTypeFilter('all');
-    setCurrentPage(1);
   };
 
-  const viewItemDetails = (item: ContentItem) => {
-    setSelectedItem(item);
-    setIsDetailModalOpen(true);
-  };
-
-  const openRejectDialog = (item: ContentItem) => {
-    setSelectedItem(item);
-    setIsRejectDialogOpen(true);
-  };
-
+  // Get badge variant for priority
   const getPriorityBadgeVariant = (priority: string) => {
-    switch (priority) {
-      case PriorityLevel.CRITICAL:
-        return "destructive";
-      case PriorityLevel.HIGH:
-        return "destructive";
-      case PriorityLevel.MEDIUM:
-        return "warning";
-      case PriorityLevel.LOW:
-        return "outline";
-      default:
-        return "secondary";
+    switch(priority) {
+      case 'urgent': return 'destructive';
+      case 'high': return 'destructive';
+      case 'medium': return 'outline';
+      case 'low': return 'secondary';
+      default: return 'outline';
     }
   };
 
+  // Get badge variant for status
   const getStatusBadgeVariant = (status: string) => {
-    switch (status) {
-      case ModerationStatus.APPROVED:
-        return "success";
-      case ModerationStatus.REJECTED:
-        return "destructive";
-      case ModerationStatus.FLAGGED:
-        return "warning";
-      case ModerationStatus.UNDER_REVIEW:
-        return "warning";
-      case ModerationStatus.PENDING:
-        return "secondary";
-      default:
-        return "outline";
+    switch(status) {
+      case 'pending': return 'outline';
+      case 'approved': return 'success';
+      case 'rejected': return 'destructive';
+      case 'flagged': return 'warning';
+      default: return 'outline';
     }
   };
 
+  // Get icon for content type
   const getContentTypeIcon = (contentType: string) => {
-    switch (contentType) {
-      case ContentType.COMMENT:
-        return <MessageSquare className="h-4 w-4" />;
-      case ContentType.POST:
-        return <FileText className="h-4 w-4" />;
-      case ContentType.PROFILE:
-        return <User className="h-4 w-4" />;
-      case ContentType.MESSAGE:
-        return <Mail className="h-4 w-4" />;
-      case ContentType.REVIEW:
-        return <Star className="h-4 w-4" />;
-      default:
-        return <File className="h-4 w-4" />;
-    }
-  };
-
-  // Format date relative to now (e.g., "2 hours ago")
-  const formatDate = (date: Date) => {
-    try {
-      return formatDistanceToNow(date, { addSuffix: true });
-    } catch (error) {
-      return 'Invalid date';
+    switch(contentType) {
+      case 'comment': return <MessageSquare className="h-4 w-4" />;
+      case 'review': return <CheckCircle className="h-4 w-4" />;
+      case 'post': return <AlertCircle className="h-4 w-4" />;
+      case 'profile': return <Eye className="h-4 w-4" />;
+      case 'image': return <Flag className="h-4 w-4" />;
+      default: return null;
     }
   };
 
   return (
-    <div className={className}>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-xl font-bold flex items-center">
-            <Shield className="mr-2 h-5 w-5" />
+    <Card className={className}>
+      <CardHeader>
+        <CardTitle className="flex items-center justify-between">
+          <div className="flex items-center">
+            <Shield className="mr-2 h-6 w-6" />
             Content Moderation Queue
-          </CardTitle>
-          <CardDescription>
-            Review and take action on content that requires moderation
-          </CardDescription>
-        </CardHeader>
-        
-        <CardContent className="p-6">
-          <Tabs defaultValue="pending" value={activeTab} onValueChange={setActiveTab} className="w-full">
-            <TabsList className="grid grid-cols-5 mb-6">
-              <TabsTrigger value="pending" className="flex items-center">
-                <Clock className="mr-2 h-4 w-4" />
-                Pending
-              </TabsTrigger>
-              <TabsTrigger value="flagged" className="flex items-center">
-                <Flag className="mr-2 h-4 w-4" />
-                Flagged
-              </TabsTrigger>
-              <TabsTrigger value="under_review" className="flex items-center">
-                <Eye className="mr-2 h-4 w-4" />
-                Under Review
-              </TabsTrigger>
-              <TabsTrigger value="approved" className="flex items-center">
-                <CheckCircle className="mr-2 h-4 w-4" />
-                Approved
-              </TabsTrigger>
-              <TabsTrigger value="rejected" className="flex items-center">
-                <XCircle className="mr-2 h-4 w-4" />
-                Rejected
-              </TabsTrigger>
-            </TabsList>
-            
-            <div className="flex flex-col gap-4 mb-6">
-              <div className="flex flex-col md:flex-row gap-4">
-                <div className="relative flex-1">
-                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    type="search"
-                    placeholder="Search content, users, or IDs..."
-                    className="pl-8"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                  />
-                </div>
-                
-                <Select value={priorityFilter} onValueChange={setPriorityFilter}>
-                  <SelectTrigger className="w-full md:w-[180px]">
-                    <span className="flex items-center">
-                      <Filter className="mr-2 h-4 w-4" />
-                      <SelectValue placeholder="Priority" />
-                    </span>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Priorities</SelectItem>
-                    <SelectItem value="critical">Critical</SelectItem>
-                    <SelectItem value="high">High</SelectItem>
-                    <SelectItem value="medium">Medium</SelectItem>
-                    <SelectItem value="low">Low</SelectItem>
-                  </SelectContent>
-                </Select>
-                
-                <Select value={contentTypeFilter} onValueChange={setContentTypeFilter}>
-                  <SelectTrigger className="w-full md:w-[180px]">
-                    <span className="flex items-center">
-                      <Filter className="mr-2 h-4 w-4" />
-                      <SelectValue placeholder="Content Type" />
-                    </span>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Types</SelectItem>
-                    <SelectItem value="comment">Comments</SelectItem>
-                    <SelectItem value="post">Posts</SelectItem>
-                    <SelectItem value="profile">Profiles</SelectItem>
-                    <SelectItem value="message">Messages</SelectItem>
-                    <SelectItem value="review">Reviews</SelectItem>
-                  </SelectContent>
-                </Select>
-                
-                <Button 
-                  variant="outline" 
-                  className="w-full md:w-auto"
-                  onClick={resetFilters}
-                >
-                  <RefreshCw className="mr-2 h-4 w-4" />
-                  Reset Filters
-                </Button>
-              </div>
-            </div>
-            
-            {loading ? (
-              <div className="flex flex-col items-center justify-center py-12">
-                <Loader2 className="h-8 w-8 animate-spin text-primary mb-4" />
-                <p className="text-muted-foreground">Loading moderation queue...</p>
-              </div>
-            ) : contentItems.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 text-center">
-                <AlertCircle className="h-8 w-8 text-muted-foreground mb-4" />
-                <h3 className="text-lg font-medium">No content found</h3>
-                <p className="text-muted-foreground max-w-md mt-2">
-                  There are no content items matching your current filters. Try adjusting your search criteria or check back later.
-                </p>
-                <Button 
-                  variant="outline" 
-                  className="mt-4"
-                  onClick={resetFilters}
-                >
-                  <RefreshCw className="mr-2 h-4 w-4" />
-                  Reset Filters
-                </Button>
-              </div>
-            ) : (
-              <>
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Content</TableHead>
-                        <TableHead>User</TableHead>
-                        <TableHead>Type</TableHead>
-                        <TableHead>Submitted</TableHead>
-                        <TableHead>Priority</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead className="text-right">Actions</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {contentItems.map((item) => (
-                        <TableRow key={item.id}>
-                          <TableCell className="font-medium">
-                            <div className="max-w-xs">
-                              <div className="truncate">
-                                {item.content.substring(0, 60)}
-                                {item.content.length > 60 ? '...' : ''}
-                              </div>
-                              <div className="text-xs text-muted-foreground mt-1">
-                                ID: {item.id}
-                              </div>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex flex-col">
-                              <span>{item.userName}</span>
-                              <span className="text-xs text-muted-foreground">
-                                Rep: {item.userReputation}
-                              </span>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center">
-                              {getContentTypeIcon(item.type)}
-                              <span className="ml-2 capitalize">
-                                {item.type.toLowerCase()}
-                              </span>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            {formatDate(item.createdAt)}
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant={getPriorityBadgeVariant(item.priority)} className="capitalize">
-                              {item.priority}
-                            </Badge>
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant={getStatusBadgeVariant(item.status)} className="capitalize">
-                              {item.status.replace(/_/g, ' ')}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <div className="flex justify-end gap-2">
-                              <Button 
-                                variant="ghost" 
-                                size="icon" 
-                                onClick={() => viewItemDetails(item)}
-                              >
-                                <Eye className="h-4 w-4" />
-                              </Button>
-                              
-                              {item.status === ModerationStatus.PENDING && (
-                                <>
-                                  <Button 
-                                    variant="ghost" 
-                                    size="icon"
-                                    className="text-green-600 hover:text-green-700 hover:bg-green-50"
-                                    onClick={() => handleContentAction(item.id, 'approve')}
-                                    disabled={actionLoading}
-                                  >
-                                    <CheckCircle className="h-4 w-4" />
-                                  </Button>
-                                  <Button 
-                                    variant="ghost" 
-                                    size="icon"
-                                    className="text-red-600 hover:text-red-700 hover:bg-red-50"
-                                    onClick={() => openRejectDialog(item)}
-                                    disabled={actionLoading}
-                                  >
-                                    <XCircle className="h-4 w-4" />
-                                  </Button>
-                                </>
-                              )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-                
-                {totalPages > 1 && (
-                  <div className="flex justify-center mt-6">
-                    <Pagination>
-                      <PaginationContent>
-                        <PaginationItem>
-                          <PaginationPrevious 
-                            onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                            disabled={currentPage <= 1}
-                          />
-                        </PaginationItem>
-                        
-                        {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                          // Calculate page numbers to show (center around current page)
-                          let pageNum;
-                          if (totalPages <= 5) {
-                            pageNum = i + 1;
-                          } else if (currentPage <= 3) {
-                            pageNum = i + 1;
-                          } else if (currentPage >= totalPages - 2) {
-                            pageNum = totalPages - 4 + i;
-                          } else {
-                            pageNum = currentPage - 2 + i;
-                          }
-                          
-                          return (
-                            <PaginationItem key={i}>
-                              <PaginationLink
-                                onClick={() => setCurrentPage(pageNum)}
-                                isActive={currentPage === pageNum}
-                              >
-                                {pageNum}
-                              </PaginationLink>
-                            </PaginationItem>
-                          );
-                        })}
-                        
-                        {totalPages > 5 && currentPage < totalPages - 2 && (
-                          <PaginationItem>
-                            <PaginationEllipsis />
-                          </PaginationItem>
-                        )}
-                        
-                        <PaginationItem>
-                          <PaginationNext 
-                            onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                            disabled={currentPage >= totalPages}
-                          />
-                        </PaginationItem>
-                      </PaginationContent>
-                    </Pagination>
-                  </div>
-                )}
-              </>
-            )}
-          </Tabs>
-        </CardContent>
-      </Card>
+          </div>
+          <Button 
+            variant="outline" 
+            size="sm" 
+            onClick={fetchContentItems}
+            className="flex items-center"
+          >
+            <RefreshCw className="h-4 w-4 mr-1" />
+            Refresh
+          </Button>
+        </CardTitle>
+        <CardDescription>
+          Review and moderate user-generated content across the platform
+        </CardDescription>
+      </CardHeader>
       
-      {/* Content Detail Modal */}
-      {selectedItem && (
-        <Dialog open={isDetailModalOpen} onOpenChange={setIsDetailModalOpen}>
-          <DialogContent className="max-w-3xl">
-            <DialogHeader>
-              <DialogTitle>Content Details</DialogTitle>
-              <DialogDescription>
-                ID: {selectedItem.id}
-              </DialogDescription>
-            </DialogHeader>
+      <CardContent>
+        <div className="flex flex-col sm:flex-row gap-4 mb-6">
+          <div className="relative flex-1">
+            <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Search content, authors, keywords..."
+              className="pl-8"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+          
+          <div className="flex flex-wrap gap-2">
+            <Select value={priorityFilter} onValueChange={setPriorityFilter}>
+              <SelectTrigger className="w-[130px]">
+                <SelectValue placeholder="Priority" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Priorities</SelectItem>
+                <SelectItem value="urgent">Urgent</SelectItem>
+                <SelectItem value="high">High</SelectItem>
+                <SelectItem value="medium">Medium</SelectItem>
+                <SelectItem value="low">Low</SelectItem>
+              </SelectContent>
+            </Select>
             
-            <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-4 gap-4">
-                <div className="space-y-1 col-span-1">
-                  <p className="text-sm font-medium">Type</p>
-                  <div className="flex items-center">
-                    {getContentTypeIcon(selectedItem.type)}
-                    <span className="ml-2 capitalize">{selectedItem.type.toLowerCase()}</span>
+            <Select value={contentTypeFilter} onValueChange={setContentTypeFilter}>
+              <SelectTrigger className="w-[150px]">
+                <SelectValue placeholder="Content Type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Types</SelectItem>
+                <SelectItem value="comment">Comments</SelectItem>
+                <SelectItem value="review">Reviews</SelectItem>
+                <SelectItem value="post">Posts</SelectItem>
+                <SelectItem value="profile">Profiles</SelectItem>
+                <SelectItem value="image">Images</SelectItem>
+              </SelectContent>
+            </Select>
+            
+            {(searchQuery || priorityFilter !== 'all' || contentTypeFilter !== 'all') && (
+              <Button variant="ghost" size="sm" onClick={resetFilters} className="flex items-center">
+                <Filter className="h-4 w-4 mr-1" />
+                Reset Filters
+              </Button>
+            )}
+          </div>
+        </div>
+        
+        <Tabs defaultValue="pending" value={activeTab} onValueChange={setActiveTab}>
+          <TabsList className="mb-4">
+            <TabsTrigger value="pending">
+              Pending
+              <Badge variant="outline" className="ml-2">
+                {contentItems.filter(i => i.status === 'pending').length}
+              </Badge>
+            </TabsTrigger>
+            <TabsTrigger value="flagged">
+              Flagged
+              <Badge variant="outline" className="ml-2">
+                {contentItems.filter(i => i.status === 'flagged').length}
+              </Badge>
+            </TabsTrigger>
+            <TabsTrigger value="approved">Approved</TabsTrigger>
+            <TabsTrigger value="rejected">Rejected</TabsTrigger>
+            <TabsTrigger value="all">All</TabsTrigger>
+          </TabsList>
+          
+          <div>
+            {loading ? (
+              <div className="flex justify-center py-10">Loading content moderation queue...</div>
+            ) : filteredItems.length > 0 ? (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Content</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Author</TableHead>
+                    <TableHead>Submitted</TableHead>
+                    <TableHead>Priority</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredItems.map(item => (
+                    <TableRow key={item.id}>
+                      <TableCell>
+                        <div className="font-medium">{item.title}</div>
+                        <div className="text-sm text-muted-foreground truncate max-w-xs">
+                          {item.excerpt}
+                        </div>
+                        {item.keywords && item.keywords.length > 0 && (
+                          <div className="flex gap-1 mt-1">
+                            {item.keywords.map(keyword => (
+                              <Badge key={keyword} variant="secondary" className="text-xs">
+                                {keyword}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1.5">
+                          {getContentTypeIcon(item.contentType)}
+                          <span className="capitalize">{item.contentType}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell>{item.authorName}</TableCell>
+                      <TableCell>
+                        <div className="flex flex-col">
+                          <span>{formatDistanceToNow(item.submittedAt, { addSuffix: true })}</span>
+                          {item.status === 'flagged' && item.flaggedAt && (
+                            <span className="text-xs text-yellow-500">
+                              Flagged {formatDistanceToNow(item.flaggedAt, { addSuffix: true })}
+                            </span>
+                          )}
+                          {(item.status === 'approved' || item.status === 'rejected') && item.moderatedAt && (
+                            <span className="text-xs text-muted-foreground">
+                              Moderated {formatDistanceToNow(item.moderatedAt, { addSuffix: true })}
+                            </span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={getPriorityBadgeVariant(item.priority)}>
+                          {item.priority.toUpperCase()}
+                        </Badge>
+                        {item.status !== 'pending' && (
+                          <Badge variant={getStatusBadgeVariant(item.status)} className="ml-2">
+                            {item.status}
+                          </Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-1">
+                          <Button variant="outline" size="sm" onClick={() => setSelectedItem(item)}>
+                            <Eye className="h-4 w-4" />
+                          </Button>
+                          
+                          {(item.status === 'pending' || item.status === 'flagged') && (
+                            <>
+                              <Button 
+                                variant="default" 
+                                size="sm" 
+                                onClick={() => handleContentAction(item, 'approve')}
+                                className="bg-green-600 hover:bg-green-700"
+                              >
+                                <CheckCircle className="h-4 w-4" />
+                              </Button>
+                              <Button 
+                                variant="destructive" 
+                                size="sm" 
+                                onClick={() => handleContentAction(item, 'reject')}
+                              >
+                                <XCircle className="h-4 w-4" />
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : (
+              <div className="flex justify-center py-10 text-muted-foreground">
+                No content items found
+              </div>
+            )}
+          </div>
+        </Tabs>
+        
+        {selectedItem && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <Card className="w-full max-w-4xl max-h-[90vh] overflow-auto">
+              <CardHeader>
+                <CardTitle className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    {getContentTypeIcon(selectedItem.contentType)}
+                    <span className="capitalize">{selectedItem.contentType}</span>
+                    <Badge variant={getStatusBadgeVariant(selectedItem.status)} className="ml-2">
+                      {selectedItem.status}
+                    </Badge>
+                  </div>
+                  <Button variant="ghost" size="sm" onClick={() => setSelectedItem(null)}>
+                    ✕
+                  </Button>
+                </CardTitle>
+                <CardDescription>
+                  Item ID: {selectedItem.id} | Submitted {formatDistanceToNow(selectedItem.submittedAt, { addSuffix: true })}
+                </CardDescription>
+              </CardHeader>
+              
+              <CardContent className="space-y-4">
+                <div>
+                  <h3 className="text-lg font-medium">{selectedItem.title}</h3>
+                  <p className="mt-2">{selectedItem.excerpt}</p>
+                </div>
+                
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border rounded-md p-4">
+                  <div>
+                    <h4 className="font-medium mb-2">Content Information</h4>
+                    <dl className="space-y-1">
+                      <div className="flex justify-between">
+                        <dt className="text-muted-foreground">Author:</dt>
+                        <dd>{selectedItem.authorName} ({selectedItem.authorId})</dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-muted-foreground">Priority:</dt>
+                        <dd>
+                          <Badge variant={getPriorityBadgeVariant(selectedItem.priority)}>
+                            {selectedItem.priority.toUpperCase()}
+                          </Badge>
+                        </dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-muted-foreground">Risk Score:</dt>
+                        <dd className={`font-medium ${selectedItem.score && selectedItem.score > 70 ? 'text-red-500' : selectedItem.score && selectedItem.score > 40 ? 'text-yellow-500' : 'text-green-500'}`}>
+                          {selectedItem.score}/100
+                        </dd>
+                      </div>
+                      {selectedItem.keywords && selectedItem.keywords.length > 0 && (
+                        <div className="flex justify-between">
+                          <dt className="text-muted-foreground">Keywords:</dt>
+                          <dd>
+                            <div className="flex gap-1">
+                              {selectedItem.keywords.map(keyword => (
+                                <Badge key={keyword} variant="secondary" className="text-xs">
+                                  {keyword}
+                                </Badge>
+                              ))}
+                            </div>
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
+                  </div>
+                  
+                  <div>
+                    <h4 className="font-medium mb-2">Moderation History</h4>
+                    <dl className="space-y-1">
+                      {selectedItem.status === 'flagged' && (
+                        <>
+                          <div className="flex justify-between">
+                            <dt className="text-muted-foreground">Flagged By:</dt>
+                            <dd>{selectedItem.flaggedBy}</dd>
+                          </div>
+                          <div className="flex justify-between">
+                            <dt className="text-muted-foreground">Flag Reason:</dt>
+                            <dd>{selectedItem.flagReason}</dd>
+                          </div>
+                          {selectedItem.flaggedAt && (
+                            <div className="flex justify-between">
+                              <dt className="text-muted-foreground">Flagged At:</dt>
+                              <dd>{selectedItem.flaggedAt.toLocaleString()}</dd>
+                            </div>
+                          )}
+                        </>
+                      )}
+                      
+                      {(selectedItem.status === 'approved' || selectedItem.status === 'rejected') && (
+                        <>
+                          <div className="flex justify-between">
+                            <dt className="text-muted-foreground">Moderated By:</dt>
+                            <dd>{selectedItem.moderatedBy}</dd>
+                          </div>
+                          {selectedItem.moderatedAt && (
+                            <div className="flex justify-between">
+                              <dt className="text-muted-foreground">Moderated At:</dt>
+                              <dd>{selectedItem.moderatedAt.toLocaleString()}</dd>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </dl>
                   </div>
                 </div>
                 
-                <div className="space-y-1 col-span-1">
-                  <p className="text-sm font-medium">Status</p>
-                  <Badge variant={getStatusBadgeVariant(selectedItem.status)} className="capitalize">
-                    {selectedItem.status.replace(/_/g, ' ')}
-                  </Badge>
+                <div>
+                  <h4 className="font-medium mb-2">Moderation Notes</h4>
+                  <textarea 
+                    className="w-full min-h-[100px] p-2 border rounded-md"
+                    placeholder="Add moderation notes here..."
+                  ></textarea>
                 </div>
+              </CardContent>
+              
+              <CardFooter className="flex justify-between">
+                <Button variant="outline" onClick={() => setSelectedItem(null)}>
+                  Cancel
+                </Button>
                 
-                <div className="space-y-1 col-span-1">
-                  <p className="text-sm font-medium">Priority</p>
-                  <Badge variant={getPriorityBadgeVariant(selectedItem.priority)} className="capitalize">
-                    {selectedItem.priority}
-                  </Badge>
-                </div>
-                
-                <div className="space-y-1 col-span-1">
-                  <p className="text-sm font-medium">Created At</p>
-                  <p className="text-sm">{formatDate(selectedItem.createdAt)}</p>
-                </div>
-              </div>
-              
-              <div className="space-y-1">
-                <p className="text-sm font-medium">User</p>
-                <p className="text-sm">{selectedItem.userName} (ID: {selectedItem.userId})</p>
-                <p className="text-xs text-muted-foreground">Reputation Score: {selectedItem.userReputation}/100</p>
-              </div>
-              
-              <div className="space-y-1">
-                <p className="text-sm font-medium">Content</p>
-                <div className="bg-secondary/20 p-4 rounded-md whitespace-pre-wrap text-sm">
-                  {selectedItem.content}
-                </div>
-              </div>
-              
-              {selectedItem.flaggedReasons && selectedItem.flaggedReasons.length > 0 && (
-                <div className="space-y-1">
-                  <p className="text-sm font-medium">Flagged Reasons</p>
-                  <div className="flex flex-wrap gap-2">
-                    {selectedItem.flaggedReasons.map((reason, i) => (
-                      <Badge key={i} variant="outline" className="capitalize">
-                        {reason.replace(/_/g, ' ')}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-              )}
-              
-              {selectedItem.aiConfidence > 0 && (
-                <div className="space-y-1">
-                  <p className="text-sm font-medium">AI Confidence Score: {Math.round(selectedItem.aiConfidence)}%</p>
-                  {selectedItem.aiSuggestion && (
-                    <p className="text-sm">
-                      AI Suggestion: <span className="capitalize">{selectedItem.aiSuggestion}</span>
-                    </p>
+                <div className="flex gap-2">
+                  {(selectedItem.status === 'pending' || selectedItem.status === 'flagged') && (
+                    <>
+                      <Button 
+                        variant="default" 
+                        onClick={() => handleContentAction(selectedItem, 'approve')}
+                        className="bg-green-600 hover:bg-green-700"
+                      >
+                        <CheckCircle className="h-4 w-4 mr-2" /> Approve
+                      </Button>
+                      <Button 
+                        variant="destructive" 
+                        onClick={() => handleContentAction(selectedItem, 'reject')}
+                      >
+                        <XCircle className="h-4 w-4 mr-2" /> Reject
+                      </Button>
+                    </>
                   )}
                 </div>
-              )}
-            </div>
-            
-            <DialogFooter className="flex justify-between">
-              <div>
-                <Button 
-                  variant="outline" 
-                  onClick={() => setIsDetailModalOpen(false)}
-                >
-                  Close
-                </Button>
-              </div>
-              
-              {selectedItem.status === ModerationStatus.PENDING && (
-                <div className="flex gap-2">
-                  <Button 
-                    variant="outline"
-                    className="border-amber-500 bg-amber-50 hover:bg-amber-100 text-amber-700"
-                    onClick={() => handleContentAction(selectedItem.id, 'flag')}
-                    disabled={actionLoading}
-                  >
-                    <Flag className="mr-2 h-4 w-4" />
-                    Flag for Review
-                  </Button>
-                  
-                  <Button 
-                    variant="destructive"
-                    onClick={() => openRejectDialog(selectedItem)}
-                    disabled={actionLoading}
-                  >
-                    <XCircle className="mr-2 h-4 w-4" />
-                    Reject
-                  </Button>
-                  
-                  <Button 
-                    variant="default"
-                    className="bg-green-600 hover:bg-green-700"
-                    onClick={() => handleContentAction(selectedItem.id, 'approve')}
-                    disabled={actionLoading}
-                  >
-                    <CheckCircle className="mr-2 h-4 w-4" />
-                    Approve
-                  </Button>
-                </div>
-              )}
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
+              </CardFooter>
+            </Card>
+          </div>
+        )}
+      </CardContent>
       
-      {/* Reject Reason Dialog */}
-      {selectedItem && (
-        <Dialog open={isRejectDialogOpen} onOpenChange={setIsRejectDialogOpen}>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>Reject Content</DialogTitle>
-              <DialogDescription>
-                Select a reason for rejecting this content
-              </DialogDescription>
-            </DialogHeader>
-            
-            <div className="grid gap-4 py-4">
-              <Select value={selectedReason || ''} onValueChange={(value) => setSelectedReason(value as ModerationReason)}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select a reason for rejection" />
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.values(ModerationReason).map((reason) => (
-                    <SelectItem key={reason} value={reason} className="capitalize">
-                      {reason.replace(/_/g, ' ')}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            
-            <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => setIsRejectDialogOpen(false)}
-                disabled={actionLoading}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                onClick={() => handleContentAction(selectedItem.id, 'reject', selectedReason || ModerationReason.OTHER)}
-                disabled={actionLoading || !selectedReason}
-              >
-                {actionLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Reject Content
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
-    </div>
+      <CardFooter className="border-t pt-6 flex justify-between flex-wrap gap-2">
+        <div className="text-sm text-muted-foreground">
+          Showing {filteredItems.length} of {contentItems.length} content items
+        </div>
+        
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={resetFilters}>
+            Reset Filters
+          </Button>
+          <Button variant="default" size="sm" onClick={fetchContentItems}>
+            Refresh Queue
+          </Button>
+        </div>
+      </CardFooter>
+    </Card>
   );
-} 
+}
+
+export default ContentModerationQueue; 

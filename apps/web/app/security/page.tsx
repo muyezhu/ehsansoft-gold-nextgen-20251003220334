@@ -1,113 +1,88 @@
 "use client";
 
-import { useState } from "react";
-import Navbar from "../../components/Navbar";
-import Sidebar from "../../components/Sidebar";
-import { Shield, Key, Smartphone, Eye, EyeOff, Check, AlertCircle, Loader2 } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Navbar } from "../../components/Navbar";
+import { Sidebar } from "../../components/Sidebar";
+import { useSupabase } from "../../hooks/useSupabase";
+import { Shield, Eye, EyeOff, Smartphone, Lock, AlertTriangle, CheckCircle, Loader2 } from "lucide-react";
 
 export default function SecurityPage() {
-  const [activeTab, setActiveTab] = useState<"password" | "2fa" | "devices">("password");
-  
+  const { user, supabase } = useSupabase();
+  const [isMFAEnabled, setIsMFAEnabled] = useState(false);
+  const [showPasswordSection, setShowPasswordSection] = useState(false);
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  
-  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  
-  const [isPasswordChanging, setIsPasswordChanging] = useState(false);
-  const [passwordMessage, setPasswordMessage] = useState<{type: "success" | "error", text: string} | null>(null);
-  
-  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
-  const [isToggling2FA, setIsToggling2FA] = useState(false);
-  const [twoFactorMessage, setTwoFactorMessage] = useState<{type: "success" | "error", text: string} | null>(null);
-  
-  const [phoneNumber, setPhoneNumber] = useState("091*****789");
-  const [otpCode, setOtpCode] = useState("");
-  const [isVerifying, setIsVerifying] = useState(false);
-  
-  const [devices, setDevices] = useState([
-    { id: 1, name: "Chrome - Windows", lastActive: "هم اکنون", isCurrent: true },
-    { id: 2, name: "Safari - iPhone", lastActive: "3 روز پیش", isCurrent: false },
-    { id: 3, name: "Firefox - Mac", lastActive: "1 هفته پیش", isCurrent: false },
-  ]);
-  
-  const handlePasswordChange = (e: React.FormEvent) => {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Check if MFA is enabled for the user via a local storage setting
+    // In a real app, this would come from a proper user settings table
+    if (user) {
+      const storedMFA = localStorage.getItem(`mfa_enabled_${user.id}`);
+      setIsMFAEnabled(storedMFA === 'true');
+    }
+  }, [user]);
+
+  const toggleMFA = async () => {
+    if (!user) return;
+    
+    setLoading(true);
+    setError(null);
+    setSuccess(null);
+    
+    try {
+      // In a real implementation, this would update a database record
+      // For now, we'll use localStorage as a simulation
+      localStorage.setItem(`mfa_enabled_${user.id}`, (!isMFAEnabled).toString());
+      setIsMFAEnabled(!isMFAEnabled);
+      setSuccess(isMFAEnabled ? 
+        'احراز هویت دو مرحله‌ای با موفقیت غیرفعال شد' : 
+        'احراز هویت دو مرحله‌ای با موفقیت فعال شد'
+      );
+    } catch (err: any) {
+      console.error('Error toggling MFA:', err);
+      setError(err.message || 'خطا در تغییر وضعیت احراز هویت دو مرحله‌ای');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const changePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     
     if (newPassword !== confirmPassword) {
-      setPasswordMessage({
-        type: "error",
-        text: "رمز عبور جدید و تکرار آن مطابقت ندارند."
-      });
+      setError('رمزهای عبور جدید مطابقت ندارند');
       return;
     }
     
-    setIsPasswordChanging(true);
-    setPasswordMessage(null);
+    setLoading(true);
+    setError(null);
+    setSuccess(null);
     
-    // Simulate API call
-    setTimeout(() => {
-      setIsPasswordChanging(false);
-      setPasswordMessage({
-        type: "success",
-        text: "رمز عبور شما با موفقیت تغییر یافت."
+    try {
+      // Update password through Supabase Auth
+      const { error } = await supabase.auth.updateUser({
+        password: newPassword
       });
       
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
+      if (error) throw error;
       
-      // Clear success message after 3 seconds
-      setTimeout(() => setPasswordMessage(null), 3000);
-    }, 1000);
+      setSuccess('رمز عبور با موفقیت تغییر یافت');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err: any) {
+      console.error('Error changing password:', err);
+      setError(err.message || 'خطا در تغییر رمز عبور');
+    } finally {
+      setLoading(false);
+    }
   };
-  
-  const handleToggle2FA = () => {
-    setIsToggling2FA(true);
-    setTwoFactorMessage(null);
-    
-    // Simulate API call
-    setTimeout(() => {
-      setTwoFactorEnabled(!twoFactorEnabled);
-      setIsToggling2FA(false);
-      setTwoFactorMessage({
-        type: "success",
-        text: twoFactorEnabled 
-          ? "احراز هویت دو مرحله‌ای غیرفعال شد." 
-          : "احراز هویت دو مرحله‌ای فعال شد. از این پس برای ورود به حساب کاربری خود، کد تایید نیز دریافت خواهید کرد."
-      });
-      
-      // Clear success message after 3 seconds
-      setTimeout(() => setTwoFactorMessage(null), 3000);
-    }, 1000);
-  };
-  
-  const handleVerifyOTP = (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsVerifying(true);
-    
-    // Simulate API call
-    setTimeout(() => {
-      setIsVerifying(false);
-      if (otpCode === "123456") {
-        handleToggle2FA();
-        setOtpCode("");
-      } else {
-        setTwoFactorMessage({
-          type: "error",
-          text: "کد وارد شده صحیح نیست."
-        });
-      }
-    }, 1000);
-  };
-  
-  const handleLogoutDevice = (deviceId: number) => {
-    // Simulate API call
-    setDevices(devices.filter(device => device.id !== deviceId));
-  };
-  
+
   return (
     <div className="flex flex-col min-h-screen bg-gray-100">
       <Navbar />
@@ -116,345 +91,173 @@ export default function SecurityPage() {
         <Sidebar />
         
         <div className="flex-1 p-6">
-          <div className="max-w-4xl mx-auto">
+          <div className="max-w-6xl mx-auto">
             <h1 className="text-3xl font-bold text-dark-500 mb-6">تنظیمات امنیتی</h1>
             
-            <div className="bg-white rounded-xl shadow-sm overflow-hidden">
-              {/* Tabs */}
-              <div className="flex border-b border-gray-200">
-                <button
-                  onClick={() => setActiveTab("password")}
-                  className={`px-6 py-4 text-sm font-medium flex items-center ${
-                    activeTab === "password" 
-                      ? "border-b-2 border-primary text-primary" 
-                      : "text-gray-500 hover:text-gray-700"
-                  }`}
-                >
-                  <Key className="ml-2 w-4 h-4" />
-                  تغییر رمز عبور
-                </button>
+            {error && (
+              <div className="mb-6 bg-red-100 border border-red-300 rounded-xl p-4 flex items-center">
+                <AlertTriangle className="text-red-500 w-6 h-6 ml-3" />
+                <p className="text-red-600">{error}</p>
+              </div>
+            )}
+            
+            {success && (
+              <div className="mb-6 bg-green-100 border border-green-300 rounded-xl p-4 flex items-center">
+                <CheckCircle className="text-green-500 w-6 h-6 ml-3" />
+                <p className="text-green-600">{success}</p>
+              </div>
+            )}
+            
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Two-factor Authentication */}
+              <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
+                <div className="flex items-center mb-4">
+                  <Smartphone className="text-primary w-6 h-6 ml-3" />
+                  <h2 className="text-xl font-bold text-dark-500">احراز هویت دو مرحله‌ای</h2>
+                </div>
                 
-                <button
-                  onClick={() => setActiveTab("2fa")}
-                  className={`px-6 py-4 text-sm font-medium flex items-center ${
-                    activeTab === "2fa" 
-                      ? "border-b-2 border-primary text-primary" 
-                      : "text-gray-500 hover:text-gray-700"
-                  }`}
-                >
-                  <Shield className="ml-2 w-4 h-4" />
-                  احراز هویت دو مرحله‌ای
-                </button>
+                <p className="text-dark-400 mb-6">
+                  با فعال‌سازی احراز هویت دو مرحله‌ای، برای ورود به حساب کاربری خود، علاوه بر رمز عبور، به یک کد یکبار مصرف نیز نیاز خواهید داشت.
+                </p>
                 
-                <button
-                  onClick={() => setActiveTab("devices")}
-                  className={`px-6 py-4 text-sm font-medium flex items-center ${
-                    activeTab === "devices" 
-                      ? "border-b-2 border-primary text-primary" 
-                      : "text-gray-500 hover:text-gray-700"
-                  }`}
-                >
-                  <Smartphone className="ml-2 w-4 h-4" />
-                  دستگاه‌های فعال
-                </button>
+                <div className="flex items-center justify-between">
+                  <span className="text-dark-500">
+                    وضعیت: <span className={`font-bold ${isMFAEnabled ? 'text-success' : 'text-danger'}`}>
+                      {isMFAEnabled ? 'فعال' : 'غیرفعال'}
+                    </span>
+                  </span>
+                  
+                  <button
+                    onClick={toggleMFA}
+                    disabled={loading}
+                    className={`px-4 py-2 rounded-xl ${
+                      isMFAEnabled 
+                      ? 'bg-danger text-white' 
+                      : 'bg-success text-white'
+                    } flex items-center justify-center`}
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="w-5 h-5 ml-2 animate-spin" />
+                        در حال پردازش...
+                      </>
+                    ) : (
+                      isMFAEnabled ? 'غیرفعال‌سازی' : 'فعال‌سازی'
+                    )}
+                  </button>
+                </div>
               </div>
               
-              {/* Password Change Tab */}
-              {activeTab === "password" && (
-                <div className="p-6">
-                  {passwordMessage && (
-                    <div className={`p-4 rounded-lg mb-6 flex items-center ${
-                      passwordMessage.type === "success" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"
-                    }`}>
-                      {passwordMessage.type === "success" ? (
-                        <Check className="w-5 h-5 ml-2 flex-shrink-0" />
-                      ) : (
-                        <AlertCircle className="w-5 h-5 ml-2 flex-shrink-0" />
-                      )}
-                      <span>{passwordMessage.text}</span>
+              {/* Change Password */}
+              <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
+                <div className="flex items-center mb-4">
+                  <Lock className="text-primary w-6 h-6 ml-3" />
+                  <h2 className="text-xl font-bold text-dark-500">تغییر رمز عبور</h2>
+                </div>
+                
+                <p className="text-dark-400 mb-6">
+                  برای افزایش امنیت حساب کاربری خود، توصیه می‌شود رمز عبور خود را به صورت دوره‌ای تغییر دهید.
+                </p>
+                
+                <button
+                  onClick={() => setShowPasswordSection(!showPasswordSection)}
+                  className="px-4 py-2 bg-primary text-white rounded-xl w-full mb-4"
+                >
+                  {showPasswordSection ? 'بستن فرم تغییر رمز' : 'تغییر رمز عبور'}
+                </button>
+                
+                {showPasswordSection && (
+                  <form onSubmit={changePassword} className="space-y-4">
+                    <div>
+                      <label htmlFor="newPassword" className="block text-dark-500 mb-2">رمز عبور جدید</label>
+                      <input
+                        type={passwordVisible ? "text" : "password"}
+                        id="newPassword"
+                        className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        required
+                        minLength={8}
+                      />
                     </div>
-                  )}
-                  
-                  <form onSubmit={handlePasswordChange}>
-                    <div className="space-y-4 max-w-md">
-                      <div>
-                        <label htmlFor="currentPassword" className="block text-sm font-medium text-gray-700 mb-1">
-                          رمز عبور فعلی
-                        </label>
-                        <div className="relative">
-                          <input
-                            type={showCurrentPassword ? "text" : "password"}
-                            id="currentPassword"
-                            required
-                            value={currentPassword}
-                            onChange={(e) => setCurrentPassword(e.target.value)}
-                            className="w-full rounded-lg border border-gray-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowCurrentPassword(!showCurrentPassword)}
-                            className="absolute inset-y-0 left-0 px-3 flex items-center text-gray-500 hover:text-gray-700"
-                          >
-                            {showCurrentPassword ? (
-                              <EyeOff className="w-4 h-4" />
-                            ) : (
-                              <Eye className="w-4 h-4" />
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                      
-                      <div>
-                        <label htmlFor="newPassword" className="block text-sm font-medium text-gray-700 mb-1">
-                          رمز عبور جدید
-                        </label>
-                        <div className="relative">
-                          <input
-                            type={showNewPassword ? "text" : "password"}
-                            id="newPassword"
-                            required
-                            value={newPassword}
-                            onChange={(e) => setNewPassword(e.target.value)}
-                            className="w-full rounded-lg border border-gray-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowNewPassword(!showNewPassword)}
-                            className="absolute inset-y-0 left-0 px-3 flex items-center text-gray-500 hover:text-gray-700"
-                          >
-                            {showNewPassword ? (
-                              <EyeOff className="w-4 h-4" />
-                            ) : (
-                              <Eye className="w-4 h-4" />
-                            )}
-                          </button>
-                        </div>
-                        <p className="mt-1 text-xs text-gray-500">
-                          رمز عبور باید حداقل 8 کاراکتر و شامل حروف بزرگ، کوچک و اعداد باشد.
-                        </p>
-                      </div>
-                      
-                      <div>
-                        <label htmlFor="confirmPassword" className="block text-sm font-medium text-gray-700 mb-1">
-                          تکرار رمز عبور جدید
-                        </label>
-                        <div className="relative">
-                          <input
-                            type={showConfirmPassword ? "text" : "password"}
-                            id="confirmPassword"
-                            required
-                            value={confirmPassword}
-                            onChange={(e) => setConfirmPassword(e.target.value)}
-                            className="w-full rounded-lg border border-gray-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                            className="absolute inset-y-0 left-0 px-3 flex items-center text-gray-500 hover:text-gray-700"
-                          >
-                            {showConfirmPassword ? (
-                              <EyeOff className="w-4 h-4" />
-                            ) : (
-                              <Eye className="w-4 h-4" />
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                      
-                      <div className="pt-4">
+                    
+                    <div>
+                      <label htmlFor="confirmPassword" className="block text-dark-500 mb-2">تکرار رمز عبور جدید</label>
+                      <div className="relative">
+                        <input
+                          type={passwordVisible ? "text" : "password"}
+                          id="confirmPassword"
+                          className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none"
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          required
+                          minLength={8}
+                        />
                         <button
-                          type="submit"
-                          disabled={isPasswordChanging}
-                          className="bg-primary text-white rounded-lg px-6 py-3 font-medium flex items-center disabled:bg-gray-400"
+                          type="button"
+                          onClick={() => setPasswordVisible(!passwordVisible)}
+                          className="absolute left-3 top-3 text-gray-500"
                         >
-                          {isPasswordChanging ? (
-                            <>
-                              <Loader2 className="ml-2 w-5 h-5 animate-spin" />
-                              در حال اعمال تغییرات...
-                            </>
-                          ) : (
-                            "تغییر رمز عبور"
-                          )}
+                          {passwordVisible ? <EyeOff size={20} /> : <Eye size={20} />}
                         </button>
                       </div>
                     </div>
+                    
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="bg-primary text-white rounded-xl py-3 px-6 w-full flex items-center justify-center"
+                    >
+                      {loading ? (
+                        <>
+                          <Loader2 className="w-5 h-5 ml-2 animate-spin" />
+                          در حال پردازش...
+                        </>
+                      ) : (
+                        'تغییر رمز عبور'
+                      )}
+                    </button>
                   </form>
-                </div>
-              )}
+                )}
+              </div>
               
-              {/* 2FA Tab */}
-              {activeTab === "2fa" && (
-                <div className="p-6">
-                  {twoFactorMessage && (
-                    <div className={`p-4 rounded-lg mb-6 flex items-center ${
-                      twoFactorMessage.type === "success" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"
-                    }`}>
-                      {twoFactorMessage.type === "success" ? (
-                        <Check className="w-5 h-5 ml-2 flex-shrink-0" />
-                      ) : (
-                        <AlertCircle className="w-5 h-5 ml-2 flex-shrink-0" />
-                      )}
-                      <span>{twoFactorMessage.text}</span>
-                    </div>
-                  )}
-                  
-                  <div className="max-w-lg">
-                    <div className="bg-gray-50 p-4 rounded-lg mb-6">
-                      <div className="flex items-start">
-                        <Shield className="w-10 h-10 text-primary ml-4 flex-shrink-0" />
-                        <div>
-                          <h3 className="font-medium text-lg mb-1">احراز هویت دو مرحله‌ای</h3>
-                          <p className="text-gray-600 text-sm">
-                            با فعال کردن این قابلیت، علاوه بر رمز عبور، برای ورود به حساب کاربری خود نیاز به وارد کردن کد تاییدی دارید که به شماره موبایل شما ارسال می‌شود. این لایه امنیتی اضافی از حساب شما در برابر سرقت محافظت می‌کند.
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                    
-                    <div className="flex items-center justify-between p-4 border border-gray-200 rounded-lg">
-                      <div>
-                        <h4 className="font-medium">وضعیت احراز هویت دو مرحله‌ای</h4>
-                        <p className="text-sm text-gray-500 mt-1">
-                          {twoFactorEnabled ? "فعال" : "غیرفعال"}
-                        </p>
-                      </div>
-                      
-                      {!twoFactorEnabled && !isVerifying ? (
-                        <button
-                          onClick={handleToggle2FA}
-                          disabled={isToggling2FA}
-                          className="bg-primary text-white rounded-lg px-4 py-2 text-sm font-medium flex items-center"
-                        >
-                          {isToggling2FA ? (
-                            <>
-                              <Loader2 className="ml-2 w-4 h-4 animate-spin" />
-                              در حال فعال‌سازی...
-                            </>
-                          ) : (
-                            "فعال‌سازی"
-                          )}
-                        </button>
-                      ) : twoFactorEnabled && !isVerifying ? (
-                        <button
-                          onClick={handleToggle2FA}
-                          disabled={isToggling2FA}
-                          className="border border-red-500 text-red-500 hover:bg-red-50 rounded-lg px-4 py-2 text-sm font-medium flex items-center"
-                        >
-                          {isToggling2FA ? (
-                            <>
-                              <Loader2 className="ml-2 w-4 h-4 animate-spin" />
-                              در حال غیرفعال‌سازی...
-                            </>
-                          ) : (
-                            "غیرفعال‌سازی"
-                          )}
-                        </button>
-                      ) : null}
-                    </div>
-                    
-                    {isVerifying && (
-                      <div className="mt-6 p-4 border border-gray-200 rounded-lg">
-                        <h4 className="font-medium mb-3">تایید شماره موبایل</h4>
-                        <p className="text-sm text-gray-600 mb-4">
-                          یک کد تایید به شماره {phoneNumber} ارسال شد. لطفا کد را وارد کنید.
-                        </p>
-                        
-                        <form onSubmit={handleVerifyOTP} className="space-y-4">
-                          <div>
-                            <label htmlFor="otpCode" className="block text-sm font-medium text-gray-700 mb-1">
-                              کد تایید
-                            </label>
-                            <input
-                              type="text"
-                              id="otpCode"
-                              required
-                              value={otpCode}
-                              onChange={(e) => setOtpCode(e.target.value)}
-                              className="w-full rounded-lg border border-gray-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-                              placeholder="123456"
-                              maxLength={6}
-                            />
-                          </div>
-                          
-                          <div className="flex space-x-3 space-x-reverse">
-                            <button
-                              type="submit"
-                              disabled={isToggling2FA}
-                              className="bg-primary text-white rounded-lg px-4 py-2 text-sm font-medium flex items-center"
-                            >
-                              {isToggling2FA ? (
-                                <>
-                                  <Loader2 className="ml-2 w-4 h-4 animate-spin" />
-                                  در حال تایید...
-                                </>
-                              ) : (
-                                "تایید کد"
-                              )}
-                            </button>
-                            
-                            <button
-                              type="button"
-                              onClick={() => setIsVerifying(false)}
-                              className="border border-gray-300 text-gray-700 hover:bg-gray-50 rounded-lg px-4 py-2 text-sm font-medium"
-                            >
-                              انصراف
-                            </button>
-                          </div>
-                        </form>
-                      </div>
-                    )}
-                  </div>
+              {/* Security Activity Log */}
+              <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm lg:col-span-2">
+                <div className="flex items-center mb-4">
+                  <Shield className="text-primary w-6 h-6 ml-3" />
+                  <h2 className="text-xl font-bold text-dark-500">گزارش فعالیت‌های امنیتی</h2>
                 </div>
-              )}
-              
-              {/* Active Devices Tab */}
-              {activeTab === "devices" && (
-                <div className="p-6">
-                  <div className="bg-gray-50 p-4 rounded-lg mb-6">
-                    <div className="flex items-start">
-                      <Smartphone className="w-10 h-10 text-primary ml-4 flex-shrink-0" />
-                      <div>
-                        <h3 className="font-medium text-lg mb-1">دستگاه‌های فعال</h3>
-                        <p className="text-gray-600 text-sm">
-                          در این بخش می‌توانید دستگاه‌هایی را که در حال حاضر به حساب کاربری شما متصل هستند مشاهده و مدیریت کنید. در صورت مشاهده دستگاه مشکوک، میتوانید آن را از لیست خارج کنید.
-                        </p>
-                      </div>
+                
+                <p className="text-dark-400 mb-6">
+                  آخرین فعالیت‌های امنیتی حساب کاربری شما در این بخش نمایش داده می‌شود.
+                </p>
+                
+                <div className="border border-gray-200 rounded-xl divide-y">
+                  <div className="p-4 flex justify-between items-center">
+                    <div>
+                      <p className="text-dark-500 font-medium">ورود موفق به حساب کاربری</p>
+                      <p className="text-dark-300 text-sm">از طریق تلفن همراه</p>
                     </div>
+                    <p className="text-dark-300 text-sm">امروز، ساعت ۱۴:۳۰</p>
                   </div>
                   
-                  <div className="divide-y divide-gray-100">
-                    {devices.map((device) => (
-                      <div key={device.id} className="py-4 flex items-center justify-between">
-                        <div>
-                          <div className="flex items-center">
-                            <Smartphone className="w-5 h-5 text-gray-500 ml-2" />
-                            <h4 className="font-medium">
-                              {device.name}
-                              {device.isCurrent && (
-                                <span className="mr-2 px-2 py-0.5 bg-green-100 text-green-800 text-xs rounded-full">
-                                  دستگاه فعلی
-                                </span>
-                              )}
-                            </h4>
-                          </div>
-                          <p className="text-sm text-gray-500 mt-1">
-                            آخرین فعالیت: {device.lastActive}
-                          </p>
-                        </div>
-                        
-                        {!device.isCurrent && (
-                          <button
-                            onClick={() => handleLogoutDevice(device.id)}
-                            className="text-red-500 hover:text-red-700 text-sm"
-                          >
-                            خروج از سیستم
-                          </button>
-                        )}
-                      </div>
-                    ))}
+                  <div className="p-4 flex justify-between items-center">
+                    <div>
+                      <p className="text-dark-500 font-medium">تغییر رمز عبور</p>
+                      <p className="text-dark-300 text-sm">توسط خودتان</p>
+                    </div>
+                    <p className="text-dark-300 text-sm">۳ روز پیش</p>
+                  </div>
+                  
+                  <div className="p-4 flex justify-between items-center">
+                    <div>
+                      <p className="text-dark-500 font-medium">ورود موفق به حساب کاربری</p>
+                      <p className="text-dark-300 text-sm">از طریق تلفن همراه</p>
+                    </div>
+                    <p className="text-dark-300 text-sm">۷ روز پیش</p>
                   </div>
                 </div>
-              )}
+              </div>
             </div>
           </div>
         </div>

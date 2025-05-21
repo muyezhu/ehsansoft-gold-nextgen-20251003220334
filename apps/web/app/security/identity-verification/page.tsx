@@ -1,13 +1,19 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
+import { useAuth0 } from "../../../hooks/useAuth0";
+import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "../../../components/ui/card";
+import { Button } from "../../../components/ui/button";
+import { Alert, AlertDescription, AlertTitle } from "../../../components/ui/alert";
+import { Loader2, CheckCircle, AlertTriangle, ShieldCheck } from "lucide-react";
+import { SumSubWebSdk } from "@sumsub/websdk-react";
+
+interface TokenResponse {
+  token: string;
+  userId: string;
+  expiresAt: string;
+}
 
 interface KYCStatus {
   status: "NOT_SUBMITTED" | "PENDING" | "IN_REVIEW" | "VERIFIED" | "REJECTED";
@@ -18,88 +24,104 @@ interface KYCStatus {
   expiresAt?: string;
 }
 
-export default function IdentityVerificationPage() {
+const IdentityVerificationPage = () => {
+  const { isAuthenticated, getAccessTokenSilently, loginWithRedirect } = useAuth0();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
   const [kycStatus, setKycStatus] = useState<KYCStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [selectedTab, setSelectedTab] = useState("id-card");
-  const [documentFile, setDocumentFile] = useState<File | null>(null);
-  const [selfieFile, setSelfieFile] = useState<File | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isReady, setIsReady] = useState(false);
+  const sdkRef = useRef(null);
 
   useEffect(() => {
-    fetchKycStatus();
-  }, []);
-
-  const fetchKycStatus = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      
-      // Get current KYC status
-      const response = await fetch("/api/kyc/status");
-      
-      if (!response.ok) {
-        throw new Error("Failed to fetch KYC status");
-      }
-      
-      const data = await response.json();
-      setKycStatus(data);
-    } catch (err: any) {
-      console.error("Error fetching KYC data:", err);
-      setError(err.message || "Error fetching verification information");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDocumentFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      setDocumentFile(e.target.files[0]);
-    }
-  };
-
-  const handleSelfieFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      setSelfieFile(e.target.files[0]);
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    if (!documentFile || !selfieFile) {
-      setError("Please upload both document and selfie images");
+    if (!isAuthenticated) {
+      loginWithRedirect({
+        appState: { returnTo: window.location.pathname }
+      });
       return;
     }
+
+    const fetchKycStatus = async () => {
+      try {
+        setLoading(true);
+        const token = await getAccessTokenSilently();
+        
+        // Get current KYC status
+        const statusResponse = await fetch("/api/v1/kyc/status", {
+          headers: {
+            Authorization: `Bearer ${token}`
+          }
+        });
+        
+        if (!statusResponse.ok) {
+          throw new Error("Failed to fetch KYC status");
+        }
+        
+        const statusData: KYCStatus = await statusResponse.json();
+        setKycStatus(statusData);
+        
+        // If not verified, get SDK token
+        if (statusData.status !== "VERIFIED") {
+          const tokenResponse = await fetch("/api/v1/kyc/token", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`
+            },
+            body: JSON.stringify({
+              levelName: "basic-kyc",
+              ttlInSeconds: 1800 // 30 minutes
+            })
+          });
+          
+          if (!tokenResponse.ok) {
+            throw new Error("Failed to get access token");
+          }
+          
+          const tokenData: TokenResponse = await tokenResponse.json();
+          setAccessToken(tokenData.token);
+        }
+        
+        setIsReady(true);
+      } catch (err: any) {
+        console.error("Error fetching KYC data:", err);
+        setError(err.message || "خطا در دریافت اطلاعات احراز هویت");
+      } finally {
+        setLoading(false);
+      }
+    };
     
+    fetchKycStatus();
+  }, [isAuthenticated, getAccessTokenSilently, loginWithRedirect]);
+
+  const handleSdkMessage = (type: string, payload: any) => {
+    console.log("SumSub SDK message:", type, payload);
+    
+    if (type === "idCheck.applicantStatus") {
+      // Refresh KYC status after changes
+      refreshKycStatus();
+    }
+  };
+
+  const refreshKycStatus = async () => {
     try {
-      setIsSubmitting(true);
-      setError(null);
+      const token = await getAccessTokenSilently();
       
-      const formData = new FormData();
-      formData.append("documentType", selectedTab.toUpperCase());
-      formData.append("documentFront", documentFile);
-      formData.append("selfie", selfieFile);
-      
-      const response = await fetch("/api/kyc/upload", {
-        method: "POST",
-        body: formData
+      const statusResponse = await fetch("/api/v1/kyc/status", {
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
       });
       
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || "Failed to upload documents");
+      if (!statusResponse.ok) {
+        throw new Error("Failed to refresh KYC status");
       }
       
-      // Refresh status
-      await fetchKycStatus();
+      const statusData: KYCStatus = await statusResponse.json();
+      setKycStatus(statusData);
     } catch (err: any) {
-      console.error("Error uploading documents:", err);
-      setError(err.message || "Error uploading documents");
-    } finally {
-      setIsSubmitting(false);
+      console.error("Error refreshing KYC status:", err);
     }
   };
 
@@ -110,9 +132,10 @@ export default function IdentityVerificationPage() {
       case "NOT_SUBMITTED":
         return (
           <Alert className="mb-6">
-            <AlertTitle>Identity Verification Required</AlertTitle>
+            <AlertTriangle className="h-4 w-4" />
+            <AlertTitle>احراز هویت انجام نشده</AlertTitle>
             <AlertDescription>
-              Please complete identity verification to access all platform features.
+              لطفا برای استفاده از تمامی امکانات سایت، احراز هویت خود را انجام دهید.
             </AlertDescription>
           </Alert>
         );
@@ -120,29 +143,32 @@ export default function IdentityVerificationPage() {
       case "IN_REVIEW":
         return (
           <Alert className="mb-6">
-            <AlertTitle>Under Review</AlertTitle>
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <AlertTitle>در حال بررسی</AlertTitle>
             <AlertDescription>
-              Your documents are being reviewed. This process may take up to 24 hours.
+              مدارک شما در حال بررسی است. این فرآیند ممکن است تا 24 ساعت طول بکشد.
             </AlertDescription>
           </Alert>
         );
       case "VERIFIED":
         return (
           <Alert className="mb-6 bg-green-50 text-green-800 border-green-200">
-            <AlertTitle>Verified</AlertTitle>
+            <CheckCircle className="h-4 w-4 text-green-500" />
+            <AlertTitle>تایید شده</AlertTitle>
             <AlertDescription>
-              Your identity has been successfully verified. You can now access all platform features.
+              احراز هویت شما با موفقیت انجام شده است. اکنون می‌توانید از تمامی امکانات سایت استفاده کنید.
             </AlertDescription>
           </Alert>
         );
       case "REJECTED":
         return (
           <Alert className="mb-6 bg-red-50 text-red-800 border-red-200">
-            <AlertTitle>Verification Failed</AlertTitle>
+            <AlertTriangle className="h-4 w-4 text-red-500" />
+            <AlertTitle>عدم تایید</AlertTitle>
             <AlertDescription>
-              Unfortunately, your verification was not approved. Reason: {kycStatus.rejectionReason || "Document verification failed"}
+              متأسفانه احراز هویت شما تایید نشد. دلیل: {kycStatus.rejectionReason || "خطا در تایید مدارک"}
               <br />
-              Please try again with valid documents.
+              لطفا دوباره تلاش کنید و از صحت مدارک خود اطمینان حاصل نمایید.
             </AlertDescription>
           </Alert>
         );
@@ -152,19 +178,20 @@ export default function IdentityVerificationPage() {
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh]">
-        <div className="animate-spin h-8 w-8 border-4 border-primary border-t-transparent rounded-full mb-4"></div>
-        <p>Loading verification status...</p>
+        <Loader2 className="h-8 w-8 animate-spin mb-4" />
+        <p>در حال بارگذاری...</p>
       </div>
     );
   }
 
   return (
     <div className="container py-8">
-      <h1 className="text-2xl font-bold mb-6">Identity Verification</h1>
+      <h1 className="text-2xl font-bold mb-6">احراز هویت</h1>
       
       {error && (
         <Alert variant="destructive" className="mb-6">
-          <AlertTitle>Error</AlertTitle>
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>خطا</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
@@ -173,136 +200,78 @@ export default function IdentityVerificationPage() {
       
       <Card>
         <CardHeader>
-          <CardTitle>User Identity Verification</CardTitle>
+          <CardTitle>تایید هویت کاربر</CardTitle>
           <CardDescription>
-            Complete identity verification to access all platform features and high-volume trading.
+            برای انجام معاملات با حجم بالا و استفاده از تمامی امکانات سایت، لازم است هویت شما تایید شود.
           </CardDescription>
         </CardHeader>
         
         <CardContent>
-          {kycStatus?.status === "VERIFIED" ? (
-            <div className="flex flex-col items-center justify-center py-8">
-              <div className="bg-green-100 text-green-800 p-3 rounded-full mb-4">
-                <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
-                  <polyline points="22 4 12 14.01 9 11.01"></polyline>
-                </svg>
-              </div>
-              <h3 className="text-xl font-semibold mb-2">Your Identity is Verified</h3>
-              <p className="text-gray-600 text-center">
-                You have successfully completed identity verification. Thank you for your cooperation.
-              </p>
+          {isReady && kycStatus && kycStatus.status !== "VERIFIED" && accessToken ? (
+            <div className="min-h-[500px] border rounded-md">
+              <SumSubWebSdk
+                accessToken={accessToken}
+                expirationHandler={() => {
+                  console.log("Token expired");
+                  // Handle token expiration - you might want to refresh the token here
+                }}
+                config={{
+                  lang: "fa",
+                  email: "", // SumSub will get this from the token
+                  phone: "", // SumSub will get this from the token
+                  uiConf: {
+                    customCssStr: `
+                      .main-header, .main-menu {
+                        direction: rtl;
+                      }
+                      body {
+                        font-family: var(--font-sans), Tahoma, sans-serif;
+                      }
+                    `
+                  }
+                }}
+                options={{
+                  addViewportTag: false,
+                  adaptIframeHeight: true
+                }}
+                onMessage={handleSdkMessage}
+              />
             </div>
-          ) : kycStatus?.status === "PENDING" || kycStatus?.status === "IN_REVIEW" ? (
+          ) : kycStatus?.status === "VERIFIED" ? (
             <div className="flex flex-col items-center justify-center py-8">
-              <div className="bg-yellow-100 text-yellow-800 p-3 rounded-full mb-4">
-                <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <line x1="12" y1="8" x2="12" y2="12"></line>
-                  <line x1="12" y1="16" x2="12.01" y2="16"></line>
-                </svg>
-              </div>
-              <h3 className="text-xl font-semibold mb-2">Verification In Progress</h3>
+              <ShieldCheck className="h-16 w-16 text-green-500 mb-4" />
+              <h3 className="text-xl font-semibold mb-2">احراز هویت شما تایید شده است</h3>
               <p className="text-gray-600 text-center">
-                Your documents are being reviewed. This usually takes 24-48 hours.
-                <br />
-                We'll notify you once the verification is complete.
+                شما می‌توانید از تمامی امکانات سایت استفاده کنید. با تشکر از همکاری شما.
               </p>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-6">
-              <Tabs value={selectedTab} onValueChange={setSelectedTab}>
-                <TabsList className="grid w-full grid-cols-3">
-                  <TabsTrigger value="id-card">ID Card</TabsTrigger>
-                  <TabsTrigger value="passport">Passport</TabsTrigger>
-                  <TabsTrigger value="driver-license">Driver's License</TabsTrigger>
-                </TabsList>
-                
-                <TabsContent value="id-card" className="space-y-4">
-                  <div>
-                    <Label htmlFor="id-card-upload">Upload your ID card (front side)</Label>
-                    <Input 
-                      id="id-card-upload" 
-                      type="file" 
-                      accept="image/*" 
-                      onChange={handleDocumentFileChange}
-                      className="mt-1"
-                    />
-                    <p className="text-sm text-gray-500 mt-1">
-                      Please upload a clear image of your ID card. Make sure all details are visible.
-                    </p>
-                  </div>
-                </TabsContent>
-                
-                <TabsContent value="passport" className="space-y-4">
-                  <div>
-                    <Label htmlFor="passport-upload">Upload your passport</Label>
-                    <Input 
-                      id="passport-upload" 
-                      type="file" 
-                      accept="image/*" 
-                      onChange={handleDocumentFileChange}
-                      className="mt-1"
-                    />
-                    <p className="text-sm text-gray-500 mt-1">
-                      Please upload a clear image of your passport main page. Make sure all details are visible.
-                    </p>
-                  </div>
-                </TabsContent>
-                
-                <TabsContent value="driver-license" className="space-y-4">
-                  <div>
-                    <Label htmlFor="driver-license-upload">Upload your driver's license</Label>
-                    <Input 
-                      id="driver-license-upload" 
-                      type="file" 
-                      accept="image/*" 
-                      onChange={handleDocumentFileChange}
-                      className="mt-1"
-                    />
-                    <p className="text-sm text-gray-500 mt-1">
-                      Please upload a clear image of your driver's license. Make sure all details are visible.
-                    </p>
-                  </div>
-                </TabsContent>
-              </Tabs>
-              
-              <div className="pt-4 border-t">
-                <Label htmlFor="selfie-upload">Selfie with document</Label>
-                <Input 
-                  id="selfie-upload" 
-                  type="file" 
-                  accept="image/*" 
-                  onChange={handleSelfieFileChange}
-                  className="mt-1"
-                />
-                <p className="text-sm text-gray-500 mt-1">
-                  Please upload a selfie showing your face and holding the document you selected above.
-                </p>
-              </div>
-              
-              <div className="pt-4">
-                <Button type="submit" className="w-full" disabled={isSubmitting || !documentFile || !selfieFile}>
-                  {isSubmitting ? (
-                    <>
-                      <span className="animate-spin mr-2">⟳</span>
-                      Submitting...
-                    </>
-                  ) : (
-                    "Submit Documents"
-                  )}
-                </Button>
-              </div>
-            </form>
+            <div className="flex justify-center p-8">
+              <Loader2 className="h-8 w-8 animate-spin" />
+            </div>
           )}
         </CardContent>
-
-        <CardFooter>
-          <div className="text-sm text-gray-500">
-            Your personal information is securely processed in accordance with our privacy policy.
-          </div>
+        
+        <CardFooter className="flex justify-between">
+          <Button variant="outline" onClick={() => router.push("/security")}>
+            بازگشت
+          </Button>
+          
+          {kycStatus?.status === "VERIFIED" && (
+            <Button variant="default" onClick={() => router.push("/dashboard")}>
+              رفتن به داشبورد
+            </Button>
+          )}
+          
+          {(kycStatus?.status === "REJECTED" || kycStatus?.status === "NOT_SUBMITTED") && (
+            <Button onClick={refreshKycStatus}>
+              بررسی مجدد وضعیت
+            </Button>
+          )}
         </CardFooter>
       </Card>
     </div>
   );
-} 
+};
+
+export default IdentityVerificationPage; 

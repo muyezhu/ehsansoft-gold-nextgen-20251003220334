@@ -40,4 +40,72 @@ groups:
     annotations:
       summary: "PostgreSQL backup failed"
       description: "No successful backup found in the last 24 hours on {{ $labels.instance }}."
-      runbook_url: "https://wiki.melligold.ir/runbooks/postgres-backup-failure" 
+      runbook_url: "https://wiki.melligold.ir/runbooks/postgres-backup-failure"
+
+- name: database_partitions
+  rules:
+  - alert: PartitionsMissingNextMonth
+    expr: melligold_partitions_min_months_ahead_ok == 0
+    for: 5m
+    labels:
+      severity: critical
+      service: database
+    annotations:
+      summary: "Missing partitions for future months"
+      description: "Some tables don't have partitions created for at least 2 months ahead. This could cause data insertion failures in the future."
+      runbook_url: "https://wiki.melligold.ir/runbooks/missing-partitions"
+      
+  - alert: PartitionCreationFailed
+    expr: melligold_partitions_all_exist == 0
+    for: 15m
+    labels:
+      severity: warning
+      service: database
+    annotations:
+      summary: "Partition creation failed"
+      description: "One or more partitions are missing. Check the partition creation job logs."
+      runbook_url: "https://wiki.melligold.ir/runbooks/partition-creation-failure"
+      
+  - alert: PartitionCheckStale
+    expr: time() - melligold_partitions_check_timestamp > 86400
+    labels:
+      severity: warning
+      service: monitoring
+    annotations:
+      summary: "Partition check metrics are stale"
+      description: "The partition check job hasn't run in the last 24 hours. Verify cron job is functioning properly."
+      runbook_url: "https://wiki.melligold.ir/runbooks/monitoring-job-failures"
+
+- name: materialized_views
+  rules:
+  - alert: MaterializedViewRefreshFailed
+    expr: melligold_materialized_view_refresh_success == 0
+    for: 1h
+    labels:
+      severity: warning
+      service: database
+    annotations:
+      summary: "Materialized view refresh failed"
+      description: "The refresh of one or more materialized views failed. Admin dashboard data may be stale."
+      runbook_url: "https://wiki.melligold.ir/runbooks/materialized-view-refresh-failure"
+      
+  - alert: MaterializedViewRefreshSlow
+    expr: melligold_materialized_view_refresh_duration_seconds > 60
+    for: 3d
+    labels:
+      severity: warning
+      service: database
+    annotations:
+      summary: "Materialized view refresh is slow"
+      description: "Materialized view refresh took more than 60 seconds for 3 consecutive days. Consider optimizing the views."
+      runbook_url: "https://wiki.melligold.ir/runbooks/slow-materialized-view-refresh"
+      
+  - alert: MaterializedViewRefreshStale
+    expr: time() - melligold_materialized_view_refresh_timestamp_seconds > 86400
+    labels:
+      severity: warning
+      service: database
+    annotations:
+      summary: "Materialized views not refreshed"
+      description: "Materialized views haven't been refreshed in the last 24 hours. Verify refresh job is functioning properly."
+      runbook_url: "https://wiki.melligold.ir/runbooks/stale-materialized-views" 

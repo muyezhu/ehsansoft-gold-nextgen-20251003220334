@@ -99,7 +99,11 @@ export const generateRandomString = () => {
 
 const NotificationContext = createContext<NotificationContextType | undefined>(undefined);
 
-export function NotificationProvider({ children }: { children: ReactNode }) {
+interface NotificationProviderProps {
+  children: ReactNode;
+}
+
+export function NotificationProvider({ children }: NotificationProviderProps) {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
   const addNotification = (notification: Omit<NotificationProps, 'id'>) => {

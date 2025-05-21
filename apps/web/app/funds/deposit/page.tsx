@@ -3,13 +3,8 @@
 import { useState, useEffect } from "react";
 import Navbar from "../../../components/Navbar";
 import Sidebar from "../../../components/Sidebar";
-import { CreditCard, CheckCircle, AlertCircle, Loader2, ArrowDown, Filter, ChevronDown, Search, ExternalLink } from "lucide-react";
+import { CreditCard, CheckCircle, AlertCircle, Loader2, ArrowDown, Filter, ChevronDown, Search } from "lucide-react";
 import { useSupabase } from "../../../hooks/useSupabase";
-import { useRouter, useSearchParams } from "next/navigation";
-import axios from "axios";
-import { PaymentStatusModal } from "@/components/ui/payment-status-modal";
-import { TransactionTimeline } from "@/components/ui/transaction-timeline";
-import Link from "next/link";
 
 // Example notification interface - adjust based on actual implementation
 type Notification = {
@@ -31,38 +26,14 @@ const useNotifications = () => {
 
 // Transaction type
 type Transaction = {
-  transaction_id: string;
-  amount: string;
+  id: string;
+  amount: number;
   created_at: string;
-  status: 'completed' | 'pending' | 'failed' | 'canceled';
-  payment_method?: string;
+  status: 'completed' | 'pending' | 'failed';
+  payment_method: string;
   description: string;
-  reference_id?: string;
-  payment_url?: string;
-  currency: string;
-  completed_at?: string;
+  tracking_code?: string;
 };
-
-// API response types
-interface DepositResponse {
-  transaction_id: string;
-  amount: string;
-  status: string;
-  payment_url: string;
-  created_at: string;
-}
-
-interface DepositHistoryResponse {
-  transactions: Transaction[];
-  total_count: number;
-}
-
-interface CallbackStatusResponse {
-  success: boolean;
-  transaction_id?: string;
-  message: string;
-  redirect_url?: string;
-}
 
 // Payment method type
 type PaymentMethod = {
@@ -75,9 +46,6 @@ type PaymentMethod = {
 export default function DepositPage() {
   const { supabase } = useSupabase();
   const { addNotification } = useNotifications();
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  
   const [amount, setAmount] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,84 +53,7 @@ export default function DepositPage() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [isLoadingTransactions, setIsLoadingTransactions] = useState(true);
   const [showAllTransactions, setShowAllTransactions] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<{type: 'success' | 'error' | 'info'; message: string} | null>(null);
-  const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
   
-  // Check for status parameters
-  useEffect(() => {
-    const status = searchParams.get('status');
-    const txId = searchParams.get('transaction_id');
-    
-    if (status === 'success' && txId) {
-      setStatusMessage({
-        type: 'success',
-        message: 'پرداخت با موفقیت انجام شد و موجودی کیف پول شما افزایش یافت.'
-      });
-      // Refresh transactions to show the new one
-      fetchTransactions();
-      
-      // If transaction ID is provided, check its status and display modal
-      if (txId) {
-        checkAndDisplayTransaction(txId);
-      }
-    } else if (status === 'failed') {
-      const reason = searchParams.get('reason') || 'نامشخص';
-      setStatusMessage({
-        type: 'error',
-        message: `پرداخت ناموفق بود. دلیل: ${reason}`
-      });
-      
-      // If transaction ID is provided, check its status and display modal
-      if (txId) {
-        checkAndDisplayTransaction(txId);
-      }
-    }
-  }, [searchParams]);
-  
-  // Handle checking and displaying transaction details
-  const checkAndDisplayTransaction = async (transactionId: string) => {
-    try {
-      const response = await axios.get<CallbackStatusResponse>(`/api/callback/check/${transactionId}`);
-      
-      if (response.data && response.data.transaction_id) {
-        // Get detailed transaction data
-        const txResponse = await axios.get<any>(`/api/deposits/${transactionId}`);
-        
-        if (txResponse.data) {
-          // Set selected transaction and open modal
-          setSelectedTransaction({
-            transaction_id: transactionId,
-            amount: txResponse.data.amount || "0",
-            created_at: txResponse.data.created_at || new Date().toISOString(),
-            status: txResponse.data.status || "PENDING",
-            payment_method: txResponse.data.payment_method || "zarinpal",
-            description: txResponse.data.description || "افزایش موجودی",
-            reference_id: txResponse.data.reference_id,
-            payment_url: txResponse.data.payment_url,
-            currency: txResponse.data.currency || "IRT",
-            completed_at: txResponse.data.completed_at
-          });
-          setIsModalOpen(true);
-        }
-      }
-    } catch (err) {
-      console.error('Error checking transaction:', err);
-      
-      // If we can't get the transaction details, at least show what we know
-      if (transactionId) {
-        setSelectedTransaction({
-          transaction_id: transactionId,
-          amount: "",
-          created_at: new Date().toISOString(),
-          status: "PENDING",
-          description: "افزایش موجودی",
-          currency: "IRT"
-        });
-        setIsModalOpen(true);
-      }
-    }
-  };  
   // Iranian payment methods
   const paymentMethods: PaymentMethod[] = [
     { 
@@ -198,28 +89,75 @@ export default function DepositPage() {
   ];
   
   // Fetch transactions
-  async function fetchTransactions() {
-    setIsLoadingTransactions(true);
-    
-    try {
-      // Call the actual API
-      const response = await axios.get<DepositHistoryResponse>('/api/deposits');
-      if (response.data && response.data.transactions) {
-        setTransactions(response.data.transactions);
-      } else {
-        // Fallback to empty array if no transactions
-        setTransactions([]);
-      }
-    } catch (err) {
-      console.error("Error fetching transactions:", err);
-      setTransactions([]);
-    } finally {
-      setIsLoadingTransactions(false);
-    }
-  }
-  
-  // Load transactions when component mounts
   useEffect(() => {
+    async function fetchTransactions() {
+      setIsLoadingTransactions(true);
+      
+      try {
+        // In a real implementation, fetch from Supabase
+        // const { data, error } = await supabase
+        //   .from('transactions')
+        //   .select('*')
+        //   .eq('type', 'deposit')
+        //   .order('created_at', { ascending: false })
+        //   .limit(10);
+        
+        // Mock data
+        const mockTransactions: Transaction[] = [
+          {
+            id: "tx1",
+            amount: 5000000,
+            created_at: "2024-04-13T10:15:30Z",
+            status: "completed",
+            payment_method: "zarinpal",
+            description: "افزایش موجودی کیف پول",
+            tracking_code: "ZP123456789"
+          },
+          {
+            id: "tx2",
+            amount: 2000000,
+            created_at: "2024-04-10T14:22:45Z",
+            status: "completed",
+            payment_method: "mellat",
+            description: "افزایش موجودی کیف پول",
+            tracking_code: "BEH987654321"
+          },
+          {
+            id: "tx3",
+            amount: 1000000,
+            created_at: "2024-04-05T09:30:15Z",
+            status: "completed",
+            payment_method: "zarinpal",
+            description: "افزایش موجودی کیف پول",
+            tracking_code: "ZP567891234"
+          },
+          {
+            id: "tx4",
+            amount: 3000000,
+            created_at: "2024-03-28T16:45:22Z",
+            status: "completed",
+            payment_method: "idpay",
+            description: "افزایش موجودی کیف پول",
+            tracking_code: "IDP543216789"
+          },
+          {
+            id: "tx5",
+            amount: 500000,
+            created_at: "2024-03-20T11:10:05Z",
+            status: "failed",
+            payment_method: "sep",
+            description: "افزایش موجودی کیف پول"
+          }
+        ];
+        
+        setTransactions(mockTransactions);
+      } catch (err) {
+        console.error("Error fetching transactions:", err);
+      } finally {
+        setIsLoadingTransactions(false);
+      }
+    }
+    
     fetchTransactions();
   }, []);
   
@@ -229,77 +167,57 @@ export default function DepositPage() {
     setIsSubmitting(true);
     
     try {
-      // Parse the amount (remove commas)
-      const amountValue = parseInt(amount.replace(/,/g, ''));
+      // Get selected payment method
+      const paymentMethod = paymentMethods.find(p => p.id === selectedPaymentMethod);
       
-      if (isNaN(amountValue) || amountValue <= 0) {
-        throw new Error('لطفا مبلغ معتبر وارد کنید');
-      }
-      
-      // Get the return URL (current page)
-      const returnUrl = window.location.href;
-      
-      // Make API call to create deposit
-      const response = await axios.post<DepositResponse>('/api/deposits', {
-        amount: amountValue,
-        description: 'افزایش موجودی کیف پول',
-        return_url: returnUrl,
+      // In a real implementation, redirect to a payment gateway
+      addNotification({
+        type: 'info',
+        title: 'هدایت به درگاه پرداخت',
+        message: `در حال اتصال به درگاه پرداخت ${paymentMethod?.name}...`,
+        duration: 5000
       });
       
-      if (response.data && response.data.payment_url) {
-        // Show notification
+      // Simulate successful transaction
+      setTimeout(() => {
+        // Generate tracking code
+        const trackingCode = paymentMethod?.id.toUpperCase() + Math.floor(Math.random() * 1000000).toString().padStart(9, '0');
+        
+        // Add new transaction to list
+        const newTransaction: Transaction = {
+          id: "tx" + Date.now().toString(),
+          amount: parseInt(amount.replace(/,/g, '')),
+          created_at: new Date().toISOString(),
+          status: "completed",
+          payment_method: selectedPaymentMethod,
+          description: "افزایش موجودی کیف پول",
+          tracking_code: trackingCode
+        };
+        
+        setTransactions([newTransaction, ...transactions]);
+        
         addNotification({
-          type: 'info',
-          title: 'هدایت به درگاه پرداخت',
-          message: 'در حال هدایت شما به درگاه پرداخت، لطفا منتظر بمانید...',
+          type: 'success',
+          title: 'پرداخت موفق',
+          message: 'مبلغ مورد نظر با موفقیت به کیف پول شما افزوده شد.',
           duration: 5000
         });
         
-        // Redirect to payment gateway
-        window.location.href = response.data.payment_url;
-      } else {
-        throw new Error('مشکلی در اتصال به درگاه پرداخت رخ داد');
-      }
+        setIsSubmitting(false);
+        setAmount("");
+      }, 2000);
     } catch (err: any) {
       console.error('Error in handleSubmit:', err);
-      setError(err.response?.data?.detail || err.message || 'خطا در ثبت درخواست افزایش موجودی');
+      setError(err.message || 'خطا در ثبت درخواست افزایش موجودی');
       
       addNotification({
         type: 'error',
         title: 'خطا',
-        message: err.response?.data?.detail || err.message || 'خطا در ثبت درخواست افزایش موجودی',
+        message: err.message || 'خطا در ثبت درخواست افزایش موجودی',
         duration: 8000
       });
     } finally {
       setIsSubmitting(false);
-    }
-  };
-
-  // Check transaction status
-  const checkTransactionStatus = async (transactionId: string) => {
-    try {
-      const response = await axios.get<CallbackStatusResponse>(`/api/callback/check/${transactionId}`);
-      if (response.data) {
-        if (response.data.success) {
-          addNotification({
-            type: 'success',
-            title: 'پرداخت موفق',
-            message: response.data.message || 'پرداخت با موفقیت انجام شد',
-            duration: 5000
-          });
-        } else {
-          addNotification({
-            type: 'error',
-            title: 'وضعیت پرداخت',
-            message: response.data.message || 'پرداخت هنوز تکمیل نشده است',
-            duration: 5000
-          });
-        }
-        // Refresh transactions
-        fetchTransactions();
-      }
-    } catch (err) {
-      console.error('Error checking transaction status:', err);
     }
   };
 
@@ -357,30 +275,6 @@ export default function DepositPage() {
             <h1 className="text-3xl font-bold text-dark-500 mb-6">افزایش موجودی کیف پول</h1>
             
             <div className="shadow-[0px_2px_12px_0px_#00000014] border-[3px] border-white rounded-2xl p-4 md:p-6 bg-white/45 mb-8">
-              {/* Status Messages */}
-              {statusMessage && (
-                <div className={`${
-                  statusMessage.type === 'success' ? 'bg-green-100 border-green-300' : 
-                  statusMessage.type === 'error' ? 'bg-red-100 border-red-300' : 
-                  'bg-blue-100 border-blue-300'
-                } border rounded-xl p-4 mb-6 flex items-center`}>
-                  {statusMessage.type === 'success' ? (
-                    <CheckCircle className="text-green-500 w-6 h-6 ml-3" />
-                  ) : statusMessage.type === 'error' ? (
-                    <AlertCircle className="text-red-500 w-6 h-6 ml-3" />
-                  ) : (
-                    <CreditCard className="text-blue-500 w-6 h-6 ml-3" />
-                  )}
-                  <div>
-                    <p className="font-bold text-dark-500">
-                      {statusMessage.type === 'success' ? 'موفقیت' : 
-                      statusMessage.type === 'error' ? 'خطا' : 'اطلاعات'}
-                    </p>
-                    <p className="text-dark-300 text-sm">{statusMessage.message}</p>
-                  </div>
-                </div>
-              )}
-              
               {/* Error Message */}
               {error && (
                 <div className="bg-red-100 border border-red-300 rounded-xl p-4 mb-6 flex items-center">
@@ -430,17 +324,24 @@ export default function DepositPage() {
                       </div>
                     </div>
                     
-                    {/* Payment Methods - Only show Zarinpal for now */}
+                    {/* Payment Methods */}
                     <div>
                       <label className="block text-dark-500 mb-2">انتخاب درگاه پرداخت</label>
                       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                        {paymentMethods.filter(m => m.id === 'zarinpal').map((method) => (
+                        {paymentMethods.map((method) => (
                           <div
                             key={method.id}
-                            className="border-2 rounded-xl p-4 cursor-pointer transition-colors border-primary/30 bg-primary/5"
+                            className={`border-2 rounded-xl p-4 cursor-pointer transition-colors ${
+                              selectedPaymentMethod === method.id 
+                                ? 'border-primary/30 bg-primary/5' 
+                                : 'border-gray-200 hover:bg-gray-50'
+                            }`}
+                            onClick={() => setSelectedPaymentMethod(method.id)}
                           >
                             <div className="flex items-center mb-2">
-                              <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center ml-2">
+                              <div className={`w-8 h-8 rounded-full ${
+                                selectedPaymentMethod === method.id ? 'bg-primary/20' : 'bg-gray-100'
+                              } flex items-center justify-center ml-2`}>
                                 {method.icon}
                               </div>
                               <span className="font-bold text-dark-500">{method.name}</span>
@@ -500,7 +401,7 @@ export default function DepositPage() {
                         </div>
                         <div>
                           <p className="text-dark-500 font-bold mb-1">مبلغ دلخواه را وارد کنید</p>
-                          <p className="text-dark-300 text-sm">حداقل مبلغ قابل افزایش: 10,000 تومان</p>
+                          <p className="text-dark-300 text-sm">حداقل مبلغ قابل افزایش: 100,000 تومان</p>
                         </div>
                       </div>
                       
@@ -578,13 +479,16 @@ export default function DepositPage() {
                   <Filter className="w-5 h-5 text-gray-500 ml-2" />
                   <span className="text-dark-500 text-sm">فیلترها</span>
                 </div>
-                <button 
-                  className="bg-primary/10 text-primary px-4 py-2 rounded-lg text-sm flex items-center"
-                  onClick={() => fetchTransactions()}
-                >
-                  <Loader2 className={`w-4 h-4 ml-2 ${isLoadingTransactions ? 'animate-spin' : ''}`} />
-                  بروزرسانی
-                </button>
+                <div className="flex items-center mt-2 sm:mt-0">
+                  <div className="relative">
+                    <input
+                      type="text"
+                      placeholder="جستجو در تراکنش‌ها..."
+                      className="bg-gray-50 border border-gray-200 rounded-lg py-2 px-4 pl-10 text-sm focus:outline-none"
+                    />
+                    <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 transform -translate-y-1/2" />
+                  </div>
+                </div>
               </div>
               
               {isLoadingTransactions ? (
@@ -604,16 +508,15 @@ export default function DepositPage() {
                           <th className="py-3 px-4 text-right text-dark-300 font-medium">مبلغ</th>
                           <th className="py-3 px-4 text-right text-dark-300 font-medium">تاریخ</th>
                           <th className="py-3 px-4 text-right text-dark-300 font-medium">روش پرداخت</th>
-                          <th className="py-3 px-4 text-right text-dark-300 font-medium">شناسه پرداخت</th>
+                          <th className="py-3 px-4 text-right text-dark-300 font-medium">کد پیگیری</th>
                           <th className="py-3 px-4 text-right text-dark-300 font-medium">وضعیت</th>
-                          <th className="py-3 px-4 text-right text-dark-300 font-medium">عملیات</th>
                         </tr>
                       </thead>
                       <tbody>
                         {transactions.slice(0, showAllTransactions ? undefined : 3).map((tx) => {
                           const statusInfo = getStatusInfo(tx.status);
                           return (
-                            <tr key={tx.transaction_id} className="border-b border-gray-100 hover:bg-gray-50">
+                            <tr key={tx.id} className="border-b border-gray-100 hover:bg-gray-50">
                               <td className="py-4 px-4">
                                 <div className="flex items-center">
                                   <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center ml-3">
@@ -626,36 +529,15 @@ export default function DepositPage() {
                                 {formatDate(tx.created_at)}
                               </td>
                               <td className="py-4 px-4 text-dark-400">
-                                {getPaymentMethodName(tx.payment_method || 'zarinpal')}
+                                {getPaymentMethodName(tx.payment_method)}
                               </td>
                               <td className="py-4 px-4 text-dark-400 font-mono">
-                                {tx.reference_id || '—'}
+                                {tx.tracking_code || '—'}
                               </td>
                               <td className="py-4 px-4">
                                 <span className={`px-3 py-1 rounded-full text-xs ${statusInfo.color}`}>
                                   {statusInfo.text}
                                 </span>
-                              </td>
-                              <td className="py-4 px-4">
-                                {tx.status === 'pending' && (
-                                  <button
-                                    onClick={() => checkTransactionStatus(tx.transaction_id)}
-                                    className="text-primary text-sm px-3 py-1 border border-primary/20 rounded-md hover:bg-primary/5"
-                                  >
-                                    بررسی وضعیت
-                                  </button>
-                                )}
-                                {tx.payment_url && tx.status === 'pending' && (
-                                  <a
-                                    href={tx.payment_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-primary text-sm px-3 py-1 border border-primary/20 rounded-md hover:bg-primary/5 mr-2 inline-flex items-center"
-                                  >
-                                    پرداخت مجدد
-                                    <ExternalLink className="w-3 h-3 mr-1" />
-                                  </a>
-                                )}
                               </td>
                             </tr>
                           );

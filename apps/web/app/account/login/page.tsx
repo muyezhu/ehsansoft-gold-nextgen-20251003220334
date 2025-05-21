@@ -1,39 +1,20 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import Navbar from "../../../components/Navbar";
+import { Navbar } from "../../../components/Navbar";
 import { useSupabase } from "../../../hooks/useSupabase";
-import { AlertCircle, Loader2, Clock } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { AlertCircle, Loader2 } from "lucide-react";
+import { useRouter } from "next/navigation";
 
 export default function LoginPage() {
   const { supabase } = useSupabase();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const [phoneNumber, setPhoneNumber] = useState("");
   const [step, setStep] = useState<"phone" | "otp">("phone");
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sessionExpired, setSessionExpired] = useState(false);
-  const [redirectPath, setRedirectPath] = useState<string | null>(null);
-
-  // Check for session expiration and redirect path in URL parameters
-  useEffect(() => {
-    const expired = searchParams.get('expired') === 'true';
-    const from = searchParams.get('from');
-    
-    if (expired) {
-      setSessionExpired(true);
-      // Save the path to redirect back to after login
-      if (from) {
-        setRedirectPath(from);
-        localStorage.setItem('redirectAfterLogin', from);
-      }
-    }
-  }, [searchParams]);
 
   const handlePhoneSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,10 +59,8 @@ export default function LoginPage() {
       
       if (error) throw error;
       
-      // Redirect to the saved path or dashboard
-      const redirectTo = localStorage.getItem('redirectAfterLogin') || '/wallet/gold';
-      localStorage.removeItem('redirectAfterLogin'); // Clear the saved path
-      router.push(redirectTo);
+      // Redirect to dashboard on successful authentication
+      router.push('/wallet/gold');
     } catch (err: any) {
       console.error('OTP verification error:', err);
       setError(err.message || 'کد وارد شده صحیح نیست. لطفا مجددا تلاش کنید.');
@@ -121,19 +100,6 @@ export default function LoginPage() {
               }
             </p>
           </div>
-
-          {/* Session expiration notification */}
-          {sessionExpired && (
-            <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex items-start gap-3">
-              <Clock className="text-amber-600 w-5 h-5 mt-0.5 flex-shrink-0" />
-              <div>
-                <h3 className="text-amber-800 font-semibold">جلسه کاری شما منقضی شده است</h3>
-                <p className="text-amber-700 text-sm mt-1">
-                  به دلایل امنیتی، جلسه کاری شما منقضی شده است. لطفا مجددا وارد شوید تا بتوانید به فعالیت خود ادامه دهید.
-                </p>
-              </div>
-            </div>
-          )}
 
           {error && (
             <div className="bg-red-100 border border-red-300 rounded-xl p-4 flex items-center">

@@ -1,7 +1,5 @@
 import { Auth0Provider, Auth0ProviderOptions } from '@auth0/auth0-react';
 import { AppState } from '@auth0/auth0-react';
-import { Auth0Client } from "@auth0/nextjs-auth0/server"
-import { getSession } from '@/lib/auth';
 
 // Auth0 configuration options
 export const auth0Config: Auth0ProviderOptions = {
@@ -20,20 +18,6 @@ export const auth0Config: Auth0ProviderOptions = {
   useRefreshTokens: true,
   cacheLocation: 'localstorage'
 };
-
-/**
- * Get the Auth0 access token for API requests
- * @returns The access token or null if not available
- */
-export async function getToken(): Promise<string | null> {
-  try {
-    const session = await getSession();
-    return session?.accessToken || null;
-  } catch (error) {
-    console.error('Error getting access token:', error);
-    return null;
-  }
-}
 
 /**
  * Handle the redirect callback after authentication
@@ -86,6 +70,4 @@ export const hasRole = (
  */
 export const isAdmin = (user: any): boolean => {
   return hasRole(user, 'admin');
-};
-
-export const auth0 = new Auth0Client() 
+}; 

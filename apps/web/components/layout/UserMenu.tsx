@@ -1,3 +1,6 @@
+'use client';
+
+import { useState } from 'react';
 import Link from 'next/link';
 
 const UserMenu = () => {
@@ -11,6 +14,9 @@ const UserMenu = () => {
         onClick={() => setIsMenuOpen(!isMenuOpen)}
       >
         {/* User icon */}
+        <div className="h-8 w-8 rounded-full bg-gray-200 flex items-center justify-center">
+          <span className="text-sm font-medium text-gray-600">A</span>
+        </div>
       </button>
 
       {isMenuOpen && (

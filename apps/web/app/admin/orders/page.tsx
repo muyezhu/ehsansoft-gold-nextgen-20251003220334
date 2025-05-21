@@ -1,653 +1,121 @@
-"use client";
+'use client';
 
-import { useState, useEffect } from 'react';
-import { 
-  CheckCircle, 
-  XCircle, 
-  Search, 
-  Filter, 
-  MoreHorizontal,
-  Clock,
-  LineChart,
-  Download,
-  Calendar,
-  ArrowUpDown
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from '@/components/ui/dialog';
-import {
-  Pagination,
-  PaginationContent,
-  PaginationEllipsis,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from '@/components/ui/pagination';
-import { Badge } from '@/components/ui/badge';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Calendar as CalendarComponent } from '@/components/ui/calendar';
-import { format } from 'date-fns';
-import { toast } from '@/components/ui/use-toast';
+import { useState } from 'react';
+import AdminLayout from '../../../components/layout/AdminLayout';
 
-// Order interface
-interface Order {
-  id: string;
-  userId: string;
-  userName: string;
-  type: string;
-  amount: number;
-  price: number;
-  totalValue: number;
-  status: string;
-  createdAt: string;
-  completedAt: string | null;
-}
-
-export default function AdminOrdersPage() {
-  // State for filters and data
-  const [searchTerm, setSearchTerm] = useState('');
-  const [typeFilter, setTypeFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [dateRange, setDateRange] = useState<{ from: Date | undefined; to: Date | undefined }>({ 
-    from: undefined, 
-    to: undefined 
-  });
-  const [currentPage, setCurrentPage] = useState(1);
-  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
-  const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
-  const [sortField, setSortField] = useState('createdAt');
-  const [sortDirection, setSortDirection] = useState('desc');
-  
-  // Data state
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [totalOrders, setTotalOrders] = useState(0);
-  const [totalPages, setTotalPages] = useState(0);
-  const [changeStatusModalOpen, setChangeStatusModalOpen] = useState(false);
-  const [newStatus, setNewStatus] = useState('');
-  const [statusNote, setStatusNote] = useState('');
-
-  // Fetch orders data
-  const fetchOrders = async () => {
-    setIsLoading(true);
-    setError(null);
-    
-    try {
-      const params = new URLSearchParams();
-      if (searchTerm) params.append('search', searchTerm);
-      if (typeFilter !== 'all') params.append('type', typeFilter);
-      if (statusFilter !== 'all') params.append('status', statusFilter);
-      if (dateRange.from) params.append('fromDate', dateRange.from.toISOString());
-      if (dateRange.to) params.append('toDate', dateRange.to.toISOString());
-      params.append('page', currentPage.toString());
-      params.append('per', '5'); // Items per page
-      params.append('sort', sortField);
-      params.append('order', sortDirection);
-      
-      const response = await fetch(`/api/admin/orders?${params.toString()}`);
-      
-      if (!response.ok) {
-        throw new Error('Failed to fetch orders');
-      }
-      
-      const data = await response.json();
-      setOrders(data.orders || []);
-      setTotalOrders(data.total || 0);
-      setTotalPages(data.totalPages || 0);
-    } catch (err) {
-      setError(err instanceof Error ? err : new Error('Unknown error'));
-      toast({
-        title: "Error",
-        description: "Failed to load orders. Please try again.",
-        variant: "destructive",
-      });
-      console.error('Error loading orders:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-  
-  // Fetch orders when filters change
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchOrders();
-    }, 300);
-    
-    return () => clearTimeout(timer);
-  }, [searchTerm, typeFilter, statusFilter, dateRange, currentPage, sortField, sortDirection]);
-  
-  // Reset page when filters change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, typeFilter, statusFilter, dateRange]);
-  
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('fa-IR', {
-      style: 'currency',
-      currency: 'IRR',
-      maximumFractionDigits: 0,
-    }).format(amount);
-  };
-
-  const formatDate = (dateString: string | null) => {
-    if (!dateString) return '-';
-    return format(new Date(dateString), 'PPpp');
-  };
-  
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'completed':
-        return <Badge className="bg-green-100 text-green-800 hover:bg-green-200">Completed</Badge>;
-      case 'pending':
-        return <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-200">Pending</Badge>;
-      case 'processing':
-        return <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-200">Processing</Badge>;
-      case 'cancelled':
-        return <Badge className="bg-red-100 text-red-800 hover:bg-red-200">Cancelled</Badge>;
-      default:
-        return <Badge className="bg-gray-100 text-gray-800 hover:bg-gray-200">{status}</Badge>;
-    }
-  };
-  
-  const getTypeBadge = (type: string) => {
-    switch (type) {
-      case 'buy':
-        return <Badge className="bg-indigo-100 text-indigo-800 hover:bg-indigo-200">Buy</Badge>;
-      case 'sell':
-        return <Badge className="bg-purple-100 text-purple-800 hover:bg-purple-200">Sell</Badge>;
-      default:
-        return <Badge className="bg-gray-100 text-gray-800 hover:bg-gray-200">{type}</Badge>;
-    }
-  };
-  
-  const openOrderDetails = (order: Order) => {
-    setSelectedOrder(order);
-    setIsDetailModalOpen(true);
-  };
-  
-  const toggleSort = (field: string) => {
-    if (sortField === field) {
-      setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
-    } else {
-      setSortField(field);
-      setSortDirection('asc');
-    }
-  };
-
-  const handleOpenChangeStatus = (order: Order) => {
-    setSelectedOrder(order);
-    setNewStatus(order.status);
-    setStatusNote('');
-    setChangeStatusModalOpen(true);
-  };
-
-  const handleStatusChange = async () => {
-    if (!selectedOrder) return;
-
-    try {
-      const response = await fetch('/api/admin/orders', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          orderId: selectedOrder.id,
-          previousStatus: selectedOrder.status,
-          status: newStatus,
-          notes: statusNote,
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to update order status');
-      }
-
-      // Refresh the orders list
-      fetchOrders();
-      
-      toast({
-        title: "Status Updated",
-        description: `Order ${selectedOrder.id} status changed to ${newStatus}`,
-      });
-      
-      setChangeStatusModalOpen(false);
-    } catch (err) {
-      console.error('Error updating order status:', err);
-      toast({
-        title: "Error",
-        description: "Failed to update order status. Please try again.",
-        variant: "destructive",
-      });
-    }
-  };
+export default function OrdersPage() {
+  const [filterStatus, setFilterStatus] = useState('all');
   
   return (
-    <div className="container mx-auto p-6">
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-2xl font-bold">Order Management</h1>
-        <div className="flex gap-2">
-          <Button variant="outline" className="flex items-center gap-2">
-            <LineChart className="h-4 w-4" />
-            Trade Statistics
-          </Button>
-          <Button variant="outline" className="flex items-center gap-2">
-            <Download className="h-4 w-4" />
-            Export Orders
-          </Button>
+    <AdminLayout>
+      <div className="rounded-lg bg-white p-6 shadow-md">
+        <h1 className="mb-6 text-2xl font-bold">Order Management</h1>
+        
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <input 
+              type="text" 
+              placeholder="Search orders..." 
+              className="rounded-md border border-gray-300 px-4 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+            />
+            <div className="flex gap-2">
+              <button 
+                className={`rounded-md px-3 py-1.5 text-xs font-medium ${filterStatus === 'all' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-800'}`}
+                onClick={() => setFilterStatus('all')}
+              >
+                All
+              </button>
+              <button 
+                className={`rounded-md px-3 py-1.5 text-xs font-medium ${filterStatus === 'pending' ? 'bg-yellow-600 text-white' : 'bg-gray-100 text-gray-800'}`}
+                onClick={() => setFilterStatus('pending')}
+              >
+                Pending
+              </button>
+              <button 
+                className={`rounded-md px-3 py-1.5 text-xs font-medium ${filterStatus === 'completed' ? 'bg-green-600 text-white' : 'bg-gray-100 text-gray-800'}`}
+                onClick={() => setFilterStatus('completed')}
+              >
+                Completed
+              </button>
+              <button 
+                className={`rounded-md px-3 py-1.5 text-xs font-medium ${filterStatus === 'rejected' ? 'bg-red-600 text-white' : 'bg-gray-100 text-gray-800'}`}
+                onClick={() => setFilterStatus('rejected')}
+              >
+                Rejected
+              </button>
+            </div>
+          </div>
+          <button className="rounded-md bg-blue-600 px-4 py-2 text-white hover:bg-blue-700">
+            Export
+          </button>
+        </div>
+        
+        <div className="overflow-hidden rounded-lg border border-gray-200">
+          <table className="min-w-full divide-y divide-gray-200">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Order ID</th>
+                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Customer</th>
+                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Amount</th>
+                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Date</th>
+                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Status</th>
+                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-200 bg-white">
+              {[1, 2, 3, 4, 5].map((order, i) => (
+                <tr key={i}>
+                  <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-blue-600">ORD-{10000 + i}</td>
+                  <td className="whitespace-nowrap px-6 py-4 text-sm text-gray-900">Customer {i+1}</td>
+                  <td className="whitespace-nowrap px-6 py-4 text-sm text-gray-900">${(100 * (i + 1) * 3.5).toFixed(2)}</td>
+                  <td className="whitespace-nowrap px-6 py-4 text-sm text-gray-900">
+                    {new Date(2023, 0, i+1).toLocaleDateString()}
+                  </td>
+                  <td className="whitespace-nowrap px-6 py-4 text-sm">
+                    <span className={`rounded-full px-2 py-1 text-xs font-semibold ${
+                      i % 3 === 0 ? 'bg-green-100 text-green-800' : 
+                      i % 3 === 1 ? 'bg-yellow-100 text-yellow-800' : 
+                      'bg-red-100 text-red-800'
+                    }`}>
+                      {i % 3 === 0 ? 'Completed' : i % 3 === 1 ? 'Pending' : 'Rejected'}
+                    </span>
+                  </td>
+                  <td className="whitespace-nowrap px-6 py-4 text-sm">
+                    <button className="mr-2 rounded bg-blue-100 px-2 py-1 text-xs font-semibold text-blue-800 hover:bg-blue-200">
+                      View
+                    </button>
+                    {i % 3 === 1 && (
+                      <>
+                        <button className="mr-2 rounded bg-green-100 px-2 py-1 text-xs font-semibold text-green-800 hover:bg-green-200">
+                          Approve
+                        </button>
+                        <button className="rounded bg-red-100 px-2 py-1 text-xs font-semibold text-red-800 hover:bg-red-200">
+                          Reject
+                        </button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        
+        <div className="mt-4 flex items-center justify-between">
+          <p className="text-sm text-gray-500">Showing 1 to 5 of 50 orders</p>
+          <div className="flex gap-2">
+            <button className="rounded-md border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50">
+              Previous
+            </button>
+            <button className="rounded-md bg-blue-100 px-3 py-1 text-sm text-blue-800">1</button>
+            <button className="rounded-md border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50">2</button>
+            <button className="rounded-md border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50">3</button>
+            <button className="rounded-md border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50">
+              Next
+            </button>
+          </div>
         </div>
       </div>
-      
-      {/* Filters */}
-      <Card className="mb-6">
-        <CardContent className="p-4">
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-500" />
-              <Input
-                type="text"
-                placeholder="Search orders..."
-                className="pl-9"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
-            </div>
-            
-            <div>
-              <Select value={typeFilter} onValueChange={setTypeFilter}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Order Type" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Types</SelectItem>
-                  <SelectItem value="buy">Buy</SelectItem>
-                  <SelectItem value="sell">Sell</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            
-            <div>
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Order Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Statuses</SelectItem>
-                  <SelectItem value="pending">Pending</SelectItem>
-                  <SelectItem value="processing">Processing</SelectItem>
-                  <SelectItem value="completed">Completed</SelectItem>
-                  <SelectItem value="cancelled">Cancelled</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            
-            <div>
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button variant="outline" className="w-full justify-start text-left font-normal flex items-center">
-                    <Calendar className="mr-2 h-4 w-4" />
-                    {dateRange.from ? (
-                      dateRange.to ? (
-                        <>
-                          {format(dateRange.from, 'LLL dd, y')} - {format(dateRange.to, 'LLL dd, y')}
-                        </>
-                      ) : (
-                        format(dateRange.from, 'LLL dd, y')
-                      )
-                    ) : (
-                      <span>Date range</span>
-                    )}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0">
-                  <CalendarComponent
-                    initialFocus
-                    mode="range"
-                    defaultMonth={dateRange.from}
-                    selected={dateRange}
-                    onSelect={setDateRange}
-                    numberOfMonths={2}
-                  />
-                </PopoverContent>
-              </Popover>
-            </div>
-            
-            <Button variant="outline" className="flex items-center gap-2" onClick={() => {
-              setSearchTerm('');
-              setTypeFilter('all');
-              setStatusFilter('all');
-              setDateRange({ from: undefined, to: undefined });
-            }}>
-              <XCircle className="h-4 w-4" />
-              Clear Filters
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-      
-      {/* Orders Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Orders ({totalOrders})</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <div className="flex justify-center items-center h-48">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-gray-900"></div>
-            </div>
-          ) : orders.length === 0 ? (
-            <div className="text-center py-8 text-gray-500">
-              No orders found matching your filters
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="border-b">
-                    <th className="text-left p-3 font-medium">
-                      <button 
-                        className="flex items-center"
-                        onClick={() => toggleSort('id')}
-                      >
-                        Order ID
-                        <ArrowUpDown className="ml-1 h-4 w-4" />
-                      </button>
-                    </th>
-                    <th className="text-left p-3 font-medium">
-                      <button 
-                        className="flex items-center"
-                        onClick={() => toggleSort('userName')}
-                      >
-                        User
-                        <ArrowUpDown className="ml-1 h-4 w-4" />
-                      </button>
-                    </th>
-                    <th className="text-left p-3 font-medium">Type</th>
-                    <th className="text-left p-3 font-medium">
-                      <button 
-                        className="flex items-center"
-                        onClick={() => toggleSort('amount')}
-                      >
-                        Amount
-                        <ArrowUpDown className="ml-1 h-4 w-4" />
-                      </button>
-                    </th>
-                    <th className="text-left p-3 font-medium">
-                      <button 
-                        className="flex items-center"
-                        onClick={() => toggleSort('price')}
-                      >
-                        Price
-                        <ArrowUpDown className="ml-1 h-4 w-4" />
-                      </button>
-                    </th>
-                    <th className="text-left p-3 font-medium">
-                      <button 
-                        className="flex items-center"
-                        onClick={() => toggleSort('totalValue')}
-                      >
-                        Total Value
-                        <ArrowUpDown className="ml-1 h-4 w-4" />
-                      </button>
-                    </th>
-                    <th className="text-left p-3 font-medium">Status</th>
-                    <th className="text-left p-3 font-medium">
-                      <button 
-                        className="flex items-center"
-                        onClick={() => toggleSort('createdAt')}
-                      >
-                        Created
-                        <ArrowUpDown className="ml-1 h-4 w-4" />
-                      </button>
-                    </th>
-                    <th className="text-right p-3 font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {orders.map((order) => (
-                    <tr key={order.id} className="border-b hover:bg-gray-50">
-                      <td className="p-3 font-medium">{order.id}</td>
-                      <td className="p-3">{order.userName}</td>
-                      <td className="p-3">{getTypeBadge(order.type)}</td>
-                      <td className="p-3">{order.amount.toFixed(2)}g</td>
-                      <td className="p-3">{formatCurrency(order.price)}</td>
-                      <td className="p-3">{formatCurrency(order.totalValue)}</td>
-                      <td className="p-3">{getStatusBadge(order.status)}</td>
-                      <td className="p-3">{formatDate(order.createdAt)}</td>
-                      <td className="p-3 text-right">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm">
-                              <MoreHorizontal className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                            <DropdownMenuItem onClick={() => openOrderDetails(order)}>
-                              View Details
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => handleOpenChangeStatus(order)}>
-                              Change Status
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          
-          {/* Pagination */}
-          {orders.length > 0 && totalPages > 0 && (
-            <Pagination className="mt-6">
-              <PaginationContent>
-                <PaginationItem>
-                  <PaginationPrevious 
-                    onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                    disabled={currentPage === 1}
-                  />
-                </PaginationItem>
-                
-                {Array.from({ length: totalPages }, (_, i) => i + 1)
-                  .filter(page => {
-                    // Show the first page, last page, and pages around current page
-                    return page === 1 || 
-                           page === totalPages || 
-                           (page >= currentPage - 1 && page <= currentPage + 1);
-                  })
-                  .map((page, index, array) => {
-                    // Show ellipsis when there are gaps
-                    if (index > 0 && array[index - 1] !== page - 1) {
-                      return (
-                        <PaginationItem key={`ellipsis-${page}`}>
-                          <PaginationEllipsis />
-                        </PaginationItem>
-                      );
-                    }
-                    
-                    return (
-                      <PaginationItem key={page}>
-                        <PaginationLink
-                          isActive={page === currentPage}
-                          onClick={() => setCurrentPage(page)}
-                        >
-                          {page}
-                        </PaginationLink>
-                      </PaginationItem>
-                    );
-                  })}
-                
-                <PaginationItem>
-                  <PaginationNext 
-                    onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                    disabled={currentPage === totalPages || totalPages === 0}
-                  />
-                </PaginationItem>
-              </PaginationContent>
-            </Pagination>
-          )}
-        </CardContent>
-      </Card>
-      
-      {/* Order Detail Modal */}
-      <Dialog open={isDetailModalOpen} onOpenChange={setIsDetailModalOpen}>
-        <DialogContent className="max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>Order Details</DialogTitle>
-            <DialogDescription>
-              Detailed information about the selected order
-            </DialogDescription>
-          </DialogHeader>
-          
-          {selectedOrder && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4">
-              <div>
-                <h3 className="text-lg font-medium mb-4">Order Information</h3>
-                <div className="space-y-3">
-                  <div>
-                    <div className="text-sm text-gray-500">Order ID</div>
-                    <div className="font-medium">{selectedOrder.id}</div>
-                  </div>
-                  <div>
-                    <div className="text-sm text-gray-500">Type</div>
-                    <div className="font-medium">{getTypeBadge(selectedOrder.type)}</div>
-                  </div>
-                  <div>
-                    <div className="text-sm text-gray-500">Amount</div>
-                    <div className="font-medium">{selectedOrder.amount.toFixed(2)}g</div>
-                  </div>
-                  <div>
-                    <div className="text-sm text-gray-500">Price per Gram</div>
-                    <div className="font-medium">{formatCurrency(selectedOrder.price)}</div>
-                  </div>
-                  <div>
-                    <div className="text-sm text-gray-500">Total Value</div>
-                    <div className="font-medium">{formatCurrency(selectedOrder.totalValue)}</div>
-                  </div>
-                </div>
-              </div>
-              
-              <div>
-                <h3 className="text-lg font-medium mb-4">Status Information</h3>
-                <div className="space-y-3">
-                  <div>
-                    <div className="text-sm text-gray-500">Current Status</div>
-                    <div className="font-medium">{getStatusBadge(selectedOrder.status)}</div>
-                  </div>
-                  <div>
-                    <div className="text-sm text-gray-500">Created At</div>
-                    <div className="font-medium">{formatDate(selectedOrder.createdAt)}</div>
-                  </div>
-                  <div>
-                    <div className="text-sm text-gray-500">Completed At</div>
-                    <div className="font-medium">{formatDate(selectedOrder.completedAt)}</div>
-                  </div>
-                  <div>
-                    <div className="text-sm text-gray-500">User</div>
-                    <div className="font-medium">{selectedOrder.userName}</div>
-                  </div>
-                  <div>
-                    <div className="text-sm text-gray-500">User ID</div>
-                    <div className="font-medium">{selectedOrder.userId}</div>
-                  </div>
-                </div>
-                
-                <h3 className="text-lg font-medium mt-6 mb-4">Quick Actions</h3>
-                <div className="space-y-2">
-                  <Button 
-                    variant="outline" 
-                    className="w-full justify-start"
-                    onClick={() => handleOpenChangeStatus(selectedOrder)}
-                  >
-                    <Clock className="h-4 w-4 mr-2" />
-                    Change Status
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Change Status Modal */}
-      <Dialog open={changeStatusModalOpen} onOpenChange={setChangeStatusModalOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Change Order Status</DialogTitle>
-            <DialogDescription>
-              Update the status for order {selectedOrder?.id}
-            </DialogDescription>
-          </DialogHeader>
-          
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Current Status</label>
-              <div>{selectedOrder && getStatusBadge(selectedOrder.status)}</div>
-            </div>
-            
-            <div className="space-y-2">
-              <label className="text-sm font-medium">New Status</label>
-              <Select value={newStatus} onValueChange={setNewStatus}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select new status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="pending">Pending</SelectItem>
-                  <SelectItem value="processing">Processing</SelectItem>
-                  <SelectItem value="completed">Completed</SelectItem>
-                  <SelectItem value="cancelled">Cancelled</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Status Change Note (Optional)</label>
-              <Input
-                placeholder="Add a note about this status change"
-                value={statusNote}
-                onChange={(e) => setStatusNote(e.target.value)}
-              />
-            </div>
-          </div>
-          
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setChangeStatusModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleStatusChange}>
-              Update Status
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+    </AdminLayout>
   );
 } 

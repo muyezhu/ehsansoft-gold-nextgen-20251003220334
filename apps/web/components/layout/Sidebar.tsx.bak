@@ -1,0 +1,151 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import Link from "next/link";
+import { 
+  LayoutDashboard, 
+  ShoppingCart, 
+  CreditCard, 
+  TrendingUp, 
+  Package, 
+  Activity, 
+  Clock, 
+  Users, 
+  Gift, 
+  HelpCircle,
+  Wallet,
+  ArrowRightLeft,
+  ExternalLink
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { 
+  Card, 
+  CardContent, 
+  CardDescription, 
+  CardHeader, 
+  CardTitle 
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+
+export default function Sidebar() {
+  const pathname = usePathname();
+
+  const menuItems = [
+    {
+      title: "داشبورد",
+      href: "/dashboard",
+      icon: <LayoutDashboard className="w-5 h-5" />
+    },
+    {
+      title: "خرید سریع",
+      href: "/fast-buy",
+      icon: <ShoppingCart className="w-5 h-5" />
+    },
+    {
+      title: "معاملات",
+      href: "/trading",
+      icon: <ArrowRightLeft className="w-5 h-5" />
+    },
+    {
+      title: "کیف پول",
+      href: "/wallet/gold",
+      icon: <Wallet className="w-5 h-5" />
+    },
+    {
+      title: "افزایش موجودی",
+      href: "/funds/increase",
+      icon: <CreditCard className="w-5 h-5" />
+    },
+    {
+      title: "گزارش معاملات",
+      href: "/activity",
+      icon: <Activity className="w-5 h-5" />
+    },
+    {
+      title: "تحویل طلا",
+      href: "/delivery",
+      icon: <Package className="w-5 h-5" />
+    },
+    {
+      title: "معاملات خودکار",
+      href: "/automatic-buysell",
+      icon: <Clock className="w-5 h-5" />
+    },
+    {
+      title: "معرفی دوستان",
+      href: "/referral",
+      icon: <Users className="w-5 h-5" />
+    },
+    {
+      title: "کارت هدیه",
+      href: "/gift",
+      icon: <Gift className="w-5 h-5" />
+    }
+  ];
+
+  const isActive = (href: string) => {
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
+
+  return (
+    <aside className="w-[280px] h-screen border-l border-border fixed right-0 top-0 pt-16 overflow-y-auto bg-background shadow-sm">
+      <div className="p-4">
+        <nav className="space-y-1">
+          {menuItems.map((item) => (
+            <Link 
+              key={item.href}
+              href={item.href}
+              className={cn(
+                "flex items-center px-4 py-3 rounded-md text-sm transition-colors",
+                isActive(item.href)
+                  ? "bg-primary/10 text-primary font-medium"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              <span className="ml-3">{item.icon}</span>
+              {item.title}
+            </Link>
+          ))}
+        </nav>
+
+        {/* Support Section */}
+        <div className="mt-8 pt-6 border-t border-border">
+          <Link
+            href="/support"
+            className={cn(
+              "flex items-center px-4 py-3 rounded-md text-sm transition-colors",
+              "text-muted-foreground hover:bg-muted hover:text-foreground"
+            )}
+          >
+            <span className="ml-3">
+              <HelpCircle className="w-5 h-5" />
+            </span>
+            پشتیبانی و راهنما
+          </Link>
+        </div>
+
+        {/* Gold Price Card */}
+        <Card className="mt-6 bg-card/50 border-border">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">قیمت لحظه‌ای طلا</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-center justify-between">
+              <div className="text-lg font-bold">۲۵,۸۳۰,۰۰۰</div>
+              <Badge variant="success" className="text-xs">
+                ۱.۲۴٪
+              </Badge>
+            </div>
+            <div className="text-xs text-muted-foreground mt-2 flex items-center justify-between">
+              <span>بروزرسانی: چند لحظه پیش</span>
+              <Button variant="ghost" size="icon" className="h-6 w-6">
+                <ExternalLink className="h-3 w-3" />
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </aside>
+  );
+} 
