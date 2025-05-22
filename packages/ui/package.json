@@ -26,7 +26,7 @@
     "@types/react-dom": "^18.2.7",
     "@repo/eslint-config": "workspace:*",
     "react": "^18.2.0",
-    "@repo/typescript-config": "workspace:*",
+    "@melligold/typescript-config": "workspace:*",
     "typescript": "^5.2.2"
   },
   "dependencies": {

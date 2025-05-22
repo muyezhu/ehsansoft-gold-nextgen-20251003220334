@@ -1,39 +1,27 @@
-import { getAdminAccessToken } from '@/lib/auth';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
+import { validateAdminAccess } from '@/lib/api/admin-auth';
+import { cookies } from 'next/headers';
 
-export async function GET(req: NextRequest) {
+// In production, this would be stored in a database
+// For this demo, we're using an in-memory object
+let tradingStatus = {
+  is_paused: false,
+  paused_at: null as string | null,
+  paused_by: null as string | null,
+  reason: null as string | null,
+  auto_resume_at: null as string | null,
+  restriction_level: 'full',
+  max_order_amount: null as number | null
+};
+
+// GET endpoint - Fetch current trading status
+export async function GET() {
   try {
-    // Get admin access token for API request
-    const token = await getAdminAccessToken();
+    // Check admin authentication
+    const authResponse = await validateAdminAccess();
+    if (authResponse) return authResponse;
     
-    if (!token) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
-    
-    // Call backend API
-    const response = await fetch(`${process.env.API_BASE_URL}/api/v1/admin/trading/status`, {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      }
-    });
-    
-    // Check for errors
-    if (!response.ok) {
-      return NextResponse.json(
-        { error: 'Failed to fetch trading status' },
-        { status: response.status }
-      );
-    }
-    
-    // Get response data
-    const data = await response.json();
-    
-    // Return data
-    return NextResponse.json(data);
+    return NextResponse.json(tradingStatus);
   } catch (error) {
     console.error('Error fetching trading status:', error);
     return NextResponse.json(
@@ -43,45 +31,61 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+// POST endpoint - Update trading status
+export async function POST(request: Request) {
   try {
-    // Get admin access token for API request
-    const token = await getAdminAccessToken();
-    
-    if (!token) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
+    // Check admin authentication
+    const authResponse = await validateAdminAccess();
+    if (authResponse) return authResponse;
     
     // Get request data
-    const requestData = await req.json();
+    const data = await request.json();
     
-    // Call backend API
-    const response = await fetch(`${process.env.API_BASE_URL}/api/v1/admin/trading/status`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(requestData)
-    });
+    // Update trading status
+    const now = new Date();
     
-    // Check for errors
-    if (!response.ok) {
-      const errorData = await response.json();
-      return NextResponse.json(
-        { error: errorData.detail || 'Failed to update trading status' },
-        { status: response.status }
-      );
+    // Get admin info from cookies for attribution
+    const cookieStore = cookies();
+    const adminEmail = cookieStore.get('admin_email')?.value || 'admin';
+    
+    // If pausing trading
+    if (data.is_paused && !tradingStatus.is_paused) {
+      tradingStatus = {
+        is_paused: true,
+        paused_at: now.toISOString(),
+        paused_by: adminEmail,
+        reason: data.reason || 'No reason provided',
+        auto_resume_at: data.auto_resume_at || null,
+        restriction_level: data.restriction_level || 'full',
+        max_order_amount: data.restriction_level === 'amount_limited' ? data.max_order_amount : null
+      };
+    }
+    // If resuming trading
+    else if (!data.is_paused && tradingStatus.is_paused) {
+      tradingStatus = {
+        is_paused: false,
+        paused_at: null,
+        paused_by: null,
+        reason: null,
+        auto_resume_at: null,
+        restriction_level: 'full',
+        max_order_amount: null
+      };
+    }
+    // Just updating the existing pause settings
+    else if (data.is_paused && tradingStatus.is_paused) {
+      tradingStatus = {
+        ...tradingStatus,
+        reason: data.reason || tradingStatus.reason,
+        auto_resume_at: data.auto_resume_at || tradingStatus.auto_resume_at,
+        restriction_level: data.restriction_level || tradingStatus.restriction_level,
+        max_order_amount: data.restriction_level === 'amount_limited' ? 
+          data.max_order_amount : 
+          null
+      };
     }
     
-    // Get response data
-    const data = await response.json();
-    
-    // Return data
-    return NextResponse.json(data);
+    return NextResponse.json(tradingStatus);
   } catch (error) {
     console.error('Error updating trading status:', error);
     return NextResponse.json(

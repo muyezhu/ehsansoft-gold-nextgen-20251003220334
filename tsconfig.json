@@ -3,7 +3,9 @@
       "baseUrl": ".",
       "paths": {
         "@/*": ["./*"]
-      }
+      },
+      "downlevelIteration": true,
+      "target": "es2018"
     }
   }
   

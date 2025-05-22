@@ -26,7 +26,17 @@ export type WidgetType =
   | 'news'
   | 'notifications'
   | 'favorites'
-  | 'chart';
+  | 'chart'
+  | 'goldChart'
+  | 'irtWallet'
+  | 'goldWallet'
+  | 'portfolioChart'
+  | 'recentTransactions'
+  | 'quickActions'
+  | 'activeOrders'
+  | 'rewards'
+  | 'walletSummary'
+  | 'priceChart';
 
 // Context interface
 interface DashboardContextValue {
@@ -113,6 +123,81 @@ export const WIDGET_TEMPLATES: Record<WidgetType, Omit<WidgetConfig, 'id' | 'pos
   'chart': {
     type: 'chart',
     title: 'نمودار',
+    size: 'large',
+    settings: {
+      symbol: 'XAU/USD',
+      period: '1d',
+      indicators: ['ma', 'volume'],
+    },
+  },
+  // New widget types
+  'goldChart': {
+    type: 'goldChart',
+    title: 'روند قیمت طلا',
+    size: 'large',
+    settings: {
+      period: 'day',
+    },
+  },
+  'irtWallet': {
+    type: 'irtWallet',
+    title: 'موجودی ریالی',
+    size: 'small',
+    settings: {},
+  },
+  'goldWallet': {
+    type: 'goldWallet',
+    title: 'موجودی طلا',
+    size: 'small',
+    settings: {},
+  },
+  'portfolioChart': {
+    type: 'portfolioChart',
+    title: 'ارزش سبد دارایی',
+    size: 'medium',
+    settings: {
+      period: '1m',
+    },
+  },
+  'recentTransactions': {
+    type: 'recentTransactions',
+    title: 'تراکنش‌های اخیر',
+    size: 'medium',
+    settings: {
+      pageSize: 5,
+      showStatus: true,
+      showRefresh: true,
+    },
+  },
+  'quickActions': {
+    type: 'quickActions',
+    title: 'دسترسی سریع',
+    size: 'small',
+    settings: {
+      actions: ['buy', 'sell', 'deposit', 'withdraw'],
+    },
+  },
+  'activeOrders': {
+    type: 'activeOrders',
+    title: 'سفارشات فعال',
+    size: 'medium',
+    settings: {},
+  },
+  'rewards': {
+    type: 'rewards',
+    title: 'امتیازات',
+    size: 'small',
+    settings: {},
+  },
+  'walletSummary': {
+    type: 'walletSummary',
+    title: 'خلاصه موجودی',
+    size: 'medium',
+    settings: {},
+  },
+  'priceChart': {
+    type: 'priceChart',
+    title: 'نمودار قیمت',
     size: 'large',
     settings: {
       symbol: 'XAU/USD',

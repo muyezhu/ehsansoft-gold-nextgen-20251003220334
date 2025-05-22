@@ -1,20 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { 
-  LineChart, 
-  Line, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
-  ResponsiveContainer,
-  Legend
-} from 'recharts';
 import { Card, CardContent } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { WidgetConfig } from '@/lib/dashboard/dashboard-context';
+import { DynamicLineChart } from '@/lib/dynamic-components';
 
 interface PriceChartWidgetProps {
   widget: WidgetConfig;
@@ -35,7 +26,7 @@ const generateData = (days: number) => {
     
     data.push({
       date: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-      price: basePrice + randomFactor,
+      value: basePrice + randomFactor,
     });
   }
   
@@ -88,59 +79,28 @@ export function PriceChartWidget({ widget }: PriceChartWidgetProps) {
         </Tabs>
       </div>
       
-      <div className="h-[160px] w-full">
-        <ResponsiveContainer width="100%" height="100%">
-          <LineChart
-            data={data}
-            margin={{ top: 5, right: 5, left: 5, bottom: 5 }}
-          >
-            <CartesianGrid strokeDasharray="3 3" stroke="#444" opacity={0.1} />
-            <XAxis 
-              dataKey="date" 
-              tick={{ fontSize: 10 }}
-              tickLine={{ stroke: '#888' }}
-              axisLine={{ stroke: '#888' }}
-            />
-            <YAxis 
-              tick={{ fontSize: 10 }}
-              tickFormatter={(value) => `$${value}`}
-              tickLine={{ stroke: '#888' }}
-              axisLine={{ stroke: '#888' }}
-              width={50}
-            />
-            <Tooltip 
-              formatter={(value) => [`$${value}`, 'Price']}
-              labelFormatter={(label) => `Date: ${label}`}
-              contentStyle={{ 
-                backgroundColor: 'rgba(0, 0, 0, 0.7)', 
-                border: 'none', 
-                borderRadius: '4px',
-                color: 'white' 
-              }}
-            />
-            <Line 
-              type="monotone" 
-              dataKey="price" 
-              stroke="#f59e0b" 
-              dot={false} 
-              strokeWidth={2}
-              activeDot={{ r: 4 }}
-            />
-          </LineChart>
-        </ResponsiveContainer>
+      <div className="h-[200px] w-full">
+        <DynamicLineChart 
+          data={data}
+          height={200}
+          width="100%"
+          lineColor="#f59e0b"
+          fillColor="rgba(245, 158, 11, 0.1)"
+          tooltipFormatter={(value) => `$${value.toFixed(2)}`}
+        />
       </div>
       
       <div className="flex justify-between items-center pt-2 border-t border-border">
         <div>
           <div className="text-xs text-muted-foreground">Current</div>
-          <div className="text-md font-bold">${data.length > 0 ? data[data.length - 1].price.toFixed(2) : '0.00'}</div>
+          <div className="text-md font-bold">${data.length > 0 ? data[data.length - 1].value.toFixed(2) : '0.00'}</div>
         </div>
         <div>
           <div className="text-xs text-muted-foreground">Change</div>
           {data.length > 1 && (
-            <div className={`text-md font-bold ${(data[data.length - 1].price - data[0].price) >= 0 ? 'text-green-500' : 'text-red-500'}`}>
-              {((data[data.length - 1].price - data[0].price) >= 0 ? '+' : '')}{(data[data.length - 1].price - data[0].price).toFixed(2)} 
-              ({((data[data.length - 1].price - data[0].price) / data[0].price * 100).toFixed(2)}%)
+            <div className={`text-md font-bold ${(data[data.length - 1].value - data[0].value) >= 0 ? 'text-green-500' : 'text-red-500'}`}>
+              {((data[data.length - 1].value - data[0].value) >= 0 ? '+' : '')}{(data[data.length - 1].value - data[0].value).toFixed(2)} 
+              ({((data[data.length - 1].value - data[0].value) / data[0].value * 100).toFixed(2)}%)
             </div>
           )}
         </div>

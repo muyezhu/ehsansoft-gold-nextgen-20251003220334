@@ -28,15 +28,20 @@ export function AnalyticsWidget({ className = '' }: AnalyticsWidgetProps) {
     async function fetchAnalyticsData() {
       setLoading(true);
       try {
-        // In a real implementation, we would fetch from an API
-        // const response = await fetch(`/api/admin/analytics?tab=${currentTab}&range=${timeRange}`);
-        // const data = await response.json();
+        // Use our real API endpoint instead of mock data
+        const response = await fetch(`/api/admin/analytics?tab=${currentTab}&range=${timeRange}`);
         
-        // Mock data based on tab and time range
-        const data = generateMockAnalyticsData(currentTab, timeRange);
-        setAnalyticsData(data);
+        if (!response.ok) {
+          throw new Error(`Failed to fetch analytics data: ${response.status}`);
+        }
+        
+        const data = await response.json();
+        setAnalyticsData(data.data);
       } catch (error) {
         console.error('Error fetching analytics data:', error);
+        // Fallback to mock data in case of API failure
+        const fallbackData = generateMockAnalyticsData(currentTab, timeRange);
+        setAnalyticsData(fallbackData);
       } finally {
         setLoading(false);
       }

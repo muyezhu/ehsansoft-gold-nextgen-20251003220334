@@ -1,211 +1,167 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  LineChart, 
-  Line, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
-  ResponsiveContainer,
-  Legend
-} from 'recharts';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { WidgetConfig } from '@/lib/dashboard/dashboard-context';
 import { useWebSocket } from '@/hooks/useWebSocket';
+import { DynamicPriceChart } from '@/lib/dynamic-components';
 
 interface PortfolioChartWidgetProps {
   widget: WidgetConfig;
 }
 
-interface PortfolioDataPoint {
-  date: string;
-  value: number;
-  gold: number;
-  fiat: number;
-  crypto?: number;
-}
+// Mock portfolio history data generation
+const generatePortfolioHistory = (days: number) => {
+  const data = [];
+  const today = new Date();
+  
+  // Base values
+  let baseValue = 120000000; // 120 million Toman
+  let goldValue = baseValue * 0.7; // 70% gold
+  let fiatValue = baseValue * 0.3; // 30% cash
+  let cryptoValue = days > 60 ? baseValue * 0.1 : 0; // Only include crypto for longer timeframes
+  
+  for (let i = days; i >= 0; i--) {
+    const date = new Date(today);
+    date.setDate(date.getDate() - i);
+    
+    // Add some random fluctuation
+    const fluctuation = Math.sin(i / 10) * 0.05 + (Math.random() * 0.04 - 0.02);
+    const dayFactor = 1 + fluctuation;
+    
+    // Update base values with daily fluctuation
+    baseValue *= dayFactor;
+    goldValue *= 1 + (fluctuation * 1.2); // Gold is more volatile
+    fiatValue *= 1 + (fluctuation * 0.3); // Cash is more stable
+    
+    if (cryptoValue > 0) {
+      cryptoValue *= 1 + (fluctuation * 2.5); // Crypto is much more volatile
+    }
+    
+    const entry: any = {
+      date: date.toLocaleDateString('fa-IR', { 
+        month: 'short', 
+        day: 'numeric'
+      }),
+      value: Math.round(baseValue),
+      gold: Math.round(goldValue),
+      fiat: Math.round(fiatValue)
+    };
+    
+    if (cryptoValue > 0) {
+      entry.crypto = Math.round(cryptoValue);
+    }
+    
+    data.push(entry);
+  }
+  
+  return data;
+};
 
 export function PortfolioChartWidget({ widget }: PortfolioChartWidgetProps) {
   const [timeframe, setTimeframe] = useState<string>(widget.settings?.period || '1w');
-  const [data, setData] = useState<PortfolioDataPoint[]>([]);
+  const [data, setData] = useState<any[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
   const [currentValue, setCurrentValue] = useState<number>(0);
   const [previousValue, setPreviousValue] = useState<number>(0);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
   
-  // Setup WebSocket connection for real-time updates
-  const wsEndpoint = process.env.NEXT_PUBLIC_WS_ENDPOINT || 'wss://api.melligold.com/ws';
-  const { lastMessage, sendMessage, isConnected } = useWebSocket<{
-    type: string;
-    data: {
-      portfolioValue: number;
-      goldValue: number;
-      fiatValue: number;
-      cryptoValue?: number;
-      timestamp: number;
-    }
-  }>(wsEndpoint, {
-    onOpen: () => {
-      // Subscribe to portfolio updates channel
-      sendMessage({
-        type: 'subscribe',
-        channel: 'portfolio-updates',
-        userId: widget.settings?.userId || 'current' // 'current' will use the logged-in user
-      });
-    }
-  });
-
-  // Handle incoming WebSocket messages
-  useEffect(() => {
-    if (lastMessage?.type === 'portfolio-update') {
-      const newDataPoint: PortfolioDataPoint = {
-        date: new Date(lastMessage.data.timestamp).toLocaleDateString('en-US', { 
-          month: 'short', 
-          day: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit'
-        }),
-        value: lastMessage.data.portfolioValue,
-        gold: lastMessage.data.goldValue,
-        fiat: lastMessage.data.fiatValue,
-        crypto: lastMessage.data.cryptoValue
-      };
-      
-      // Update current value
-      setCurrentValue(lastMessage.data.portfolioValue);
-      
-      // Add new data point (capping at 100 points to prevent too much data)
-      setData(prevData => {
-        const newData = [...prevData, newDataPoint];
-        if (newData.length > 100) {
-          return newData.slice(-100);
-        }
-        return newData;
-      });
-    }
-  }, [lastMessage]);
-
-  // Initial data fetch based on selected timeframe
+  // Optional WebSocket connection for real-time updates
+  const { lastMessage } = useWebSocket('/api/ws/portfolio');
+  
   useEffect(() => {
     async function fetchPortfolioHistory() {
-      setIsLoading(true);
+      setLoading(true);
+      
       try {
-        // Calculate date range based on timeframe
-        const endDate = new Date();
-        const startDate = new Date();
+        // In a real app, we would fetch this from an API
+        // const response = await fetch(`/api/user/portfolio/history?period=${timeframe}`);
+        // const data = await response.json();
+        
+        // For now, just use mock data
+        let days = 7;
         
         switch(timeframe) {
           case '1d':
-            startDate.setDate(endDate.getDate() - 1);
+            days = 1;
             break;
           case '1w':
-            startDate.setDate(endDate.getDate() - 7);
+            days = 7;
             break;
           case '1m':
-            startDate.setMonth(endDate.getMonth() - 1);
+            days = 30;
             break;
           case '3m':
-            startDate.setMonth(endDate.getMonth() - 3);
+            days = 90;
             break;
           case '1y':
-            startDate.setFullYear(endDate.getFullYear() - 1);
+            days = 365;
             break;
           default:
-            startDate.setDate(endDate.getDate() - 7);
+            days = 7;
         }
         
-        // Format dates for API
-        const formattedStartDate = startDate.toISOString().split('T')[0];
-        const formattedEndDate = endDate.toISOString().split('T')[0];
+        const mockData = generatePortfolioHistory(days);
+        setData(mockData);
         
-        // Fetch data from API
-        const response = await fetch(`/api/dashboard/portfolio-history?start=${formattedStartDate}&end=${formattedEndDate}&interval=${timeframe}`);
-        
-        if (!response.ok) {
-          throw new Error('Failed to fetch portfolio history');
-        }
-        
-        const result = await response.json();
-        
-        // Transform data
-        const transformedData: PortfolioDataPoint[] = result.data.map((item: any) => ({
-          date: new Date(item.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-          value: item.portfolioValue,
-          gold: item.goldValue,
-          fiat: item.fiatValue,
-          crypto: item.cryptoValue
-        }));
-        
-        setData(transformedData);
-        
-        // Set current and previous values for calculating change
-        if (transformedData.length > 0) {
-          setCurrentValue(transformedData[transformedData.length - 1].value);
-          setPreviousValue(transformedData[0].value);
+        // Set current and previous values
+        if (mockData.length > 0) {
+          setCurrentValue(mockData[mockData.length - 1].value);
+          setPreviousValue(mockData[0].value);
         }
       } catch (error) {
-        console.error('Error fetching portfolio history:', error);
-        // Use mock data if API fails
-        generateMockData();
+        console.error('Failed to fetch portfolio history:', error);
       } finally {
-        setIsLoading(false);
+        setLoading(false);
       }
     }
     
     fetchPortfolioHistory();
-  }, [timeframe, widget.settings?.period]);
+  }, [timeframe]);
   
-  // Generate mock data for testing or when API fails
-  const generateMockData = () => {
-    let days: number = 7;
-    
-    switch(timeframe) {
-      case '1d': days = 1; break;
-      case '1w': days = 7; break;
-      case '1m': days = 30; break;
-      case '3m': days = 90; break;
-      case '1y': days = 365; break;
-      default: days = 7;
+  // Handle WebSocket updates
+  useEffect(() => {
+    if (lastMessage) {
+      try {
+        const update = JSON.parse(lastMessage.data);
+        
+        if (update.type === 'portfolio_update') {
+          // Update the latest value in the chart
+          if (data.length > 0) {
+            const updatedData = [...data];
+            const lastIndex = updatedData.length - 1;
+            
+            updatedData[lastIndex] = {
+              ...updatedData[lastIndex],
+              value: update.value,
+              gold: update.assets.gold,
+              fiat: update.assets.fiat,
+              crypto: update.assets.crypto
+            };
+            
+            setData(updatedData);
+            setCurrentValue(update.value);
+          }
+        }
+      } catch (error) {
+        console.error('Error processing WebSocket message:', error);
+      }
     }
-    
-    const mockData: PortfolioDataPoint[] = [];
-    const today = new Date();
-    let baseValue = 50000000; // Base value in Tomans
-    
-    for (let i = days; i >= 0; i--) {
-      const date = new Date(today);
-      date.setDate(date.getDate() - i);
-      
-      // Create some realistic fluctuations based on sine wave + random noise
-      const fluctuation = Math.sin(i / 10) * 5000000 + (Math.random() * 2000000 - 1000000);
-      const value = baseValue + fluctuation;
-      
-      // Divide total value into gold and fiat components
-      const goldRatio = 0.6 + (Math.random() * 0.1 - 0.05); // Gold is ~60% of portfolio with slight variations
-      const goldValue = value * goldRatio;
-      const fiatValue = value * (1 - goldRatio);
-      
-      mockData.push({
-        date: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-        value: value,
-        gold: goldValue,
-        fiat: fiatValue
-      });
-      
-      // Slight upward trend for the base value (0.2% daily growth on average)
-      baseValue *= 1.002;
-    }
-    
-    setData(mockData);
-    
-    // Set current and previous values
-    if (mockData.length > 0) {
-      setCurrentValue(mockData[mockData.length - 1].value);
-      setPreviousValue(mockData[0].value);
-    }
-  };
+  }, [lastMessage, data]);
+  
+  // Generate chart data series
+  const chartData = useMemo(() => {
+    return data.map(point => ({
+      date: point.date,
+      value: point.value,
+      price: point.value, // For compatibility with dynamic chart
+      open: point.value * 0.99,
+      close: point.value,
+      high: point.value * 1.02,
+      low: point.value * 0.98,
+      volume: point.value * 0.1
+    }));
+  }, [data]);
   
   // Calculate price change
   const change = useMemo(() => {
@@ -244,84 +200,28 @@ export function PortfolioChartWidget({ widget }: PortfolioChartWidgetProps) {
         </Tabs>
       </div>
       
-      {isLoading ? (
+      {loading ? (
         <div className="h-[200px] w-full flex items-center justify-center">
           <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-primary"></div>
         </div>
       ) : (
         <div className="h-[200px] w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart
-              data={data}
-              margin={{ top: 5, right: 5, left: 5, bottom: 5 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="#444" opacity={0.1} />
-              <XAxis 
-                dataKey="date" 
-                tick={{ fontSize: 10 }}
-                tickLine={{ stroke: '#888' }}
-                axisLine={{ stroke: '#888' }}
-              />
-              <YAxis 
-                tick={{ fontSize: 10 }}
-                tickFormatter={(value) => `${Math.round(value / 1000000)}M`}
-                tickLine={{ stroke: '#888' }}
-                axisLine={{ stroke: '#888' }}
-                width={50}
-              />
-              <Tooltip 
-                formatter={(value: number) => [formatCurrency(value), 'ارزش']}
-                labelFormatter={(label) => `تاریخ: ${label}`}
-                contentStyle={{ 
-                  backgroundColor: 'rgba(0, 0, 0, 0.7)', 
-                  border: 'none', 
-                  borderRadius: '4px',
-                  color: 'white',
-                  textAlign: 'right',
-                  direction: 'rtl'
-                }}
-              />
-              <Legend />
-              <Line 
-                type="monotone" 
-                dataKey="value" 
-                name="کل دارایی"
-                stroke="#10b981" 
-                dot={false} 
-                strokeWidth={2}
-                activeDot={{ r: 4 }}
-              />
-              <Line 
-                type="monotone" 
-                dataKey="gold" 
-                name="طلا"
-                stroke="#f59e0b" 
-                dot={false} 
-                strokeWidth={1.5}
-                activeDot={{ r: 3 }}
-              />
-              <Line 
-                type="monotone" 
-                dataKey="fiat" 
-                name="پول نقد"
-                stroke="#3b82f6" 
-                dot={false} 
-                strokeWidth={1.5}
-                activeDot={{ r: 3 }}
-              />
-              {data[0]?.crypto && (
-                <Line 
-                  type="monotone" 
-                  dataKey="crypto" 
-                  name="ارز دیجیتال"
-                  stroke="#8b5cf6" 
-                  dot={false} 
-                  strokeWidth={1.5}
-                  activeDot={{ r: 3 }}
-                />
-              )}
-            </LineChart>
-          </ResponsiveContainer>
+          <DynamicPriceChart
+            data={chartData}
+            title=""
+            height={200}
+            width="100%"
+            showVolume={false}
+            showLegend={false}
+            currencySymbol="تومان"
+            colorScheme={{
+              up: '#10b981',
+              down: '#ef4444',
+              primary: '#10b981',
+              grid: '#374151',
+              tooltip: '#fff'
+            }}
+          />
         </div>
       )}
       

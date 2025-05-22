@@ -18,18 +18,51 @@ export default defineConfig({
     video: 'on-first-retry',
   },
   projects: [
+    // Setup project for authentication
+    {
+      name: 'setup',
+      testMatch: /.*\.setup\.ts/,
+    },
+    
+    // Anonymous user projects
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
+      dependencies: [],
     },
     {
       name: 'firefox',
       use: { ...devices['Desktop Firefox'] },
+      dependencies: [],
     },
     {
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
+      dependencies: [],
     },
+
+    // Authenticated regular user projects  
+    {
+      name: 'authenticated-user',
+      testMatch: /.*user.*\.spec\.ts/,
+      use: { 
+        ...devices['Desktop Chrome'],
+        storageState: './playwright/.auth/user.json',
+      },
+      dependencies: ['setup'],
+    },
+
+    // Authenticated admin user projects
+    {
+      name: 'authenticated-admin',
+      testMatch: /.*admin.*\.spec\.ts/,
+      use: { 
+        ...devices['Desktop Chrome'],
+        storageState: './playwright/.auth/admin.json',
+      },
+      dependencies: ['setup'],
+    },
+
     /* Mobile viewports */
     {
       name: 'iPhone SE',

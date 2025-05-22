@@ -10,12 +10,18 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
-    "migrate-src": "node scripts/migrate-src-to-app.js"
+    "migrate-src": "node scripts/migrate-src-to-app.js",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:debug": "playwright test --debug",
+    "test:e2e:user": "playwright test --grep user",
+    "test:e2e:admin": "playwright test --grep admin"
   },
   "dependencies": {
     "@auth0/auth0-react": "^2.3.0",
     "@auth0/nextjs-auth0": "^4.4.2",
     "@heroicons/react": "^2.2.0",
+    "@melligold/typescript-config": "workspace:*",
     "@radix-ui/react-accordion": "^1.2.10",
     "@radix-ui/react-avatar": "^1.1.9",
     "@radix-ui/react-checkbox": "^1.3.1",
@@ -46,6 +52,7 @@
     "critters": "^0.0.23",
     "i18next": "^25.1.2",
     "i18next-resources-to-backend": "^1.2.1",
+    "jose": "^6.0.11",
     "lowlight": "^3.3.0",
     "lucide-react": "^0.290.0",
     "marked": "^15.0.11",

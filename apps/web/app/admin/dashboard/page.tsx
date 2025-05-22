@@ -106,21 +106,25 @@ export default function AdminDashboardPage() {
 
   const fetchDashboardStats = async () => {
     try {
-      // In a real implementation, this would be an API call
-      // const response = await fetch('/api/admin/dashboard/stats');
-      // const data = await response.json();
+      setLoading(true);
+      // Use the API endpoint we created instead of mock data
+      const response = await fetch('/api/admin/dashboard/stats');
       
-      // For now, using mock data
-      setTimeout(() => {
-        setStats({
-          totalUsers: 1248,
-          activeUsers: 723,
-          totalOrders: 542,
-          pendingKyc: 15,
-          revenueToday: 156780000, // in Rials
-          activeAlerts: 3
-        });
-      }, 1000);
+      if (!response.ok) {
+        throw new Error(`API request failed with status ${response.status}`);
+      }
+      
+      const data = await response.json();
+      
+      // Update stats with the data from API
+      setStats({
+        totalUsers: data.totalUsers || 0,
+        activeUsers: data.activeUsers || 0,
+        totalOrders: data.totalOrders || 0,
+        pendingKyc: data.pendingKyc || 0,
+        revenueToday: data.revenueToday || 0,
+        activeAlerts: data.systemAlerts || 0
+      });
     } catch (error) {
       console.error('Error fetching dashboard stats:', error);
       toast({
@@ -128,6 +132,18 @@ export default function AdminDashboardPage() {
         description: "Failed to load dashboard statistics",
         variant: "destructive"
       });
+      
+      // Set default values in case of error
+      setStats({
+        totalUsers: 0,
+        activeUsers: 0,
+        totalOrders: 0,
+        pendingKyc: 0,
+        revenueToday: 0,
+        activeAlerts: 0
+      });
+    } finally {
+      setLoading(false);
     }
   };
 

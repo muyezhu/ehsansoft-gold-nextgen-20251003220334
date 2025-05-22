@@ -1,108 +1,112 @@
 import { NextResponse } from 'next/server';
 
-// GET /api/notifications - Fetch user notifications for dashboard
+// Sample notification data for demo purposes
+const mockNotifications = [
+  {
+    id: 'notif-1',
+    title: 'تغییر قیمت طلا',
+    message: 'قیمت طلا به بالاترین حد در هفته اخیر رسید',
+    isRead: false,
+    date: '۱۴۰۳/۰۲/۱۵'
+  },
+  {
+    id: 'notif-2',
+    title: 'سفارش شما انجام شد',
+    message: 'خرید ۰.۵ گرم طلا با موفقیت انجام شد',
+    isRead: true,
+    date: '۱۴۰۳/۰۲/۱۴'
+  },
+  {
+    id: 'notif-3',
+    title: 'افزایش موجودی',
+    message: 'مبلغ ۱,۰۰۰,۰۰۰ تومان به کیف پول شما واریز شد',
+    isRead: false,
+    date: '۱۴۰۳/۰۲/۱۲'
+  },
+  {
+    id: 'notif-4',
+    title: 'تغییر رمز عبور',
+    message: 'رمز عبور شما با موفقیت تغییر کرد',
+    isRead: true,
+    date: '۱۴۰۳/۰۲/۰۸'
+  },
+  {
+    id: 'notif-5',
+    title: 'ورود به حساب کاربری',
+    message: 'ورود جدید به حساب کاربری شما از دستگاه جدید',
+    isRead: false,
+    date: '۱۴۰۳/۰۲/۰۷'
+  },
+  {
+    id: 'notif-6',
+    title: 'به روزرسانی سیستم',
+    message: 'سیستم برای به روزرسانی به مدت ۳۰ دقیقه در دسترس نخواهد بود',
+    isRead: true,
+    date: '۱۴۰۳/۰۲/۰۵'
+  },
+  {
+    id: 'notif-7',
+    title: 'تأیید احراز هویت',
+    message: 'احراز هویت شما با موفقیت تأیید شد',
+    isRead: true,
+    date: '۱۴۰۳/۰۲/۰۲'
+  }
+];
+
+// GET method to fetch notifications
 export async function GET(request: Request) {
-  try {    
-    // Parse query parameters
+  try {
     const { searchParams } = new URL(request.url);
-    const filter = searchParams.get('filter') || 'all'; // 'all', 'unread'
+    const filter = searchParams.get('filter') || 'all';
     const limit = parseInt(searchParams.get('limit') || '10', 10);
     
-    // In a real application, this would fetch from a database
-    // For now, generate mock notifications
-    const mockNotifications = getMockNotifications();
-    
-    // Apply filters
+    // Filter notifications based on the filter parameter
     let filteredNotifications = [...mockNotifications];
     if (filter === 'unread') {
-      filteredNotifications = filteredNotifications.filter(n => !n.isRead);
+      filteredNotifications = filteredNotifications.filter(notification => !notification.isRead);
     }
     
-    // Apply limit
-    filteredNotifications = filteredNotifications.slice(0, limit);
+    // Apply pagination
+    const paginatedNotifications = filteredNotifications.slice(0, limit);
     
     return NextResponse.json({
       success: true,
-      data: filteredNotifications,
-      total: mockNotifications.length,
-      unreadCount: mockNotifications.filter(n => !n.isRead).length
+      data: paginatedNotifications,
+      total: filteredNotifications.length
     });
-    
   } catch (error) {
     console.error('Error fetching notifications:', error);
-    return NextResponse.json({ error: 'Failed to fetch notifications' }, { status: 500 });
+    return NextResponse.json(
+      { success: false, error: 'Failed to fetch notifications' },
+      { status: 500 }
+    );
   }
 }
 
-// POST /api/notifications/read - Mark notification(s) as read
+// POST method to mark a notification as read
 export async function POST(request: Request) {
   try {
-    const data = await request.json();
-    const { id, all = false } = data;
+    const { id } = await request.json();
+    
+    if (!id) {
+      return NextResponse.json(
+        { success: false, error: 'Notification ID is required' },
+        { status: 400 }
+      );
+    }
     
     // In a real application, this would update the database
-    // For demo purposes, we'll just return a success response
+    // For demo purposes, we'll just return success
     
     return NextResponse.json({
       success: true,
-      message: all 
-        ? 'All notifications marked as read' 
-        : `Notification ${id} marked as read`
+      message: 'Notification marked as read'
     });
-    
   } catch (error) {
-    console.error('Error updating notifications:', error);
-    return NextResponse.json({ error: 'Failed to update notifications' }, { status: 500 });
+    console.error('Error marking notification as read:', error);
+    return NextResponse.json(
+      { success: false, error: 'Failed to mark notification as read' },
+      { status: 500 }
+    );
   }
-}
-
-// Helper function to generate mock notifications
-function getMockNotifications() {
-  return [
-    {
-      id: '1',
-      title: 'سپرده ریالی شما واریز شد',
-      message: 'مبلغ ۱۰,۰۰۰,۰۰۰ ریال به کیف پول شما واریز شد',
-      type: 'success',
-      date: '۵ دقیقه پیش',
-      timestamp: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-      isRead: false
-    },
-    {
-      id: '2',
-      title: 'قیمت طلا افزایش یافت',
-      message: 'قیمت طلا در ۲۴ ساعت گذشته ۳.۸٪ افزایش یافته است',
-      type: 'info',
-      date: '۲ ساعت پیش',
-      timestamp: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-      isRead: false
-    },
-    {
-      id: '3',
-      title: 'سفارش شما در حال پردازش است',
-      message: 'سفارش خرید شما با کد TGP-12345 در حال پردازش است',
-      type: 'info',
-      date: '۵ ساعت پیش',
-      timestamp: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString(),
-      isRead: true
-    },
-    {
-      id: '4',
-      title: 'کارمزد تراکنش',
-      message: 'کارمزد تراکنش اخیر شما محاسبه و کسر گردید',
-      type: 'info',
-      date: 'دیروز',
-      timestamp: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
-      isRead: true
-    },
-    {
-      id: '5',
-      title: 'هشدار امنیتی',
-      message: 'ورود به حساب کاربری شما از یک دستگاه جدید انجام شد',
-      type: 'warning',
-      date: '۲ روز پیش',
-      timestamp: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-      isRead: true
-    }
-  ];
 } 

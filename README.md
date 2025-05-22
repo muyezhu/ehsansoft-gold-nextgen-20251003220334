@@ -32,6 +32,40 @@ MelliGold NextGen is a comprehensive platform featuring:
 - Error handling with graceful degradation
 - Authentication integration
 
+## Testing
+
+### End-to-End Testing
+The project includes comprehensive end-to-end tests using Playwright. These tests cover critical user flows such as:
+
+- User dashboard functionality
+- Admin dashboard and management tools
+- Trading operations
+- Wallet interactions
+- Authentication flows
+
+To run the E2E tests:
+
+```bash
+# For Linux/Mac
+cd apps/web && ./playwright/run-tests.sh
+
+# For Windows
+cd apps/web && .\playwright\run-tests.ps1
+```
+
+Alternatively, you can use the npm scripts:
+
+```bash
+cd apps/web
+pnpm test:e2e          # Run all tests
+pnpm test:e2e:ui       # Run with UI mode
+pnpm test:e2e:debug    # Run with debug mode
+pnpm test:e2e:user     # Run only user tests
+pnpm test:e2e:admin    # Run only admin tests
+```
+
+See [apps/web/playwright/README.md](apps/web/playwright/README.md) for more details about the testing approach.
+
 ## Enhanced Components
 
 ### Widget Management

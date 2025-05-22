@@ -1,46 +1,22 @@
-import { getSession } from '@auth0/nextjs-auth0/server';
+import { Auth0Client } from "@auth0/nextjs-auth0/server";
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
 // Create Auth0 client for Edge runtime
+export const auth0Client = new Auth0Client();
+
 export const auth0 = {
   // Middleware function to handle authentication
   middleware: async (request: NextRequest) => {
-    try {
-      // Check for authentication cookie
-      const cookie = request.cookies.get('appSession');
-      
-      // If no authentication cookie, continue (auth will be checked by the API)
-      if (!cookie) {
-        return NextResponse.next();
-      }
-      
-      return NextResponse.next();
-    } catch (error) {
-      console.error('Auth0 middleware error:', error);
-      return NextResponse.next();
-    }
+    return await auth0Client.middleware(request);
   },
   
-  // Get session function
-  getSession: async (request: NextRequest) => {
-    try {
-      // For Edge runtime, we need to manually handle this
-      // This is a simplified version - in production you might want to 
-      // implement proper session validation
-      const cookie = request.cookies.get('appSession');
-      
-      if (!cookie) {
-        return null;
-      }
-      
-      // In a real implementation, you would validate the session
-      // For now, we'll just check if the cookie exists
-      return { user: { email_verified: false } };
-    } catch (error) {
-      console.error('Error getting session:', error);
-      return null;
+  // Get the current session
+  getSession: async (req?: NextRequest) => {
+    if (req) {
+      return await auth0Client.getSession(req);
     }
+    return await auth0Client.getSession();
   },
   
   // Configuration values (for reference)

@@ -1,0 +1,17 @@
+<svg width="100%" height="100%" viewBox="0 0 800 600" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linejoin:round;stroke-miterlimit:2;">
+  <rect x="0" y="0" width="800" height="600" style="fill:#f3f4f6;"/>
+  <g transform="matrix(1,0,0,1,400,300)">
+    <g transform="matrix(1,0,0,1,-50,-50)">
+      <path d="M100,0C100,27.596 77.596,50 50,50C22.404,50 0,27.596 0,0C0,-27.596 22.404,-50 50,-50C77.596,-50 100,-27.596 100,0Z" style="fill:#e5e7eb;"/>
+    </g>
+    <g transform="matrix(1,0,0,1,-25,15)">
+      <path d="M50,0C50,13.798 38.798,25 25,25C11.202,25 0,13.798 0,0C0,-13.798 11.202,-25 25,-25C38.798,-25 50,-13.798 50,0Z" style="fill:#d1d5db;"/>
+    </g>
+    <g transform="matrix(1,0,0,1,-90,50)">
+      <rect x="0" y="0" width="180" height="15" style="fill:#e5e7eb;"/>
+    </g>
+    <g transform="matrix(1,0,0,1,-70,80)">
+      <rect x="0" y="0" width="140" height="10" style="fill:#e5e7eb;"/>
+    </g>
+  </g>
+</svg> 

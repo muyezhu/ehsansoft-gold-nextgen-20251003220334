@@ -1,145 +1,91 @@
-# MelliGold NextGen E2E Tests with Playwright
+# E2E Testing with Playwright
 
-This directory contains end-to-end tests using Playwright for the MelliGold NextGen web application. These tests simulate real user interactions across different browsers and devices.
+This document describes the E2E testing approach for the MelliGold NextGen platform.
 
-## Test Structure
+## Overview
 
-```
-playwright/
-├── e2e/                       # E2E test scenarios
-│   ├── auth-flow.spec.ts      # Authentication flows (login/logout)
-│   ├── dashboard.spec.ts      # Dashboard tests (not yet implemented)
-│   ├── trading.spec.ts        # Trading flows (not yet implemented)
-│   └── wallet.spec.ts         # Wallet operations (not yet implemented)
-├── mobile.spec.ts             # Mobile-specific tests for iPhone SE and Pixel 7
-├── utils/                     # Utilities and helper functions
-└── README.md                  # This file
-```
+We use Playwright for end-to-end testing of the web application. The tests are organized as follows:
+
+- `test-helpers/` - Contains helper functions and authentication setup
+- `e2e/` - Contains the actual E2E test specifications
+
+## Authentication
+
+We use pre-authenticated contexts for tests that require authentication:
+
+- **User Authentication**: Tests that require a logged-in regular user
+- **Admin Authentication**: Tests that require admin privileges
+
+The authentication setup is done in `test-helpers/auth.setup.ts`, which creates authenticated contexts for both user types.
 
 ## Test Categories
 
-### Desktop E2E Tests
+### User Dashboard Tests
 
-The tests in the `e2e/` directory simulate user flows on desktop browsers. They cover key application functionalities like:
+File: `e2e/user-dashboard.spec.ts`
 
-- Authentication (login/logout)
-- Dashboard interactions
-- Trading operations
-- Wallet management
+These tests verify the user dashboard functionality:
+- Wallet balances display
+- Transaction history
+- Trading functionality
+- Notification system
+- Gold price chart
 
-### Mobile Tests
+### Admin Dashboard Tests
 
-Mobile-specific tests in `mobile.spec.ts` verify that the application works correctly on mobile devices:
+File: `e2e/admin-dashboard.spec.ts`
 
-- iPhone SE (375×667px)
-- Pixel 7 (412×915px)
+These tests verify the admin dashboard functionality:
+- Dashboard statistics
+- User management
+- KYC approval
+- System status
 
-These tests focus on the complete flow of signing in, placing a trade, and verifying the confirmation toast.
+## Running Tests
 
-## Running the Tests
-
-### Prerequisites
-
-First, install the dependencies:
-
-```bash
-pnpm install
-```
-
-Then install the Playwright browsers:
+From the `apps/web` directory:
 
 ```bash
-npx playwright install
+# Run all tests
+pnpm test:e2e
+
+# Run with UI mode
+pnpm test:e2e:ui
+
+# Run with debug mode
+pnpm test:e2e:debug
+
+# Run only user tests
+pnpm test:e2e:user
+
+# Run only admin tests
+pnpm test:e2e:admin
 ```
 
-### Starting the Application
+## API Mocking
 
-Make sure the application is running or allow Playwright to start it (configured in playwright.config.ts):
+The tests use Playwright's API mocking capabilities to simulate backend responses. This allows us to:
 
-```bash
-pnpm dev
-```
+1. Test the frontend in isolation
+2. Simulate various response scenarios (success, errors, etc.)
+3. Avoid dependency on a running backend service
 
-### Running All Tests
+## Visual Testing
 
-To run all tests across all configured browsers:
+Screenshots are captured automatically on test failures. These can be found in the test reports.
 
-```bash
-npx playwright test
-```
+## CI Integration
 
-### Running Specific Test Files
+The tests are run in CI using GitHub Actions. The workflow is configured to:
 
-To run a specific test file:
-
-```bash
-npx playwright test e2e/auth-flow.spec.ts
-```
-
-To run the mobile tests only:
-
-```bash
-npx playwright test mobile.spec.ts
-```
-
-### Running on Specific Browsers
-
-To run tests only on Chromium:
-
-```bash
-npx playwright test --project=chromium
-```
-
-To run tests only on the iPhone SE configuration:
-
-```bash
-npx playwright test --project="iPhone SE"
-```
-
-### Running in UI Mode
-
-For easier debugging and development, use UI mode:
-
-```bash
-npx playwright test --ui
-```
-
-### Generating and Viewing Reports
-
-Playwright automatically generates an HTML report after test runs. To view it:
-
-```bash
-npx playwright show-report
-```
-
-## Test Debugging
-
-To debug tests, you can run them in headed mode:
-
-```bash
-npx playwright test --headed
-```
-
-To pause the test execution at a specific point:
-
-```typescript
-// In your test file
-await page.pause();
-```
+1. Start the development server
+2. Run the tests
+3. Generate and publish test reports
 
 ## Best Practices
 
-When writing Playwright tests, follow these guidelines:
-
-1. Use page objects or helper functions for common operations
-2. Keep test steps clear and maintainable
-3. Add proper assertions at key points
-4. Make tests independent and isolated
-5. Use data attributes for more stable selectors
-6. Take screenshots at important test stages
-7. Handle authentication efficiently using storage state when possible
-8. Mock external services and API responses
-
-## Continuous Integration
-
-These tests run in the CI pipeline using GitHub Actions. All tests must pass before code can be merged to main branches. 
+1. Keep tests independent - each test should be able to run on its own
+2. Use descriptive test names that explain what's being tested
+3. Use page objects to abstract page interactions
+4. Prefer data-testid or accessible roles for selecting elements
+5. Mock API responses with realistic data structures 

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, createContext, useContext, useCallback } from 'react';
-import { Check, ChevronRight, CircleDot } from 'lucide-react';
+import { Check, ChevronRight, CircleDot, ChevronLeft, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 export type StepStatus = 'upcoming' | 'current' | 'completed' | 'error';
 
 export interface Step {
-  id: string;
+  id: string | number;
   title: string;
   description?: string;
   optional?: boolean;
@@ -393,9 +393,37 @@ interface MultiStepFormProps {
   title?: string;
   description?: string;
   children: React.ReactNode;
+  steps: Step[];
+  currentStep: number;
+  onNext: () => void;
+  onPrevious: () => void;
+  onComplete?: () => void;
+  isLoading?: boolean;
+  isLastStepComplete?: boolean;
+  showStepIndicator?: boolean;
+  mobileStepIndicatorType?: 'dots' | 'counter' | 'none';
 }
 
-export function MultiStepForm({ className, title, description, children }: MultiStepFormProps) {
+export function MultiStepForm({
+  className,
+  title,
+  description,
+  children,
+  steps,
+  currentStep,
+  onNext,
+  onPrevious,
+  onComplete,
+  isLoading = false,
+  isLastStepComplete = false,
+  showStepIndicator = true,
+  mobileStepIndicatorType = 'dots',
+}: MultiStepFormProps) {
+  const isFirstStep = currentStep === 0;
+  const isLastStep = currentStep === steps.length - 1;
+  const currentStepData = steps[currentStep];
+  const showMobileIndicator = mobileStepIndicatorType !== 'none';
+  
   return (
     <Card className={cn('w-full', className)}>
       {(title || description) && (
@@ -405,8 +433,145 @@ export function MultiStepForm({ className, title, description, children }: Multi
         </CardHeader>
       )}
       <CardContent>
-        {children}
+        {/* Desktop step indicators */}
+        {showStepIndicator && (
+          <div className="hidden sm:flex items-center justify-between mb-8 relative">
+            {steps.map((step, index) => {
+              const isActive = currentStep === index;
+              const isComplete = currentStep > index;
+              
+              return (
+                <React.Fragment key={step.id}>
+                  {/* Step */}
+                  <div className="flex flex-col items-center">
+                    <div
+                      className={cn(
+                        "w-8 h-8 rounded-full flex items-center justify-center border font-medium text-sm",
+                        isActive && "border-primary bg-primary text-primary-foreground",
+                        isComplete && "border-primary bg-primary/10 text-primary",
+                        !isActive && !isComplete && "border-muted bg-muted/30 text-muted-foreground"
+                      )}
+                    >
+                      {isComplete ? <Check className="h-4 w-4" /> : index + 1}
+                    </div>
+                    <div className="mt-2 text-center">
+                      <p className={cn(
+                        "text-sm font-medium",
+                        isActive && "text-foreground",
+                        isComplete && "text-primary",
+                        !isActive && !isComplete && "text-muted-foreground"
+                      )}>{step.title}</p>
+                      {step.description && (
+                        <p className="text-xs text-muted-foreground hidden md:block">{step.description}</p>
+                      )}
+                      {step.optional && (
+                        <p className="text-xs text-muted-foreground">(Optional)</p>
+                      )}
+                    </div>
+                  </div>
+                  
+                  {/* Connector line between steps */}
+                  {index < steps.length - 1 && (
+                    <div className={cn(
+                      "flex-1 h-[2px] mx-2",
+                      currentStep > index ? "bg-primary" : "bg-muted"
+                    )} />
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </div>
+        )}
+        
+        {/* Mobile step indicator */}
+        {showMobileIndicator && (
+          <div className="sm:hidden mb-6">
+            {mobileStepIndicatorType === 'counter' && (
+              <p className="text-sm font-medium text-center text-muted-foreground">
+                Step {currentStep + 1} of {steps.length}
+              </p>
+            )}
+            
+            {mobileStepIndicatorType === 'dots' && (
+              <div className="flex justify-center space-x-2">
+                {steps.map((_, index) => (
+                  <div 
+                    key={index}
+                    className={cn(
+                      "w-2 h-2 rounded-full",
+                      currentStep === index 
+                        ? "bg-primary" 
+                        : currentStep > index 
+                          ? "bg-primary/50" 
+                          : "bg-muted"
+                    )}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        
+        {/* Current step title on mobile */}
+        <div className="sm:hidden mb-4">
+          <h2 className="text-lg font-semibold text-center">
+            {currentStepData.title}
+          </h2>
+          {currentStepData.description && (
+            <p className="text-sm text-muted-foreground text-center mt-1">
+              {currentStepData.description}
+            </p>
+          )}
+        </div>
+        
+        {/* Content */}
+        <div className="flex-1">
+          {children}
+        </div>
+        
+        {/* Navigation buttons */}
+        <div className={cn(
+          "flex items-center mt-8 pt-4 border-t", 
+          isFirstStep ? "justify-end" : "justify-between"
+        )}>
+          {!isFirstStep && (
+            <Button
+              variant="outline"
+              onClick={onPrevious}
+              disabled={isLoading}
+              className="flex items-center gap-2"
+            >
+              <ChevronLeft className="rtl:rotate-180 h-4 w-4" />
+              <span className="hidden xs:inline">Previous</span>
+            </Button>
+          )}
+          
+          <Button
+            onClick={isLastStep ? onComplete : onNext}
+            disabled={isLoading || (isLastStep && !isLastStepComplete)}
+            className="flex items-center gap-2"
+          >
+            {isLoading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Loading...</span>
+              </>
+            ) : isLastStep ? (
+              <>
+                <span>Complete</span>
+                <Check className="h-4 w-4" />
+              </>
+            ) : (
+              <>
+                <span className="hidden xs:inline">Next</span>
+                <ChevronRight className="rtl:rotate-180 h-4 w-4" />
+              </>
+            )}
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );
-} 
+}
+
+export default MultiStepForm; 
