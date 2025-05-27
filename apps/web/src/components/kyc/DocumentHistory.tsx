@@ -36,6 +36,7 @@ import {
 import { DocumentHistoryEntry, DocumentVersion } from '@/lib/services/kyc/documentHistoryService';
 import { DocumentComparison } from './DocumentComparison';
 import { DocumentStatus } from '@/lib/services/kyc/documentWorkflow';
+import { useToast } from '@/components/ui/use-toast';
 
 interface DocumentHistoryProps {
   documentId: string;
@@ -115,6 +116,7 @@ export function DocumentHistory({ documentId }: DocumentHistoryProps) {
   const [selectedVersion, setSelectedVersion] = useState<DocumentVersion | null>(null);
   const [compareMode, setCompareMode] = useState(false);
   const [versionToCompare, setVersionToCompare] = useState<DocumentVersion | null>(null);
+  const { toast } = useToast();
   
   // Format date for display
   const formatDate = (dateString: string) => {
@@ -122,25 +124,72 @@ export function DocumentHistory({ documentId }: DocumentHistoryProps) {
     return date.toLocaleDateString() + ' at ' + date.toLocaleTimeString();
   };
   
+  // Handle document download
+  const handleDownloadDocument = async (version: DocumentVersion) => {
+    try {
+      // In a real implementation, this would call an API to get a download URL or blob
+      console.log('Downloading document version:', version);
+      
+      // Create a history entry for this download
+      const historyEntry: Omit<DocumentHistoryEntry, 'id' | 'timestamp'> = {
+        documentId: version.documentId,
+        userId: 'current_user', // In a real app, get the current user ID
+        action: 'downloaded',
+        notes: `Downloaded version ${version.version}`
+      };
+      
+      // Mock download by opening the URL in a new tab or initiating a download
+      // In a real implementation, you would create a blob and download it
+      const link = document.createElement('a');
+      link.href = version.fileUrl;
+      link.download = `document_${documentId}_v${version.version}.pdf`;
+      link.target = '_blank';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      
+      toast({
+        title: "Document downloaded",
+        description: `Version ${version.version} downloaded successfully`,
+      });
+      
+      // Refresh history after download
+      loadData();
+    } catch (error) {
+      console.error('Error downloading document:', error);
+      toast({
+        title: "Download failed",
+        description: "There was an error downloading the document",
+        variant: "destructive",
+      });
+    }
+  };
+  
   // Load document history and versions
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const [historyData, versionsData] = await Promise.all([
+        fetchDocumentHistory(documentId),
+        fetchDocumentVersions(documentId)
+      ]);
+      
+      setHistory(historyData);
+      setVersions(versionsData);
+    } catch (error) {
+      console.error('Error loading document history:', error);
+      toast({
+        title: "Error loading data",
+        description: "Failed to load document history and versions",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+  
+  // Initial data load
   useEffect(() => {
-    const loadData = async () => {
-      setLoading(true);
-      try {
-        const [historyData, versionsData] = await Promise.all([
-          fetchDocumentHistory(documentId),
-          fetchDocumentVersions(documentId)
-        ]);
-        
-        setHistory(historyData);
-        setVersions(versionsData);
-      } catch (error) {
-        console.error('Error loading document history:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    
     loadData();
   }, [documentId]);
   
@@ -375,7 +424,10 @@ export function DocumentHistory({ documentId }: DocumentHistoryProps) {
                                     )}
                                     
                                     <DialogFooter>
-                                      <Button variant="outline" onClick={() => {}}>
+                                      <Button 
+                                        variant="outline" 
+                                        onClick={() => handleDownloadDocument(version)}
+                                      >
                                         <Download className="h-4 w-4 mr-1" />
                                         Download
                                       </Button>

@@ -160,3 +160,83 @@ cd apps/docs && pnpm dev
 The documentation site will be available at http://localhost:3001.
 
 See [apps/docs/README.md](apps/docs/README.md) for more details.
+
+## Database Setup and Configuration
+
+The project now includes a fully configured Prisma ORM setup with schema definitions and seeding capabilities.
+
+### Prerequisites
+
+1. PostgreSQL installed and running
+2. Node.js 18 or newer
+3. pnpm package manager
+
+### Setting up the Database
+
+**On Windows:**
+
+```bash
+# Run the PowerShell setup script
+.\scripts\setup-database.ps1
+```
+
+**On Linux/macOS:**
+
+```bash
+# Make the script executable if needed
+chmod +x scripts/setup-database.sh
+
+# Run the setup script
+./scripts/setup-database.sh
+```
+
+**Alternatively, you can run the individual commands:**
+
+```bash
+# Generate Prisma client
+npx prisma generate
+
+# Create and apply migrations
+npx prisma migrate dev --name initial
+
+# Seed the database with initial data
+npx prisma db seed
+```
+
+### Database Management
+
+The project includes several npm scripts for database management:
+
+```bash
+# Generate Prisma client
+pnpm db:generate
+
+# Create a new migration
+pnpm db:migrate your_migration_name
+
+# Push schema changes directly to database (development only)
+pnpm db:push
+
+# Reset the database (deletes all data and runs migrations again)
+pnpm db:reset
+
+# Seed the database with initial data
+pnpm db:seed
+
+# Open Prisma Studio to view and edit data
+pnpm db:studio
+```
+
+### Schema Overview
+
+The database schema includes models for:
+
+- User authentication and profiles
+- Two-factor authentication
+- KYC verification
+- Financial transactions and wallets
+- Content management
+- Audit logging with tamper-evident hash chaining
+- Dashboard customization
+
+The schema is defined in `prisma/schema.prisma` and the seed data is in `prisma/seed.ts`.

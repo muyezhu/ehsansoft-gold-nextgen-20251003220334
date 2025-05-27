@@ -3,8 +3,40 @@
 import { useState, useEffect } from "react";
 import Navbar from "../../../components/Navbar";
 import Sidebar from "../../../components/Sidebar";
-import { CreditCard, CheckCircle, AlertCircle, Loader2, ArrowDown, Filter, ChevronDown, Search } from "lucide-react";
+import { CreditCard, CheckCircle, AlertCircle, Loader2, ArrowDown, Filter, ChevronDown, Search, RefreshCw } from "lucide-react";
 import { useSupabase } from "../../../hooks/useSupabase";
+import { useToast } from "@/components/ui/use-toast";
+import { z } from "zod";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+
+// Define form schema with Zod
+const depositFormSchema = z.object({
+  amount: z.string()
+    .min(1, { message: "مبلغ الزامی است" })
+    .refine(val => !isNaN(Number(val.replace(/,/g, ''))), {
+      message: "مبلغ باید عدد باشد",
+    })
+    .refine(val => Number(val.replace(/,/g, '')) >= 100000, {
+      message: "حداقل مبلغ افزایش موجودی 100,000 تومان است",
+    }),
+  paymentMethod: z.string({ required_error: "انتخاب درگاه پرداخت الزامی است" }),
+});
+
+type DepositFormValues = z.infer<typeof depositFormSchema>;
 
 // Example notification interface - adjust based on actual implementation
 type Notification = {
@@ -45,14 +77,26 @@ type PaymentMethod = {
 
 export default function DepositPage() {
   const { supabase } = useSupabase();
-  const { addNotification } = useNotifications();
-  const [amount, setAmount] = useState("");
+  const { toast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>("zarinpal");
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [isLoadingTransactions, setIsLoadingTransactions] = useState(true);
   const [showAllTransactions, setShowAllTransactions] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [balance, setBalance] = useState<number>(5000000); // Default balance
+  
+  // Initialize form with react-hook-form and zod validation
+  const form = useForm<DepositFormValues>({
+    resolver: zodResolver(depositFormSchema),
+    defaultValues: {
+      amount: "",
+      paymentMethod: "zarinpal",
+    },
+  });
+  
+  // Get amount value for preview
+  const amountValue = form.watch("amount") || "0";
+  const numericAmount = Number(amountValue.replace(/,/g, ''));
   
   // Iranian payment methods
   const paymentMethods: PaymentMethod[] = [
@@ -88,133 +132,161 @@ export default function DepositPage() {
     }
   ];
   
-  // Fetch transactions
-  useEffect(() => {
-    async function fetchTransactions() {
-      setIsLoadingTransactions(true);
-      
-      try {
-        // In a real implementation, fetch from Supabase
-        // const { data, error } = await supabase
-        //   .from('transactions')
-        //   .select('*')
-        //   .eq('type', 'deposit')
-        //   .order('created_at', { ascending: false })
-        //   .limit(10);
-        
-        // Mock data
-        const mockTransactions: Transaction[] = [
-          {
-            id: "tx1",
-            amount: 5000000,
-            created_at: "2024-04-13T10:15:30Z",
-            status: "completed",
-            payment_method: "zarinpal",
-            description: "افزایش موجودی کیف پول",
-            tracking_code: "ZP123456789"
-          },
-          {
-            id: "tx2",
-            amount: 2000000,
-            created_at: "2024-04-10T14:22:45Z",
-            status: "completed",
-            payment_method: "mellat",
-            description: "افزایش موجودی کیف پول",
-            tracking_code: "BEH987654321"
-          },
-          {
-            id: "tx3",
-            amount: 1000000,
-            created_at: "2024-04-05T09:30:15Z",
-            status: "completed",
-            payment_method: "zarinpal",
-            description: "افزایش موجودی کیف پول",
-            tracking_code: "ZP567891234"
-          },
-          {
-            id: "tx4",
-            amount: 3000000,
-            created_at: "2024-03-28T16:45:22Z",
-            status: "completed",
-            payment_method: "idpay",
-            description: "افزایش موجودی کیف پول",
-            tracking_code: "IDP543216789"
-          },
-          {
-            id: "tx5",
-            amount: 500000,
-            created_at: "2024-03-20T11:10:05Z",
-            status: "failed",
-            payment_method: "sep",
-            description: "افزایش موجودی کیف پول"
-          }
-        ];
-        
-        setTransactions(mockTransactions);
-      } catch (err) {
-        console.error("Error fetching transactions:", err);
-      } finally {
-        setIsLoadingTransactions(false);
-      }
-    }
+  // Fetch transactions and balance data
+  const fetchData = async () => {
+    setIsLoadingTransactions(true);
     
-    fetchTransactions();
+    try {
+      // In a real implementation, fetch from Supabase
+      // const { data, error } = await supabase
+      //   .from('transactions')
+      //   .select('*')
+      //   .eq('type', 'deposit')
+      //   .order('created_at', { ascending: false })
+      //   .limit(10);
+      
+      // Mock data
+      const mockTransactions: Transaction[] = [
+        {
+          id: "tx1",
+          amount: 5000000,
+          created_at: "2024-04-13T10:15:30Z",
+          status: "completed",
+          payment_method: "zarinpal",
+          description: "افزایش موجودی کیف پول",
+          tracking_code: "ZP123456789"
+        },
+        {
+          id: "tx2",
+          amount: 2000000,
+          created_at: "2024-04-10T14:22:45Z",
+          status: "completed",
+          payment_method: "mellat",
+          description: "افزایش موجودی کیف پول",
+          tracking_code: "BEH987654321"
+        },
+        {
+          id: "tx3",
+          amount: 1000000,
+          created_at: "2024-04-05T09:30:15Z",
+          status: "completed",
+          payment_method: "zarinpal",
+          description: "افزایش موجودی کیف پول",
+          tracking_code: "ZP567891234"
+        },
+        {
+          id: "tx4",
+          amount: 3000000,
+          created_at: "2024-03-28T16:45:22Z",
+          status: "completed",
+          payment_method: "idpay",
+          description: "افزایش موجودی کیف پول",
+          tracking_code: "IDP543216789"
+        },
+        {
+          id: "tx5",
+          amount: 500000,
+          created_at: "2024-03-20T11:10:05Z",
+          status: "failed",
+          payment_method: "sep",
+          description: "افزایش موجودی کیف پول"
+        }
+      ];
+      
+      setTransactions(mockTransactions);
+
+      // In a real implementation, also fetch wallet balance
+      // const { data: walletData } = await supabase
+      //   .from('wallets')
+      //   .select('balance')
+      //   .single();
+      
+      // setBalance(walletData?.balance || 0);
+      
+    } catch (err) {
+      console.error("Error fetching data:", err);
+      toast({
+        title: "خطا در بارگذاری اطلاعات",
+        description: "مشکلی در دریافت اطلاعات رخ داده است. لطفا مجددا تلاش کنید.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsLoadingTransactions(false);
+    }
+  };
+  
+  // Refresh data 
+  const refreshData = async () => {
+    setIsRefreshing(true);
+    await fetchData();
+    setIsRefreshing(false);
+    
+    toast({
+      title: "اطلاعات به‌روزرسانی شد",
+      description: "آخرین تراکنش‌ها و موجودی کیف پول به‌روزرسانی شد.",
+    });
+  };
+  
+  // Initial data fetch
+  useEffect(() => {
+    fetchData();
   }, []);
   
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
+  // Form submission handler
+  const onSubmit = async (values: DepositFormValues) => {
     setIsSubmitting(true);
     
     try {
       // Get selected payment method
-      const paymentMethod = paymentMethods.find(p => p.id === selectedPaymentMethod);
+      const paymentMethod = paymentMethods.find(p => p.id === values.paymentMethod);
       
-      // In a real implementation, redirect to a payment gateway
-      addNotification({
-        type: 'info',
-        title: 'هدایت به درگاه پرداخت',
-        message: `در حال اتصال به درگاه پرداخت ${paymentMethod?.name}...`,
-        duration: 5000
+      // In a real implementation, create a payment request in the database and redirect to payment gateway
+      console.log('Submitting deposit request:', values);
+      
+      toast({
+        title: "هدایت به درگاه پرداخت",
+        description: `در حال اتصال به درگاه پرداخت ${paymentMethod?.name}...`,
       });
       
-      // Simulate successful transaction
-      setTimeout(() => {
-        // Generate tracking code
-        const trackingCode = paymentMethod?.id.toUpperCase() + Math.floor(Math.random() * 1000000).toString().padStart(9, '0');
-        
-        // Add new transaction to list
-        const newTransaction: Transaction = {
-          id: "tx" + Date.now().toString(),
-          amount: parseInt(amount.replace(/,/g, '')),
-          created_at: new Date().toISOString(),
-          status: "completed",
-          payment_method: selectedPaymentMethod,
-          description: "افزایش موجودی کیف پول",
-          tracking_code: trackingCode
-        };
-        
-        setTransactions([newTransaction, ...transactions]);
-        
-        addNotification({
-          type: 'success',
-          title: 'پرداخت موفق',
-          message: 'مبلغ مورد نظر با موفقیت به کیف پول شما افزوده شد.',
-          duration: 5000
-        });
-        
-        setIsSubmitting(false);
-        setAmount("");
-      }, 2000);
-    } catch (err: any) {
-      console.error('Error in handleSubmit:', err);
-      setError(err.message || 'خطا در ثبت درخواست افزایش موجودی');
+      // Simulate API call with delay
+      await new Promise(resolve => setTimeout(resolve, 2000));
       
-      addNotification({
-        type: 'error',
-        title: 'خطا',
-        message: err.message || 'خطا در ثبت درخواست افزایش موجودی',
-        duration: 8000
+      // Generate tracking code
+      const trackingCode = paymentMethod?.id.toUpperCase() + Math.floor(Math.random() * 1000000).toString().padStart(9, '0');
+      
+      // Add new transaction to list (simulating successful payment)
+      const newTransaction: Transaction = {
+        id: "tx" + Date.now().toString(),
+        amount: Number(values.amount.replace(/,/g, '')),
+        created_at: new Date().toISOString(),
+        status: "completed",
+        payment_method: values.paymentMethod,
+        description: "افزایش موجودی کیف پول",
+        tracking_code: trackingCode
+      };
+      
+      setTransactions([newTransaction, ...transactions]);
+      
+      // Update balance (in a real app, this would be fetched from the server)
+      setBalance(prev => prev + Number(values.amount.replace(/,/g, '')));
+      
+      // Show success notification
+      toast({
+        title: "پرداخت موفق",
+        description: `مبلغ ${formatCurrency(values.amount)} با موفقیت به کیف پول شما افزوده شد.`,
+        variant: "default",
+      });
+      
+      // Reset form
+      form.reset();
+      
+    } catch (error) {
+      console.error('Error in payment process:', error);
+      
+      toast({
+        title: "خطا در پرداخت",
+        description: "متأسفانه در پردازش پرداخت خطایی رخ داد. لطفاً دوباره تلاش کنید.",
+        variant: "destructive",
       });
     } finally {
       setIsSubmitting(false);
@@ -263,6 +335,12 @@ export default function DepositPage() {
     return method ? method.name : methodId;
   };
 
+  // Handle amount input with formatting
+  const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value.replace(/[^\d]/g, '');
+    form.setValue("amount", value.replace(/\B(?=(\d{3})+(?!\d))/g, ','), { shouldValidate: true });
+  };
+
   return (
     <div className="flex flex-col min-h-screen bg-gray-100">
       <Navbar />
@@ -272,121 +350,162 @@ export default function DepositPage() {
         
         <div className="flex-1 p-6">
           <div className="max-w-6xl mx-auto">
-            <h1 className="text-3xl font-bold text-dark-500 mb-6">افزایش موجودی کیف پول</h1>
+            <div className="flex items-center justify-between mb-6">
+              <h1 className="text-3xl font-bold text-dark-500">افزایش موجودی کیف پول</h1>
+              <div className="flex items-center space-x-4 space-x-reverse">
+                <Badge variant="outline" className="px-3 py-1 text-sm bg-white border-2">
+                  موجودی فعلی: {formatCurrency(balance)}
+                </Badge>
+                <Button 
+                  variant="outline" 
+                  size="sm" 
+                  onClick={refreshData} 
+                  disabled={isRefreshing}
+                >
+                  {isRefreshing ? (
+                    <>
+                      <Loader2 className="h-4 w-4 ml-2 animate-spin" />
+                      در حال به‌روزرسانی...
+                    </>
+                  ) : (
+                    <>
+                      <RefreshCw className="h-4 w-4 ml-2" />
+                      به‌روزرسانی
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
             
             <div className="shadow-[0px_2px_12px_0px_#00000014] border-[3px] border-white rounded-2xl p-4 md:p-6 bg-white/45 mb-8">
-              {/* Error Message */}
-              {error && (
-                <div className="bg-red-100 border border-red-300 rounded-xl p-4 mb-6 flex items-center">
-                  <AlertCircle className="text-red-500 w-6 h-6 ml-3" />
-                  <div>
-                    <p className="font-bold text-dark-500">خطا</p>
-                    <p className="text-dark-300 text-sm">{error}</p>
-                  </div>
-                </div>
-              )}
-              
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {/* Left Side - Form */}
                 <div className="lg:col-span-2">
-                  <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-gray-100 p-6 space-y-6">
-                    <div>
-                      <label htmlFor="amount" className="block text-dark-500 mb-2">مبلغ افزایش موجودی (تومان)</label>
-                      <input
-                        type="text"
-                        id="amount"
-                        className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none text-dark-400"
-                        placeholder="مبلغ را وارد کنید"
-                        value={amount}
-                        onChange={(e) => {
-                          // Format number with commas
-                          const value = e.target.value.replace(/[^\d]/g, '');
-                          setAmount(value.replace(/\B(?=(\d{3})+(?!\d))/g, ','));
-                        }}
-                        required
-                      />
-                    </div>
-                    
-                    {/* Quick Amounts */}
-                    <div>
-                      <label className="block text-dark-500 mb-2">مبالغ پیشنهادی</label>
-                      <div className="grid grid-cols-3 gap-2">
-                        {[500000, 1000000, 2000000, 5000000, 10000000, 20000000].map((value) => (
-                          <button
-                            key={value}
-                            type="button"
-                            className="border border-gray-200 rounded-xl py-3 px-2 hover:bg-primary/5 transition-colors"
-                            onClick={() => setAmount(value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','))}
-                          >
-                            {value.toLocaleString('fa-IR')} تومان
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    
-                    {/* Payment Methods */}
-                    <div>
-                      <label className="block text-dark-500 mb-2">انتخاب درگاه پرداخت</label>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                        {paymentMethods.map((method) => (
-                          <div
-                            key={method.id}
-                            className={`border-2 rounded-xl p-4 cursor-pointer transition-colors ${
-                              selectedPaymentMethod === method.id 
-                                ? 'border-primary/30 bg-primary/5' 
-                                : 'border-gray-200 hover:bg-gray-50'
-                            }`}
-                            onClick={() => setSelectedPaymentMethod(method.id)}
-                          >
-                            <div className="flex items-center mb-2">
-                              <div className={`w-8 h-8 rounded-full ${
-                                selectedPaymentMethod === method.id ? 'bg-primary/20' : 'bg-gray-100'
-                              } flex items-center justify-center ml-2`}>
-                                {method.icon}
-                              </div>
-                              <span className="font-bold text-dark-500">{method.name}</span>
-                            </div>
-                            <p className="text-dark-300 text-xs pr-10">{method.description}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                    
-                    {/* Summary */}
-                    {amount && (
-                      <div className="bg-gray-50 rounded-xl p-4 space-y-3">
-                        <div className="flex justify-between items-center">
-                          <p className="text-dark-300">مبلغ درخواستی:</p>
-                          <p className="text-dark-500 font-bold">{formatCurrency(amount)}</p>
-                        </div>
-                        <div className="flex justify-between items-center">
-                          <p className="text-dark-300">کارمزد:</p>
-                          <p className="text-dark-500 font-bold">۰ تومان</p>
-                        </div>
-                        <div className="border-t border-gray-200 pt-3 flex justify-between items-center">
-                          <p className="text-dark-500 font-bold">مبلغ نهایی پرداخت:</p>
-                          <p className="text-primary font-bold text-lg">{formatCurrency(amount)}</p>
-                        </div>
-                      </div>
-                    )}
-                    
-                    <div className="pt-4 border-t border-gray-100">
-                      <button
-                        type="submit"
-                        disabled={!amount || isSubmitting}
-                        className="bg-primary text-white text-center rounded-xl py-3 w-full disabled:bg-gray-300 disabled:cursor-not-allowed flex items-center justify-center"
-                      >
-                        {isSubmitting ? (
-                          <>
-                            <Loader2 className="w-5 h-5 animate-spin ml-2" />
-                            در حال پردازش...
-                          </>
-                        ) : (
-                          'پرداخت و افزایش موجودی'
+                  <Form {...form}>
+                    <form onSubmit={form.handleSubmit(onSubmit)} className="bg-white rounded-2xl border border-gray-100 p-6 space-y-6">
+                      <FormField
+                        control={form.control}
+                        name="amount"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel className="text-dark-500">مبلغ افزایش موجودی (تومان)</FormLabel>
+                            <FormControl>
+                              <Input
+                                placeholder="مبلغ را وارد کنید"
+                                className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none text-dark-400"
+                                value={field.value}
+                                onChange={handleAmountChange}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
                         )}
-                      </button>
-                    </div>
-                  </form>
+                      />
+                      
+                      {/* Quick Amounts */}
+                      <div>
+                        <Label className="text-dark-500 mb-2 block">مبالغ پیشنهادی</Label>
+                        <div className="grid grid-cols-3 gap-2">
+                          {[500000, 1000000, 2000000, 5000000, 10000000, 20000000].map((value) => (
+                            <Button
+                              key={value}
+                              type="button"
+                              variant="outline"
+                              className="border border-gray-200 rounded-xl hover:bg-primary/5 transition-colors"
+                              onClick={() => form.setValue("amount", value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','), { shouldValidate: true })}
+                            >
+                              {value.toLocaleString('fa-IR')} تومان
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                      
+                      {/* Payment Methods */}
+                      <FormField
+                        control={form.control}
+                        name="paymentMethod"
+                        render={({ field }) => (
+                          <FormItem className="space-y-3">
+                            <FormLabel className="text-dark-500">انتخاب درگاه پرداخت</FormLabel>
+                            <FormControl>
+                              <RadioGroup
+                                onValueChange={field.onChange}
+                                defaultValue={field.value}
+                                className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3"
+                              >
+                                {paymentMethods.map((method) => (
+                                  <div
+                                    key={method.id}
+                                    className={`border-2 rounded-xl p-4 cursor-pointer transition-colors ${
+                                      field.value === method.id 
+                                        ? 'border-primary/30 bg-primary/5' 
+                                        : 'border-gray-200 hover:bg-gray-50'
+                                    }`}
+                                  >
+                                    <RadioGroupItem
+                                      value={method.id}
+                                      id={method.id}
+                                      className="sr-only"
+                                    />
+                                    <Label
+                                      htmlFor={method.id}
+                                      className="cursor-pointer block"
+                                    >
+                                      <div className="flex items-center mb-2">
+                                        <div className={`w-8 h-8 rounded-full ${
+                                          field.value === method.id ? 'bg-primary/20' : 'bg-gray-100'
+                                        } flex items-center justify-center ml-2`}>
+                                          {method.icon}
+                                        </div>
+                                        <span className="font-bold text-dark-500">{method.name}</span>
+                                      </div>
+                                      <p className="text-dark-300 text-xs pr-10">{method.description}</p>
+                                    </Label>
+                                  </div>
+                                ))}
+                              </RadioGroup>
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      
+                      {/* Summary */}
+                      {numericAmount > 0 && (
+                        <div className="bg-gray-50 rounded-xl p-4 space-y-3">
+                          <div className="flex justify-between items-center">
+                            <p className="text-dark-300">مبلغ درخواستی:</p>
+                            <p className="text-dark-500 font-bold">{formatCurrency(numericAmount)}</p>
+                          </div>
+                          <div className="flex justify-between items-center">
+                            <p className="text-dark-300">کارمزد:</p>
+                            <p className="text-dark-500 font-bold">۰ تومان</p>
+                          </div>
+                          <div className="border-t border-gray-200 pt-3 flex justify-between items-center">
+                            <p className="text-dark-500 font-bold">مبلغ نهایی پرداخت:</p>
+                            <p className="text-primary font-bold text-lg">{formatCurrency(numericAmount)}</p>
+                          </div>
+                        </div>
+                      )}
+                      
+                      <div className="pt-4 border-t border-gray-100">
+                        <Button
+                          type="submit"
+                          disabled={!form.formState.isValid || isSubmitting}
+                          className="bg-primary text-white text-center rounded-xl py-3 w-full disabled:bg-gray-300 disabled:cursor-not-allowed flex items-center justify-center"
+                        >
+                          {isSubmitting ? (
+                            <>
+                              <Loader2 className="w-5 h-5 animate-spin ml-2" />
+                              در حال پردازش...
+                            </>
+                          ) : (
+                            'پرداخت و افزایش موجودی'
+                          )}
+                        </Button>
+                      </div>
+                    </form>
+                  </Form>
                 </div>
                 
                 {/* Right Side - Info */}
@@ -464,16 +583,17 @@ export default function DepositPage() {
             <div className="shadow-[0px_2px_12px_0px_#00000014] border-[3px] border-white rounded-2xl p-4 md:p-6 bg-white/45">
               <div className="flex items-center justify-between mb-6">
                 <h2 className="text-xl font-bold text-dark-500">تاریخچه تراکنش‌های افزایش موجودی</h2>
-                <button
+                <Button
+                  variant="link"
                   className="text-primary flex items-center hover:underline"
                   onClick={() => setShowAllTransactions(!showAllTransactions)}
                 >
                   {showAllTransactions ? 'نمایش کمتر' : 'مشاهده همه'}
                   <ChevronDown className="mr-1 w-4 h-4" />
-                </button>
+                </Button>
               </div>
               
-              {/* Filters and Search (could be expanded) */}
+              {/* Filters and Search */}
               <div className="flex flex-wrap items-center justify-between mb-4 bg-white p-4 rounded-xl border border-gray-100">
                 <div className="flex items-center">
                   <Filter className="w-5 h-5 text-gray-500 ml-2" />
@@ -481,7 +601,7 @@ export default function DepositPage() {
                 </div>
                 <div className="flex items-center mt-2 sm:mt-0">
                   <div className="relative">
-                    <input
+                    <Input
                       type="text"
                       placeholder="جستجو در تراکنش‌ها..."
                       className="bg-gray-50 border border-gray-200 rounded-lg py-2 px-4 pl-10 text-sm focus:outline-none"
@@ -497,65 +617,61 @@ export default function DepositPage() {
                 </div>
               ) : transactions.length === 0 ? (
                 <div className="bg-white rounded-xl border border-gray-100 p-6 text-center">
-                  <p className="text-dark-300">هیچ تراکنشی یافت نشد</p>
+                  <p className="text-dark-300">تاکنون هیچ تراکنشی انجام نشده است.</p>
                 </div>
               ) : (
                 <div className="bg-white rounded-xl border border-gray-100 overflow-hidden">
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[700px]">
-                      <thead>
-                        <tr className="bg-gray-50 border-b border-gray-100">
-                          <th className="py-3 px-4 text-right text-dark-300 font-medium">مبلغ</th>
-                          <th className="py-3 px-4 text-right text-dark-300 font-medium">تاریخ</th>
-                          <th className="py-3 px-4 text-right text-dark-300 font-medium">روش پرداخت</th>
-                          <th className="py-3 px-4 text-right text-dark-300 font-medium">کد پیگیری</th>
-                          <th className="py-3 px-4 text-right text-dark-300 font-medium">وضعیت</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {transactions.slice(0, showAllTransactions ? undefined : 3).map((tx) => {
-                          const statusInfo = getStatusInfo(tx.status);
-                          return (
-                            <tr key={tx.id} className="border-b border-gray-100 hover:bg-gray-50">
-                              <td className="py-4 px-4">
-                                <div className="flex items-center">
-                                  <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center ml-3">
-                                    <ArrowDown className="w-4 h-4 text-primary" />
-                                  </div>
-                                  <span className="text-dark-500 font-medium">{formatCurrency(tx.amount)}</span>
-                                </div>
-                              </td>
-                              <td className="py-4 px-4 text-dark-400">
-                                {formatDate(tx.created_at)}
-                              </td>
-                              <td className="py-4 px-4 text-dark-400">
-                                {getPaymentMethodName(tx.payment_method)}
-                              </td>
-                              <td className="py-4 px-4 text-dark-400 font-mono">
-                                {tx.tracking_code || '—'}
-                              </td>
-                              <td className="py-4 px-4">
-                                <span className={`px-3 py-1 rounded-full text-xs ${statusInfo.color}`}>
-                                  {statusInfo.text}
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  
-                  {!showAllTransactions && transactions.length > 3 && (
-                    <div className="p-4 border-t border-gray-100 text-center">
-                      <button
-                        onClick={() => setShowAllTransactions(true)}
-                        className="text-primary text-sm hover:underline"
-                      >
-                        نمایش همه {transactions.length} تراکنش
-                      </button>
-                    </div>
-                  )}
+                  <table className="w-full">
+                    <thead className="bg-gray-50 text-dark-300 text-sm">
+                      <tr>
+                        <th className="py-3 px-4 text-right font-medium">شناسه تراکنش</th>
+                        <th className="py-3 px-4 text-right font-medium">تاریخ</th>
+                        <th className="py-3 px-4 text-right font-medium">مبلغ</th>
+                        <th className="py-3 px-4 text-right font-medium">درگاه پرداخت</th>
+                        <th className="py-3 px-4 text-right font-medium">وضعیت</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {transactions.slice(0, showAllTransactions ? undefined : 3).map((tx) => {
+                        const statusInfo = getStatusInfo(tx.status);
+                        
+                        return (
+                          <tr key={tx.id} className="hover:bg-gray-50 transition-colors">
+                            <td className="py-3 px-4">
+                              <p className="text-dark-500">{tx.tracking_code || '-'}</p>
+                            </td>
+                            <td className="py-3 px-4">
+                              <p className="text-dark-500">{formatDate(tx.created_at)}</p>
+                            </td>
+                            <td className="py-3 px-4">
+                              <p className="text-dark-500 font-medium">{formatCurrency(tx.amount)}</p>
+                            </td>
+                            <td className="py-3 px-4">
+                              <p className="text-dark-500">{getPaymentMethodName(tx.payment_method)}</p>
+                            </td>
+                            <td className="py-3 px-4">
+                              <span className={`inline-flex px-2 py-1 rounded-full text-xs ${statusInfo.color}`}>
+                                {statusInfo.text}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              
+              {transactions.length > 3 && !showAllTransactions && (
+                <div className="mt-4 text-center">
+                  <Button
+                    variant="outline"
+                    onClick={() => setShowAllTransactions(true)}
+                    className="text-primary"
+                  >
+                    نمایش همه تراکنش‌ها
+                    <ArrowDown className="mr-2 w-4 h-4" />
+                  </Button>
                 </div>
               )}
             </div>

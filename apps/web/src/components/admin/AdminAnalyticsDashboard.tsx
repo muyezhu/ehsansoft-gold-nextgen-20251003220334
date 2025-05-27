@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useToast } from '@/components/ui/use-toast';
 
 // Types for our data
 interface MetricData {
@@ -122,6 +123,32 @@ const assetAllocationData = [
 // Colors for pie chart
 const COLORS = ['#FFBB28', '#A0A0A0', '#00C49F'];
 
+// Add a helper function to generate CSV data
+function generateCsvData(data: ChartData[], metricName: string): string {
+  // Create CSV header
+  let csv = `Date,${metricName}\n`;
+  
+  // Add data rows
+  data.forEach(item => {
+    csv += `${item.date},${item.value}\n`;
+  });
+  
+  return csv;
+}
+
+// Helper function to download data as a file
+function downloadCsv(csvData: string, fileName: string): void {
+  const blob = new Blob([csvData], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', fileName);
+  link.style.visibility = 'hidden';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
 export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) {
   const [timeframe, setTimeframe] = useState('week');
   const [selectedMetric, setSelectedMetric] = useState('trading');
@@ -139,6 +166,9 @@ export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) 
     { label: 'Revenue', value: 0, change: 0, trend: 'neutral' },
     { label: 'New Users', value: 0, change: 0, trend: 'neutral' },
   ]);
+  
+  const { toast } = useToast();
+  const [isExporting, setIsExporting] = useState(false);
   
   // Generate mock data on component mount and timeframe change
   useEffect(() => {
@@ -216,12 +246,46 @@ export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) 
   }, [timeframe]);
   
   // Function to handle exporting data
-  const handleExportData = () => {
-    // In a real implementation, this would generate CSV or Excel data
-    console.log('Exporting analytics data...');
-    
-    // Mock implementation - in a real app, this would generate and download a file
-    alert('Analytics data export started. The file will be downloaded shortly.');
+  const handleExportData = async () => {
+    try {
+      setIsExporting(true);
+      
+      // Get the current timestamp for the filename
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      
+      // Get the appropriate metric name based on the selected metric
+      const metricName = 
+        selectedMetric === 'trading' ? 'Trading Volume' :
+        selectedMetric === 'users' ? 'Active Users' :
+        selectedMetric === 'revenue' ? 'Revenue' : 'KYC Verifications';
+      
+      // Generate the CSV data
+      const csvData = generateCsvData(currentChartData, metricName);
+      
+      // In a real implementation, this might call an API endpoint
+      // that returns a file stream for more complex reports
+      
+      // Simulate a delay for processing
+      await new Promise(resolve => setTimeout(resolve, 500));
+      
+      // Download the CSV file
+      downloadCsv(csvData, `analytics-${selectedMetric}-${timeframe}-${timestamp}.csv`);
+      
+      toast({
+        title: "Export successful",
+        description: `${metricName} data has been exported successfully.`,
+      });
+      
+    } catch (error) {
+      console.error('Error exporting data:', error);
+      toast({
+        title: "Export failed",
+        description: "There was an error exporting the analytics data.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsExporting(false);
+    }
   };
   
   // Get current chart data based on selected metric
@@ -262,9 +326,22 @@ export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) 
             </SelectContent>
           </Select>
           
-          <Button variant="outline" onClick={handleExportData}>
-            <Download className="h-4 w-4 mr-2" />
-            Export
+          <Button 
+            variant="outline" 
+            onClick={handleExportData}
+            disabled={isExporting || isLoading}
+          >
+            {isExporting ? (
+              <>
+                <span className="animate-spin mr-2">⏳</span>
+                Exporting...
+              </>
+            ) : (
+              <>
+                <Download className="h-4 w-4 mr-2" />
+                Export
+              </>
+            )}
           </Button>
         </div>
       </div>

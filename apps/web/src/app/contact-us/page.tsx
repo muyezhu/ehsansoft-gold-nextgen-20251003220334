@@ -6,19 +6,51 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Building, MapPin, Phone, Mail, Send, CheckCircle, AlertCircle, Loader2 } from "lucide-react";
 import Navbar from "../../../components/Navbar";
 import Sidebar from "../../../components/Sidebar";
+import { z } from "zod";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useToast } from "@/components/ui/use-toast";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
+
+// Define form schema with Zod
+const contactFormSchema = z.object({
+  name: z.string().min(2, { message: "نام باید حداقل ۲ کاراکتر باشد" }),
+  email: z.string().email({ message: "ایمیل نامعتبر است" }),
+  phone: z.string().optional(),
+  subject: z.string(),
+  message: z.string().min(10, { message: "پیام باید حداقل ۱۰ کاراکتر باشد" }),
+});
+
+type ContactFormValues = z.infer<typeof contactFormSchema>;
 
 export default function ContactUs() {
   const router = useRouter();
-  const [formData, setFormData] = useState({
-    name: "",
-    email: "",
-    phone: "",
-    subject: "general",
-    message: ""
-  });
+  const { toast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  
+  // Initialize form with react-hook-form and zod validation
+  const form = useForm<ContactFormValues>({
+    resolver: zodResolver(contactFormSchema),
+    defaultValues: {
+      name: "",
+      email: "",
+      phone: "",
+      subject: "general",
+      message: ""
+    },
+  });
   
   // Contact information
   const contactInfo = {
@@ -60,46 +92,36 @@ export default function ContactUs() {
     }
   };
   
-  // Form handling
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: value
-    }));
-  };
-  
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const onSubmit = async (values: ContactFormValues) => {
     setIsSubmitting(true);
-    setError(null);
     
     try {
-      // Form validation
-      if (!formData.name.trim() || !formData.email.trim() || !formData.message.trim()) {
-        throw new Error('لطفاً تمام فیلدهای ضروری را پر کنید');
-      }
+      // In a real implementation, this would call an API endpoint
+      console.log('Submitting form:', values);
       
-      // Email validation
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(formData.email)) {
-        throw new Error('لطفاً یک آدرس ایمیل معتبر وارد کنید');
-      }
-      
-      // Mock API call
+      // Simulate API call
       await new Promise(resolve => setTimeout(resolve, 1500));
       
-      // Success
-      setSuccess(true);
-      setFormData({
-        name: "",
-        email: "",
-        phone: "",
-        subject: "general",
-        message: ""
+      // Show success toast
+      toast({
+        title: "پیام ارسال شد",
+        description: "پیام شما با موفقیت ارسال شد. به زودی با شما تماس خواهیم گرفت.",
+        variant: "default",
       });
-    } catch (err: any) {
-      setError(err.message || 'خطا در ارسال پیام. لطفاً دوباره تلاش کنید');
+      
+      // Set success state
+      setSuccess(true);
+      
+      // Reset form
+      form.reset();
+    } catch (error) {
+      console.error('Error submitting form:', error);
+      
+      toast({
+        title: "خطا در ارسال پیام",
+        description: "متأسفانه در ارسال پیام مشکلی پیش آمد. لطفاً دوباره تلاش کنید.",
+        variant: "destructive",
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -153,123 +175,140 @@ export default function ContactUs() {
                     <p className="text-dark-400 mb-6">
                       تیم پشتیبانی ما به زودی با شما تماس خواهد گرفت. با تشکر از صبر و شکیبایی شما.
                     </p>
-                    <button
+                    <Button
                       onClick={() => setSuccess(false)}
-                      className="bg-primary text-white rounded-xl py-2 px-6"
+                      className="bg-primary text-white rounded-xl"
                     >
                       ارسال پیام جدید
-                    </button>
+                    </Button>
                   </div>
                 ) : (
-                  <form onSubmit={handleSubmit} className="space-y-6">
-                    {error && (
-                      <div className="bg-red-50 text-red-600 p-4 rounded-lg flex items-center">
-                        <AlertCircle className="h-5 w-5 ml-2" />
-                        {error}
-                      </div>
-                    )}
-                    
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <label htmlFor="name" className="block text-dark-500 mb-2">
-                          نام و نام خانوادگی *
-                        </label>
-                        <input
-                          id="name"
+                  <Form {...form}>
+                    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <FormField
+                          control={form.control}
                           name="name"
-                          type="text"
-                          value={formData.name}
-                          onChange={handleInputChange}
-                          className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none"
-                          required
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel className="text-dark-500">نام و نام خانوادگی *</FormLabel>
+                              <FormControl>
+                                <Input
+                                  placeholder="نام و نام خانوادگی خود را وارد کنید"
+                                  className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none"
+                                  {...field}
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
                         />
-                      </div>
-                      
-                      <div>
-                        <label htmlFor="email" className="block text-dark-500 mb-2">
-                          ایمیل *
-                        </label>
-                        <input
-                          id="email"
+                        
+                        <FormField
+                          control={form.control}
                           name="email"
-                          type="email"
-                          value={formData.email}
-                          onChange={handleInputChange}
-                          className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none"
-                          required
-                        />
-                      </div>
-                    </div>
-                    
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <label htmlFor="phone" className="block text-dark-500 mb-2">
-                          شماره تماس
-                        </label>
-                        <input
-                          id="phone"
-                          name="phone"
-                          type="tel"
-                          value={formData.phone}
-                          onChange={handleInputChange}
-                          className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel className="text-dark-500">ایمیل *</FormLabel>
+                              <FormControl>
+                                <Input
+                                  type="email"
+                                  placeholder="example@domain.com"
+                                  className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none"
+                                  {...field}
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
                         />
                       </div>
                       
-                      <div>
-                        <label htmlFor="subject" className="block text-dark-500 mb-2">
-                          موضوع
-                        </label>
-                        <select
-                          id="subject"
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <FormField
+                          control={form.control}
+                          name="phone"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel className="text-dark-500">شماره تماس</FormLabel>
+                              <FormControl>
+                                <Input
+                                  type="tel"
+                                  placeholder="09XXXXXXXXX"
+                                  className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none"
+                                  {...field}
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        
+                        <FormField
+                          control={form.control}
                           name="subject"
-                          value={formData.subject}
-                          onChange={handleInputChange}
-                          className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none"
-                        >
-                          <option value="general">پرسش عمومی</option>
-                          <option value="support">پشتیبانی فنی</option>
-                          <option value="account">حساب کاربری</option>
-                          <option value="order">سفارش و خرید</option>
-                          <option value="suggestion">پیشنهاد و انتقاد</option>
-                        </select>
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel className="text-dark-500">موضوع</FormLabel>
+                              <Select onValueChange={field.onChange} defaultValue={field.value}>
+                                <FormControl>
+                                  <SelectTrigger className="bg-white w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none">
+                                    <SelectValue placeholder="موضوع پیام را انتخاب کنید" />
+                                  </SelectTrigger>
+                                </FormControl>
+                                <SelectContent>
+                                  <SelectItem value="general">پرسش عمومی</SelectItem>
+                                  <SelectItem value="support">پشتیبانی فنی</SelectItem>
+                                  <SelectItem value="account">حساب کاربری</SelectItem>
+                                  <SelectItem value="order">سفارش و خرید</SelectItem>
+                                  <SelectItem value="suggestion">پیشنهاد و انتقاد</SelectItem>
+                                </SelectContent>
+                              </Select>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
                       </div>
-                    </div>
-                    
-                    <div>
-                      <label htmlFor="message" className="block text-dark-500 mb-2">
-                        پیام شما *
-                      </label>
-                      <textarea
-                        id="message"
+                      
+                      <FormField
+                        control={form.control}
                         name="message"
-                        value={formData.message}
-                        onChange={handleInputChange}
-                        className="bg-white w-full border border-gray-300 rounded-xl h-40 p-4 focus:outline-none resize-none"
-                        required
-                      ></textarea>
-                    </div>
-                    
-                    <div className="flex justify-end">
-                      <button
-                        type="submit"
-                        disabled={isSubmitting}
-                        className="bg-primary text-white rounded-xl py-3 px-6 flex items-center"
-                      >
-                        {isSubmitting ? (
-                          <>
-                            <Loader2 className="h-5 w-5 ml-2 animate-spin" />
-                            در حال ارسال...
-                          </>
-                        ) : (
-                          <>
-                            <Send className="h-5 w-5 ml-2" />
-                            ارسال پیام
-                          </>
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel className="text-dark-500">پیام شما *</FormLabel>
+                            <FormControl>
+                              <Textarea
+                                placeholder="پیام خود را وارد کنید..."
+                                className="bg-white w-full border border-gray-300 rounded-xl h-40 p-4 focus:outline-none resize-none"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
                         )}
-                      </button>
-                    </div>
-                  </form>
+                      />
+                      
+                      <div className="flex justify-end">
+                        <Button
+                          type="submit"
+                          disabled={isSubmitting}
+                          className="bg-primary text-white rounded-xl py-3 px-6 flex items-center"
+                        >
+                          {isSubmitting ? (
+                            <>
+                              <Loader2 className="h-5 w-5 ml-2 animate-spin" />
+                              در حال ارسال...
+                            </>
+                          ) : (
+                            <>
+                              <Send className="h-5 w-5 ml-2" />
+                              ارسال پیام
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                    </form>
+                  </Form>
                 )}
               </div>
               

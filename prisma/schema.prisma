@@ -1,19 +1,68 @@
-// Add a new model for KYC verification
+// This is the schema file for the MelliGold NextGen project
+// It defines all database models and their relationships
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            Int
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       Int
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
 
 model KYCVerification {
-  id             String    @id @default(cuid())
-  user_id        Int       @unique
-  status         String    @default("PENDING") // PENDING, VERIFIED, REJECTED
-  document_type  String    // ID_CARD, PASSPORT, DRIVER_LICENSE
-  document_front String    // URL to front of document
-  document_back  String?   // URL to back of document (optional)
-  selfie         String    // URL to selfie with document
-  created_at     DateTime  @default(now())
-  updated_at     DateTime  @updatedAt
-  rejection_reason String?  // Reason for rejection (if status is REJECTED)
+  id               String    @id @default(cuid())
+  user_id          Int       @unique
+  status           String    @default("PENDING") // PENDING, VERIFIED, REJECTED
+  document_type    String    // ID_CARD, PASSPORT, DRIVER_LICENSE
+  document_front   String    // URL to front of document
+  document_back    String?   // URL to back of document (optional)
+  selfie           String    // URL to selfie with document
+  created_at       DateTime  @default(now())
+  updated_at       DateTime  @updatedAt
+  rejection_reason String?   // Reason for rejection (if status is REJECTED)
   
   // Relation to User model
-  user           User      @relation(fields: [user_id], references: [id])
+  user             User      @relation(fields: [user_id], references: [id])
   
   @@map("kyc_verifications")
 }
@@ -22,7 +71,7 @@ model KYCVerification {
 model AuditLog {
   id            String    @id @default(cuid())
   timestamp     DateTime  @default(now())
-  user_id       Int?   // Can be null for system actions
+  user_id       Int?      // Can be null for system actions
   action        String    // The action performed (e.g., "create", "update", "delete", "approve", "reject")
   resource_type String    // The type of resource affected (e.g., "user", "order", "kyc")
   resource_id   String?   // The ID of the resource affected (optional)
@@ -55,7 +104,6 @@ model Content {
   created_at    DateTime        @default(now())
   updated_at    DateTime        @updatedAt
   metadata      Json?           // Additional metadata like featured image, SEO data, etc.
-  tags          String[]        // Array of tags for the content
   
   // Relation to User model
   author        User            @relation(fields: [author_id], references: [id])
@@ -63,9 +111,41 @@ model Content {
   // Analytics relation (one-to-one)
   analytics     ContentAnalytics?
   
+  // Tags relation
+  tags          ContentTag[]
+  
   @@index([type, status])
   @@index([author_id])
   @@map("contents")
+}
+
+// Tag model for content categorization
+model Tag {
+  id            String       @id @default(cuid())
+  name          String       @unique
+  slug          String       @unique
+  description   String?      @db.Text
+  created_at    DateTime     @default(now())
+  updated_at    DateTime     @updatedAt
+  
+  // Content relation
+  contents      ContentTag[]
+  
+  @@map("tags")
+}
+
+// Many-to-many relationship between Content and Tag
+model ContentTag {
+  id            String       @id @default(cuid())
+  content_id    String
+  tag_id        String
+  created_at    DateTime     @default(now())
+  
+  content       Content      @relation(fields: [content_id], references: [id], onDelete: Cascade)
+  tag           Tag          @relation(fields: [tag_id], references: [id], onDelete: Cascade)
+  
+  @@unique([content_id, tag_id])
+  @@map("content_tags")
 }
 
 // Content analytics for tracking performance metrics
@@ -87,47 +167,130 @@ model ContentAnalytics {
   @@map("content_analytics")
 }
 
+// Notification model for user notifications
+model Notification {
+  id            String       @id @default(cuid())
+  userId        Int
+  title         String
+  message       String       @db.Text
+  type          String       // INFO, WARNING, ERROR, SUCCESS
+  isRead        Boolean      @default(false)
+  linkUrl       String?      // Optional URL to direct the user to
+  created_at    DateTime     @default(now())
+  read_at       DateTime?
+  expires_at    DateTime?
+  
+  // Relation to User model
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+  @@index([isRead])
+  @@index([created_at])
+  @@map("notifications")
+}
+
 model User {
-  id            Int       @id @default(autoincrement())
-  name          String?
-  email         String?   @unique
-  emailVerified DateTime?
-  image         String?
-  accounts      Account[]
-  sessions      Session[]
+  id                  Int       @id @default(autoincrement())
+  name                String?
+  email               String?   @unique
+  emailVerified       DateTime?
+  image               String?
+  accounts            Account[]
+  sessions            Session[]
   
   // Non-sensitive user data
-  username      String?   @unique
-  is_active     Boolean   @default(true)
-  language      String?   @default("en-US")
+  username            String?   @unique
+  is_active           Boolean   @default(true)
+  language            String?   @default("en-US")
+  
+  // Two-Factor Authentication
+  twoFactorEnabled    Boolean   @default(false)
+  twoFactorSecret     String?   @db.Text
+  twoFactorMethod     TwoFactorMethod @default(APP)
+  twoFactorBackups    TwoFactorBackup[]
+  twoFactorRecoveryCodes String[]
+  twoFactorLastVerified DateTime?
   
   // Timestamps
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  lastLogin     DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  lastLogin           DateTime?
 
-  // Two-Factor Authentication
-  twoFactorAuth TwoFactorAuth?
+  // Relation to TwoFactorAuth
+  twoFactorAuth       TwoFactorAuth?
   
-  // Admin Dashboard Settings
+  // Relation to Dashboard Settings
   adminDashboardSettings AdminDashboardSettings?
-  
-  // User Dashboard Settings
-  userDashboardSettings UserDashboardSettings?
+  userDashboardSettings  UserDashboardSettings?
   
   // Relations to other models
-  kyc            KYCVerification?
-  auditLogs      AuditLog[]
-  authoredContent Content[]
+  kyc                 KYCVerification?
+  auditLogs           AuditLog[]
+  authoredContent     Content[]
+  notifications       Notification[]
   
   // Financial relations
-  wallets        Wallet[]
-  transactions   Transaction[]
-  orders         Order[]
-  autoOrders     AutoOrder[]
+  wallets             Wallet[]
+  transactions        Transaction[]
+  orders              Order[]
+  autoOrders          AutoOrder[]
   
   // Relation to UserProfile for PII data
-  profile        UserProfile?
+  profile             UserProfile?
+  
+  @@map("users")
+}
+
+// Two-Factor Authentication model
+model TwoFactorAuth {
+  id             String         @id @default(cuid())
+  userId         Int            @unique
+  method         String         // APP or SMS
+  secret         String
+  verified       Boolean        @default(false)
+  phoneNumber    String?        // Only for SMS method
+  tempCode       String?        // For SMS verification
+  tempCodeExpiry DateTime?      // Expiry for temp code
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("two_factor_auth")
+}
+
+model TwoFactorBackup {
+  id          String   @id @default(cuid())
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  phoneNumber String
+  isVerified  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  lastUsed    DateTime?
+
+  @@index([userId])
+  @@map("two_factor_backups")
+}
+
+model TwoFactorAttempt {
+  id          String   @id @default(cuid())
+  userId      Int
+  ip          String
+  userAgent   String?
+  successful  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([ip])
+  @@index([createdAt])
+  @@map("two_factor_attempts")
+}
+
+enum TwoFactorMethod {
+  APP
+  SMS
+  EMAIL
 }
 
 // User profile for storing encrypted PII (Personally Identifiable Information)
@@ -166,24 +329,6 @@ model UserProfile {
   user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   
   @@map("user_profiles")
-}
-
-// Two-Factor Authentication model
-model TwoFactorAuth {
-  id             String         @id @default(cuid())
-  userId         Int            @unique
-  method         String         // APP or SMS
-  secret         String
-  verified       Boolean        @default(false)
-  phoneNumber    String?        // Only for SMS method
-  tempCode       String?        // For SMS verification
-  tempCodeExpiry DateTime?      // Expiry for temp code
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-
-  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@map("two_factor_auth")
 }
 
 // Admin Dashboard Settings for personalized widgets
@@ -274,7 +419,7 @@ model Transaction {
   description       String?
   referenceId       String?           @unique // External reference (e.g., payment processor ID)
   paymentMethodId   String?
-  recipientId       Int?
+  recipientId       String?
   orderId           String?
   signature         String?           // HMAC signature for security
   metadata          Json?             // Additional transaction data
@@ -284,43 +429,38 @@ model Transaction {
   
   // Relations
   user              User              @relation(fields: [userId], references: [id])
-  recipient         User?             @relation("TransactionRecipient", fields: [recipientId], references: [id])
-  ledgerEntries     LedgerEntry[]     // Relation to ledger entries
+  ledgerEntries     LedgerEntry[]
   
   @@index([userId])
   @@index([transactionType])
   @@index([status])
   @@index([createdAt])
-  @@index([userId, status, createdAt]) // Composite index for filtering and sorting
   @@map("transactions")
   
   // Check constraint to ensure amount is positive
   @@check(amount > 0)
 }
 
-// LedgerEntry model for double-entry accounting
+// Ledger entry for double-entry accounting
 model LedgerEntry {
-  id                String      @id @default(cuid())
-  transactionId     String      // The transaction this entry belongs to
-  accountId         String      // The account affected (could be a wallet ID or a system account)
-  accountType       String      // Type of account (e.g., "WALLET", "REVENUE", "EXPENSE", "LIABILITY")
-  amount            Decimal     @db.Decimal(18, 8) // Positive for credit, negative for debit
-  currency          CurrencyType
-  description       String?
-  metadata          Json?       // Additional metadata for this entry
-  createdAt         DateTime    @default(now())
+  id              String    @id @default(cuid())
+  transactionId   String
+  account         String    // Account name (e.g., "user_wallet", "company_revenue", "fees")
+  amount          Decimal   @db.Decimal(18, 8) // Positive for credit, negative for debit
+  currency        CurrencyType
+  metadata        Json?     // Additional entry data
+  createdAt       DateTime  @default(now())
   
   // Relations
-  transaction       Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  transaction     Transaction @relation(fields: [transactionId], references: [id])
   
   @@index([transactionId])
-  @@index([accountId])
-  @@index([accountType])
+  @@index([account])
   @@index([createdAt])
   @@map("ledger_entries")
 }
 
-// Wallet transaction for double-entry accounting
+// Wallet transaction for tracking wallet balance changes
 model WalletTransaction {
   id            String      @id @default(cuid())
   walletId      String
@@ -336,7 +476,6 @@ model WalletTransaction {
   
   // Relations
   wallet        Wallet      @relation(fields: [walletId], references: [id])
-  user          User        @relation(fields: [userId], references: [id])
   
   @@index([walletId])
   @@index([userId])
@@ -387,7 +526,6 @@ model Order {
   @@index([status])
   @@index([orderType])
   @@index([createdAt])
-  @@index([userId, status]) // Composite index for filtering by user and status
   @@map("orders")
   
   // Check constraints to ensure values are positive
@@ -396,20 +534,21 @@ model Order {
   @@check(totalAmount > 0)
 }
 
-// Automated recurring order settings
+// Automated order model for scheduled/recurring operations
 model AutoOrder {
   id              String      @id @default(cuid())
   userId          Int
   orderType       OrderType
-  asset           String
-  amount          Decimal     @db.Decimal(18, 8) // Amount to spend (for buy) or quantity (for sell)
-  frequency       String      // daily, weekly, biweekly, monthly
+  asset           String      // Asset being traded (e.g., "GOLD")
+  quantity        Decimal     @db.Decimal(18, 8) // High precision for weight/quantity
+  maxPrice        Decimal?    @db.Decimal(18, 8) // Maximum price per unit (for BUY orders)
+  minPrice        Decimal?    @db.Decimal(18, 8) // Minimum price per unit (for SELL orders)
+  frequency       String      // "DAILY", "WEEKLY", "MONTHLY", "CUSTOM"
+  cronExpression  String?     // Custom cron expression for scheduling
   isActive        Boolean     @default(true)
-  dayOfWeek       Int?        // 1-7 for weekly/biweekly (Monday is 1)
-  dayOfMonth      Int?        // 1-31 for monthly
-  lastExecuted    DateTime?
-  nextScheduled   DateTime?
-  failCount       Int         @default(0)
+  nextExecutionAt DateTime?
+  lastExecutedAt  DateTime?
+  metadata        Json?       // Additional order data
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
   
@@ -418,9 +557,9 @@ model AutoOrder {
   
   @@index([userId])
   @@index([isActive])
-  @@index([nextScheduled])
+  @@index([nextExecutionAt])
   @@map("auto_orders")
   
-  // Check constraint to ensure amount is positive
-  @@check(amount > 0)
+  // Check constraint to ensure quantity is positive
+  @@check(quantity > 0)
 } 
