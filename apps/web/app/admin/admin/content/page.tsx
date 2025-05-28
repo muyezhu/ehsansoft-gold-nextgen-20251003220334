@@ -1,18 +1,31 @@
-"use client";
-
 import React from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
-import { getSession } from '@auth0/nextjs-auth0';
+import { getServerSession } from 'next-auth';
 import { redirect } from 'next/navigation';
 import prisma from '@/lib/prisma';
+
+// Define content item type
+interface ContentItem {
+  id: string;
+  title: string;
+  slug: string;
+  type: string;
+  status: 'PUBLISHED' | 'DRAFT' | string;
+  updatedAt: Date;
+  author: {
+    id: string;
+    name: string;
+  };
+  tags: Array<{ id: string; name: string }>;
+}
 
 export const metadata: Metadata = {
   title: 'Content Management | Admin Dashboard',
   description: 'Manage website content, blogs, and announcements',
 };
 
-async function getContentData() {
+async function getContentData(): Promise<ContentItem[]> {
   // Get content directly from database for server-side rendering
   const content = await prisma.content.findMany({
     orderBy: {
@@ -29,18 +42,18 @@ async function getContentData() {
     },
   });
   
-  return content;
+  return content as ContentItem[];
 }
 
 export default async function ContentListPage() {
   // Check if user is authenticated and is admin
-  const session = await getSession();
+  const session = await getServerSession();
   if (!session?.user) {
     redirect('/api/auth/login');
   }
   
   // Check if user has admin role
-  const isAdmin = session.user['https://melligold.com/roles']?.includes('admin');
+  const isAdmin = (session.user as any)?.role === 'admin';
   if (!isAdmin) {
     redirect('/');
   }
@@ -73,7 +86,7 @@ export default async function ContentListPage() {
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
-              {content.map((item) => (
+              {content.map((item: ContentItem) => (
                 <tr key={item.id} className="hover:bg-gray-50">
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="text-sm font-medium text-gray-900">{item.title}</div>

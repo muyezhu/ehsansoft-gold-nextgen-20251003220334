@@ -422,9 +422,21 @@ async def update_password(
         logger.error(f"Error updating password: {str(e)}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error updating password")
 
-# Make both routers available for import and maintain backward compatibility
+# Function to include routers
 def include_routers(app):
-    """Include all profile-related routers in the main app."""
-    app.include_router(router)
-    app.include_router(profile_router)
-    app.include_router(profiles_router) 
+    """Include all profile related routers."""
+    # Include legacy /profile endpoints
+    app.include_router(profile_router, prefix="")
+    
+    # Include /profiles endpoints
+    app.include_router(profiles_router, prefix="")
+    
+    # Include main router at /users/me
+    app.include_router(router, prefix="/users/me")
+    
+    # Special endpoints for profiles
+    app.include_router(
+        router,
+        prefix="/users/{user_id}",
+        dependencies=[Depends(get_current_active_verified_user)]
+    ) 

@@ -9,10 +9,11 @@
     "wallet": "Wallet",
     "trading": "Trading",
     "profile": "Profile",
-    "settings": "Settings",
+    "settings": "Security Settings",
     "logout": "Logout",
     "login": "Login",
-    "register": "Register"
+    "register": "Register",
+    "help": "Help & Support"
   },
   "auth": {
     "email": "Email",
@@ -53,6 +54,34 @@
     "previous": "Previous",
     "loading": "Loading",
     "success": "Success",
-    "error": "Error"
+    "error": "Error",
+    "search": "Search",
+    "notifications": "Notifications",
+    "changeLanguage": "Change language"
+  },
+  "notifications": {
+    "transactionConfirmed": "Transaction Confirmed",
+    "transactionSuccess": "Your transaction was successful.",
+    "priceUpdate": "Price Update",
+    "priceChanged": "Gold price has changed.",
+    "minutesAgo": "{{minutes}} minutes ago",
+    "hoursAgo": "{{hours}} hours ago",
+    "viewAll": "View All Notifications"
+  },
+  "user": {
+    "greeting": "Melli Gold User",
+    "profile": "Profile",
+    "settings": "Settings",
+    "account": "Account"
+  },
+  "sidebar": {
+    "tradingReport": "Trading Report",
+    "goldDelivery": "Gold Delivery",
+    "automaticTrading": "Automatic Trading",
+    "referFriends": "Refer Friends",
+    "giftCard": "Gift Card",
+    "liveGoldPrice": "Live Gold Price",
+    "lastUpdate": "Updated",
+    "justNow": "just now"
   }
 } 

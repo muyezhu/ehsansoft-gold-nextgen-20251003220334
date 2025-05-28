@@ -4,6 +4,7 @@
 
 // For client-side authentication
 import { useAuth0 } from '@/hooks/useAuth0';
+import { BaseApiService } from './base';
 
 export interface KYCVerification {
   id: number;
@@ -121,4 +122,99 @@ export async function updateKycVerification(
   }
   
   return response.json();
+}
+
+export interface AuditLogItem {
+  id: string;
+  timestamp: string;
+  user_id: string | null;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  details: any;
+  metadata: any;
+  ip_address: string | null;
+  previous_hash: string | null;
+  hash: string;
+  user?: {
+    id: string;
+    name: string;
+    email: string;
+  } | null;
+}
+
+export interface AuditLogFilter {
+  userId?: string;
+  resourceType?: string;
+  resourceId?: string;
+  action?: string;
+  startDate?: string;
+  endDate?: string;
+  limit?: number;
+  offset?: number;
+  search?: string;
+}
+
+export interface AuditLogResponse {
+  logs: AuditLogItem[];
+  pagination: {
+    total: number;
+    limit: number;
+    offset: number;
+  };
+  chainValid?: boolean;
+}
+
+export interface ChainVerificationResponse {
+  valid: boolean;
+  message?: string;
+}
+
+export class AdminService extends BaseApiService {
+  /**
+   * Get audit logs with optional filtering
+   */
+  static async getAuditLogs(filters: AuditLogFilter = {}): Promise<AuditLogResponse> {
+    const params: Record<string, string> = {};
+
+    // Add all defined filters to params
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== undefined) {
+        params[key] = String(value);
+      }
+    });
+
+    return this.get<AuditLogResponse>('/api/admin/audit', params);
+  }
+
+  /**
+   * Verify the integrity of the audit log chain
+   */
+  static async verifyAuditLogChain(): Promise<ChainVerificationResponse> {
+    return this.get<ChainVerificationResponse>('/api/admin/audit/verify-chain');
+  }
+
+  /**
+   * Get details of a specific audit log entry
+   */
+  static async getAuditLogDetails(logId: string): Promise<AuditLogItem> {
+    return this.get<AuditLogItem>(`/api/admin/audit/${logId}`);
+  }
+
+  /**
+   * Export audit logs as CSV
+   * Returns a URL to download the exported file
+   */
+  static async exportAuditLogs(filters: AuditLogFilter = {}): Promise<{ downloadUrl: string }> {
+    const params: Record<string, string> = {};
+
+    // Add all defined filters to params
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== undefined) {
+        params[key] = String(value);
+      }
+    });
+
+    return this.get<{ downloadUrl: string }>('/api/admin/audit/export', params);
+  }
 } 

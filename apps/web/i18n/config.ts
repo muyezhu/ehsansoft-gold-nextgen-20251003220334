@@ -3,38 +3,41 @@ import { initReactI18next } from 'react-i18next';
 import resourcesToBackend from 'i18next-resources-to-backend';
 import { format as formatDate, formatDistance, formatRelative } from 'date-fns';
 import { enUS, faIR } from 'date-fns/locale';
+import i18n from 'i18next';
+import { useEffect, useState } from 'react';
 
 // Define all supported locales
 export const locales = ['en', 'fa', 'ar', 'tr', 'de', 'fr'] as const;
-export type Locale = (typeof locales)[number];
+export type AppLocale = typeof locales[number];
 
 // Map locale to date-fns locale object for date formatting
-const dateLocales: Record<string, any> = {
+export const dateLocales: Record<AppLocale, any> = {
   en: enUS,
   fa: faIR,
-  // For other locales, use enUS as fallback until proper imports are added
-  ar: enUS,
-  tr: enUS,
-  de: enUS,
-  fr: enUS,
+  ar: enUS, // Fallback to enUS for now
+  tr: enUS, // Fallback to enUS for now
+  de: enUS, // Fallback to enUS for now
+  fr: enUS, // Fallback to enUS for now
 };
 
 // RTL languages
-export const rtlLocales: Locale[] = ['fa', 'ar'];
-export const isRtl = (locale: Locale) => rtlLocales.includes(locale);
+export const rtlLocales: AppLocale[] = ['fa', 'ar'];
+export function isRtlLocale(locale: AppLocale): boolean {
+  return rtlLocales.includes(locale);
+}
 
 // Get locale display names
-export const localeNames: Record<Locale, string> = {
+export const localeNames: Record<AppLocale, string> = {
   en: 'English',
   fa: 'فارسی',
   ar: 'العربية',
   tr: 'Türkçe',
   de: 'Deutsch',
-  fr: 'Français',
+  fr: 'Français'
 };
 
 // Get currency symbol and format based on locale
-export const currencyFormats: Record<Locale, { symbol: string, format: string }> = {
+export const currencyFormats: Record<AppLocale, { symbol: string, format: string }> = {
   en: { symbol: '$', format: '${{amount}}' },
   fa: { symbol: 'تومان', format: '{{amount}} تومان' },
   ar: { symbol: 'د.إ', format: '{{amount}} د.إ' },
@@ -43,23 +46,38 @@ export const currencyFormats: Record<Locale, { symbol: string, format: string }>
   fr: { symbol: '€', format: '{{amount}}€' },
 };
 
-// Format dates based on the user's locale
-export const formatDateLocalized = (date: Date | number, format: string, locale: Locale): string => {
-  return formatDate(date, format, { locale: dateLocales[locale] });
-};
+// Function to format a date according to the locale
+export function formatDateByLocale(
+  date: Date | number,
+  locale: AppLocale,
+  formatStr: string = 'PP'
+): string {
+  return formatDate(date, formatStr, { locale: dateLocales[locale] });
+}
 
-// Format relative time based on the user's locale (e.g., '2 days ago')
-export const formatRelativeLocalized = (date: Date | number, baseDate: Date | number, locale: Locale): string => {
+// Function to format a relative time according to the locale
+export function formatRelativeTime(
+  date: Date | number,
+  baseDate: Date | number,
+  locale: AppLocale
+): string {
   return formatRelative(date, baseDate, { locale: dateLocales[locale] });
-};
+}
 
-// Format distance between dates based on the user's locale (e.g., 'about 2 hours')
-export const formatDistanceLocalized = (date: Date | number, baseDate: Date | number, locale: Locale): string => {
-  return formatDistance(date, baseDate, { locale: dateLocales[locale], addSuffix: true });
-};
+// Function to format a distance between dates according to the locale
+export function formatDistanceTime(
+  date: Date | number,
+  baseDate: Date | number,
+  locale: AppLocale
+): string {
+  return formatDistance(date, baseDate, {
+    locale: dateLocales[locale],
+    addSuffix: true,
+  });
+}
 
 // Create i18n instance with enhanced configuration
-const createI18nInstance = (locale: Locale, namespace: string) => {
+const createI18nInstance = (locale: AppLocale, namespace: string) => {
   const i18nInstance = createInstance();
   
   i18nInstance
@@ -81,15 +99,15 @@ const createI18nInstance = (locale: Locale, namespace: string) => {
         // Custom format function for currency, dates, etc.
         format: (value, format, lng) => {
           if (format === 'currency' && typeof value === 'number') {
-            const locale = lng as Locale || 'en';
+            const locale = lng as AppLocale || 'en';
             return new Intl.NumberFormat(locale, { 
               style: 'currency', 
               currency: locale === 'fa' ? 'IRR' : locale === 'tr' ? 'TRY' : 'USD'
             }).format(value);
           }
           if (format === 'date' && value instanceof Date) {
-            const locale = lng as Locale || 'en';
-            return formatDateLocalized(value, 'PP', locale);
+            const locale = lng as AppLocale || 'en';
+            return formatDateByLocale(value, locale);
           }
           return value;
         },
@@ -102,7 +120,7 @@ const createI18nInstance = (locale: Locale, namespace: string) => {
   return i18nInstance;
 };
 
-export function useTranslation(locale: Locale, namespace: string = 'common') {
+export function useTranslation(locale: AppLocale, namespace: string = 'common') {
   const i18n = createI18nInstance(locale, namespace);
   
   // Enhanced translation function with formatting support
@@ -118,10 +136,10 @@ export function useTranslation(locale: Locale, namespace: string = 'common') {
     t,
     i18n,
     locale,
-    dir: isRtl(locale) ? 'rtl' : 'ltr',
-    formatDate: (date: Date, format: string = 'PP') => formatDateLocalized(date, format, locale),
-    formatRelative: (date: Date, baseDate: Date = new Date()) => formatRelativeLocalized(date, baseDate, locale),
-    formatDistance: (date: Date, baseDate: Date = new Date()) => formatDistanceLocalized(date, baseDate, locale),
+    dir: isRtlLocale(locale) ? 'rtl' : 'ltr',
+    formatDate: (date: Date, format: string = 'PP') => formatDateByLocale(date, locale, format),
+    formatRelative: (date: Date, baseDate: Date = new Date()) => formatRelativeTime(date, baseDate, locale),
+    formatDistance: (date: Date, baseDate: Date = new Date()) => formatDistanceTime(date, baseDate, locale),
     formatCurrency: (amount: number) => {
       const format = currencyFormats[locale]?.format || '{{amount}}';
       return format.replace('{{amount}}', amount.toLocaleString(locale));
@@ -130,18 +148,59 @@ export function useTranslation(locale: Locale, namespace: string = 'common') {
 }
 
 // Hook for client components
-export function useClientTranslation(namespace: string = 'common') {
-  const locale = (document.documentElement.lang || 'en') as Locale;
-  return useTranslation(locale, namespace);
+export function useClientTranslation() {
+  const [isClient, setIsClient] = useState(false);
+  
+  useEffect(() => {
+    setIsClient(true);
+    
+    // Initialize i18n if not already initialized
+    if (!i18n.isInitialized) {
+      i18n
+        .use(initReactI18next)
+        .init({
+          resources: {
+            en: {
+              translation: require('../public/locales/en/common.json')
+            },
+            fa: {
+              translation: require('../public/locales/fa/common.json')
+            }
+          },
+          lng: document.documentElement.lang || 'en',
+          fallbackLng: 'en',
+          interpolation: {
+            escapeValue: false
+          }
+        });
+    }
+  }, []);
+  
+  // Use a dummy implementation for server-side
+  if (!isClient) {
+    return {
+      t: (key: string, options?: any) => key,
+      i18n: {
+        language: 'en',
+        changeLanguage: () => Promise.resolve()
+      }
+    };
+  }
+  
+  // For client-side, return the actual translation function
+  return {
+    t: (key: string, options?: any) => i18n.t(key, options),
+    i18n
+  };
 }
 
 // Get locale from path or context for server components
-export function getLocaleFromPath(path: string): Locale {
+export function getLocaleFromPath(path: string): AppLocale {
   if (!path) return 'en';
   
   // Extract locale from the path (e.g., /en/dashboard, /fa/dashboard)
   const segments = path.split('/').filter(Boolean);
-  const locale = segments[0] as Locale;
+  const locale = segments[0] as AppLocale;
   
   // Check if the first segment is a valid locale
   if (locales.includes(locale)) {

@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import AdminLayout from '../../components/layout/AdminLayout';
 import { useRouter } from 'next/navigation';
+import { AuditLogsSummary } from '@/components/admin/AuditLogsSummary';
 
 export default function AdminDashboard() {
   const router = useRouter();
@@ -76,6 +77,12 @@ export default function AdminDashboard() {
               </tr>
             </tbody>
           </table>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <div className="md:col-span-1 lg:col-span-1">
+            <AuditLogsSummary />
+          </div>
         </div>
       </div>
     </AdminLayout>

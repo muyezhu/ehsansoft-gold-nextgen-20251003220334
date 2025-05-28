@@ -9,10 +9,11 @@
     "wallet": "کیف پول",
     "trading": "معاملات",
     "profile": "پروفایل",
-    "settings": "تنظیمات",
+    "settings": "تنظیمات امنیتی",
     "logout": "خروج",
     "login": "ورود",
-    "register": "ثبت نام"
+    "register": "ثبت نام",
+    "help": "راهنما و پشتیبانی"
   },
   "auth": {
     "email": "ایمیل",
@@ -26,13 +27,13 @@
   },
   "wallet": {
     "balance": "موجودی",
-    "deposit": "واریز",
+    "deposit": "افزایش موجودی",
     "withdraw": "برداشت",
     "transfer": "انتقال",
     "history": "تاریخچه"
   },
   "trading": {
-    "buy": "خرید",
+    "buy": "خرید سریع",
     "sell": "فروش",
     "price": "قیمت",
     "amount": "مقدار",
@@ -53,6 +54,34 @@
     "previous": "قبلی",
     "loading": "در حال بارگذاری",
     "success": "موفقیت",
-    "error": "خطا"
+    "error": "خطا",
+    "search": "جستجو",
+    "notifications": "اعلان‌ها",
+    "changeLanguage": "تغییر زبان"
+  },
+  "notifications": {
+    "transactionConfirmed": "تایید تراکنش",
+    "transactionSuccess": "تراکنش شما با موفقیت انجام شد.",
+    "priceUpdate": "به‌روزرسانی قیمت",
+    "priceChanged": "قیمت طلا تغییر کرد.",
+    "minutesAgo": "{{minutes}} دقیقه پیش",
+    "hoursAgo": "{{hours}} ساعت پیش",
+    "viewAll": "مشاهده همه اعلان‌ها"
+  },
+  "user": {
+    "greeting": "کاربر ملی گلد",
+    "profile": "پروفایل",
+    "settings": "تنظیمات",
+    "account": "حساب کاربری"
+  },
+  "sidebar": {
+    "tradingReport": "گزارش معاملات",
+    "goldDelivery": "تحویل طلا",
+    "automaticTrading": "معاملات خودکار",
+    "referFriends": "معرفی دوستان",
+    "giftCard": "کارت هدیه",
+    "liveGoldPrice": "قیمت لحظه‌ای طلا",
+    "lastUpdate": "بروزرسانی",
+    "justNow": "چند لحظه پیش"
   }
 } 

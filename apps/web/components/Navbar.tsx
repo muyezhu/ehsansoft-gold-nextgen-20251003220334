@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Bell, ChevronDown, User, LogOut, Settings, HelpCircle, Search, X } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
+import { LanguageSwitcher } from "./ui/language-switcher";
+import { useClientTranslation } from "@/i18n/config";
 
 export default function Navbar() {
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -11,6 +13,8 @@ export default function Navbar() {
   const [showSearchInput, setShowSearchInput] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const router = useRouter();
+  const pathname = usePathname();
+  const { t } = useClientTranslation();
 
   const handleSearchClick = () => {
     if (showSearchInput && searchQuery.trim()) {
@@ -43,28 +47,36 @@ export default function Navbar() {
           {/* Logo & Brand */}
           <div className="flex items-center">
             <Link href="/" className="flex items-center">
-              <span className="text-primary font-bold text-2xl ml-2">ملی گلد</span>
+              <span className="text-primary font-bold text-2xl ml-2">{t('app.name')}</span>
             </Link>
           </div>
 
           {/* Navigation Links */}
           <div className="hidden md:flex items-center space-x-6 space-x-reverse">
             <Link href="/dashboard" className="text-gray-700 hover:text-primary">
-              داشبورد
+              {t('nav.dashboard')}
             </Link>
             <Link href="/fast-buy" className="text-gray-700 hover:text-primary">
-              خرید سریع
+              {t('trading.buy')}
             </Link>
             <Link href="/trading" className="text-gray-700 hover:text-primary">
-              معاملات
+              {t('nav.trading')}
             </Link>
             <Link href="/wallet/gold" className="text-gray-700 hover:text-primary">
-              کیف پول
+              {t('nav.wallet')}
             </Link>
           </div>
 
           {/* User Section */}
           <div className="flex items-center space-x-4 space-x-reverse">
+            {/* Language Switcher */}
+            <LanguageSwitcher 
+              variant="ghost" 
+              size="sm"
+              showText={false}
+              className="mr-2"
+            />
+            
             {/* Search Section */}
             <div className="relative">
               {showSearchInput ? (
@@ -74,7 +86,7 @@ export default function Navbar() {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     onKeyPress={handleSearchKeyPress}
-                    placeholder="جستجو..."
+                    placeholder={t('common.search')}
                     className="w-60 py-2 pr-10 pl-10 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
                     autoFocus
                   />
@@ -100,7 +112,7 @@ export default function Navbar() {
                 <button 
                   onClick={() => setShowSearchInput(true)}
                   className="p-2 text-gray-600 hover:text-primary focus:outline-none"
-                  aria-label="جستجو"
+                  aria-label={t('common.search')}
                 >
                   <Search className="w-5 h-5" />
                 </button>
@@ -112,7 +124,7 @@ export default function Navbar() {
               <button
                 onClick={() => setShowNotifications(!showNotifications)}
                 className="p-1 text-gray-600 hover:text-primary focus:outline-none relative"
-                aria-label="اعلان‌ها"
+                aria-label={t('common.notifications')}
               >
                 <Bell className="w-5 h-5" />
                 <span className="absolute top-0 right-0 block w-2 h-2 bg-red-500 rounded-full"></span>
@@ -121,23 +133,23 @@ export default function Navbar() {
               {showNotifications && (
                 <div className="absolute left-0 mt-2 w-80 bg-white rounded-lg shadow-lg py-2 z-10 border border-gray-200">
                   <div className="px-4 py-2 border-b border-gray-200">
-                    <h3 className="text-sm font-medium">اعلان‌ها</h3>
+                    <h3 className="text-sm font-medium">{t('common.notifications')}</h3>
                   </div>
                   <div className="max-h-64 overflow-y-auto">
                     <div className="px-4 py-3 hover:bg-gray-50 border-b border-gray-100">
-                      <p className="text-sm font-medium">تایید تراکنش</p>
-                      <p className="text-xs text-gray-500">تراکنش شما با موفقیت انجام شد.</p>
-                      <p className="text-xs text-gray-400 mt-1">۳ دقیقه پیش</p>
+                      <p className="text-sm font-medium">{t('notifications.transactionConfirmed')}</p>
+                      <p className="text-xs text-gray-500">{t('notifications.transactionSuccess')}</p>
+                      <p className="text-xs text-gray-400 mt-1">{t('notifications.minutesAgo', {minutes: 3})}</p>
                     </div>
                     <div className="px-4 py-3 hover:bg-gray-50 border-b border-gray-100">
-                      <p className="text-sm font-medium">به‌روزرسانی قیمت</p>
-                      <p className="text-xs text-gray-500">قیمت طلا تغییر کرد.</p>
-                      <p className="text-xs text-gray-400 mt-1">۲ ساعت پیش</p>
+                      <p className="text-sm font-medium">{t('notifications.priceUpdate')}</p>
+                      <p className="text-xs text-gray-500">{t('notifications.priceChanged')}</p>
+                      <p className="text-xs text-gray-400 mt-1">{t('notifications.hoursAgo', {hours: 2})}</p>
                     </div>
                   </div>
                   <div className="px-4 py-2 border-t border-gray-200">
                     <Link href="/notifications" className="text-xs text-primary hover:underline block text-center">
-                      مشاهده همه اعلان‌ها
+                      {t('notifications.viewAll')}
                     </Link>
                   </div>
                 </div>
@@ -153,7 +165,7 @@ export default function Navbar() {
                 <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
                   <User className="w-5 h-5 text-primary" />
                 </div>
-                <span className="text-sm font-medium hidden md:inline-block">کاربر ملی گلد</span>
+                <span className="text-sm font-medium hidden md:inline-block">{t('user.greeting')}</span>
                 <ChevronDown className="w-4 h-4 text-gray-500" />
               </button>
               
@@ -161,20 +173,20 @@ export default function Navbar() {
                 <div className="absolute left-0 mt-2 w-48 bg-white rounded-lg shadow-lg py-2 z-10 border border-gray-200">
                   <Link href="/profile" className="px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center">
                     <User className="w-4 h-4 ml-2" />
-                    پروفایل
+                    {t('nav.profile')}
                   </Link>
                   <Link href="/security" className="px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center">
                     <Settings className="w-4 h-4 ml-2" />
-                    تنظیمات امنیتی
+                    {t('nav.settings')}
                   </Link>
                   <Link href="/help" className="px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center">
                     <HelpCircle className="w-4 h-4 ml-2" />
-                    راهنما و پشتیبانی
+                    {t('nav.help')}
                   </Link>
                   <hr className="my-1 border-gray-200" />
                   <button className="w-full text-right px-4 py-2 text-sm text-red-600 hover:bg-gray-100 flex items-center">
                     <LogOut className="w-4 h-4 ml-2" />
-                    خروج
+                    {t('nav.logout')}
                   </button>
                 </div>
               )}

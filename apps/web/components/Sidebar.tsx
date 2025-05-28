@@ -16,58 +16,60 @@ import {
   Wallet,
   ArrowRightLeft
 } from "lucide-react";
+import { useClientTranslation } from "@/i18n/config";
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const { t } = useClientTranslation();
 
   const menuItems = [
     {
-      title: "داشبورد",
+      title: t('nav.dashboard'),
       href: "/dashboard",
       icon: <LayoutDashboard className="w-5 h-5" />
     },
     {
-      title: "خرید سریع",
+      title: t('trading.buy'),
       href: "/fast-buy",
       icon: <ShoppingCart className="w-5 h-5" />
     },
     {
-      title: "معاملات",
+      title: t('nav.trading'),
       href: "/trading",
       icon: <ArrowRightLeft className="w-5 h-5" />
     },
     {
-      title: "کیف پول",
+      title: t('nav.wallet'),
       href: "/wallet/gold",
       icon: <Wallet className="w-5 h-5" />
     },
     {
-      title: "افزایش موجودی",
+      title: t('wallet.deposit'),
       href: "/funds/increase",
       icon: <CreditCard className="w-5 h-5" />
     },
     {
-      title: "گزارش معاملات",
+      title: t('sidebar.tradingReport'),
       href: "/activity",
       icon: <Activity className="w-5 h-5" />
     },
     {
-      title: "تحویل طلا",
+      title: t('sidebar.goldDelivery'),
       href: "/delivery",
       icon: <Package className="w-5 h-5" />
     },
     {
-      title: "معاملات خودکار",
+      title: t('sidebar.automaticTrading'),
       href: "/automatic-buysell",
       icon: <Clock className="w-5 h-5" />
     },
     {
-      title: "معرفی دوستان",
+      title: t('sidebar.referFriends'),
       href: "/referral",
       icon: <Users className="w-5 h-5" />
     },
     {
-      title: "کارت هدیه",
+      title: t('sidebar.giftCard'),
       href: "/gift",
       icon: <Gift className="w-5 h-5" />
     }
@@ -107,20 +109,20 @@ export default function Sidebar() {
             <div className="ml-3">
               <HelpCircle className="w-5 h-5" />
             </div>
-            پشتیبانی و راهنما
+            {t('nav.help')}
           </Link>
         </div>
 
         {/* Gold Price Card */}
         <div className="mt-6 bg-gray-50 rounded-xl p-4 border border-gray-100">
-          <div className="text-sm text-gray-500 mb-2">قیمت لحظه‌ای طلا</div>
+          <div className="text-sm text-gray-500 mb-2">{t('sidebar.liveGoldPrice')}</div>
           <div className="flex items-center justify-between">
             <div className="text-lg font-bold text-dark-500">۲۵,۸۳۰,۰۰۰</div>
             <div className="text-xs text-success flex items-center">
               <span>۱.۲۴٪</span>
             </div>
           </div>
-          <div className="text-xs text-gray-500 mt-1">بروزرسانی: چند لحظه پیش</div>
+          <div className="text-xs text-gray-500 mt-1">{t('sidebar.lastUpdate')}: {t('sidebar.justNow')}</div>
         </div>
       </div>
     </aside>

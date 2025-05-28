@@ -8,17 +8,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { AlertCircle, CheckCircle, Shield } from 'lucide-react';
+import { AlertCircle, CheckCircle, Shield, Loader2 } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
-import QRCode from 'react-qr-code';
 import { useSession } from 'next-auth/react';
-
-interface TwoFactorStatus {
-  enabled: boolean;
-  method?: 'APP' | 'SMS';
-  verified?: boolean;
-  phoneNumber?: string;
-}
+import Image from 'next/image';
+import Link from 'next/link';
+import { SecurityService, TwoFactorStatus } from '@/lib/services/security';
 
 export default function TwoFactorAuthPage() {
   const { toast } = useToast();
@@ -26,13 +21,16 @@ export default function TwoFactorAuthPage() {
   const { data: session, status } = useSession();
   
   const [isLoading, setIsLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [twoFactorStatus, setTwoFactorStatus] = useState<TwoFactorStatus>({ enabled: false });
   const [qrCodeUri, setQrCodeUri] = useState<string>('');
   const [secret, setSecret] = useState<string>('');
+  const [backupCodes, setBackupCodes] = useState<string[]>([]);
   const [phoneNumber, setPhoneNumber] = useState<string>('');
   const [verificationCode, setVerificationCode] = useState<string>('');
   const [setupMethod, setSetupMethod] = useState<'APP' | 'SMS'>('APP');
   const [showVerificationStep, setShowVerificationStep] = useState(false);
+  const [showBackupCodes, setShowBackupCodes] = useState(false);
   
   // Fetch the current 2FA status
   useEffect(() => {
@@ -49,17 +47,16 @@ export default function TwoFactorAuthPage() {
   const fetchTwoFactorStatus = async () => {
     setIsLoading(true);
     try {
-      const response = await fetch('/api/auth/two-factor');
-      const data = await response.json();
+      const status = await SecurityService.getTwoFactorStatus();
       
-      setTwoFactorStatus(data);
+      setTwoFactorStatus(status);
       
-      if (data.enabled && data.method) {
-        setSetupMethod(data.method);
+      if (status.enabled && status.method) {
+        setSetupMethod(status.method);
       }
       
-      if (data.phoneNumber) {
-        setPhoneNumber(data.phoneNumber);
+      if (status.phoneNumber) {
+        setPhoneNumber(status.phoneNumber);
       }
     } catch (error) {
       console.error('Error fetching 2FA status:', error);
@@ -84,28 +81,20 @@ export default function TwoFactorAuthPage() {
       return;
     }
     
-    setIsLoading(true);
+    setIsSubmitting(true);
     try {
-      const response = await fetch('/api/auth/two-factor', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          method: setupMethod,
-          phoneNumber: setupMethod === 'SMS' ? phoneNumber : undefined
-        })
-      });
+      const response = await SecurityService.setupTwoFactor(
+        setupMethod,
+        setupMethod === 'SMS' ? phoneNumber : undefined
+      );
       
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to setup two-factor authentication');
-      }
-      
-      if (setupMethod === 'APP') {
-        setQrCodeUri(data.uri);
-        setSecret(data.secret);
+      if (setupMethod === 'APP' && response.qrCode) {
+        setQrCodeUri(response.qrCode);
+        setSecret(response.secret || '');
+        
+        if (response.backupCodes && response.backupCodes.length > 0) {
+          setBackupCodes(response.backupCodes);
+        }
       }
       
       setShowVerificationStep(true);
@@ -124,7 +113,7 @@ export default function TwoFactorAuthPage() {
         variant: 'destructive'
       });
     } finally {
-      setIsLoading(false);
+      setIsSubmitting(false);
     }
   };
   
@@ -139,22 +128,12 @@ export default function TwoFactorAuthPage() {
       return;
     }
     
-    setIsLoading(true);
+    setIsSubmitting(true);
     try {
-      const response = await fetch('/api/auth/two-factor/verify', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          code: verificationCode
-        })
-      });
+      const success = await SecurityService.verifyTwoFactorSetup(verificationCode);
       
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to verify two-factor authentication');
+      if (!success) {
+        throw new Error('Invalid verification code');
       }
       
       toast({
@@ -163,9 +142,14 @@ export default function TwoFactorAuthPage() {
         variant: 'default'
       });
       
-      setShowVerificationStep(false);
-      setVerificationCode('');
-      fetchTwoFactorStatus();
+      // If we have backup codes and this is app-based 2FA, show them
+      if (backupCodes.length > 0 && setupMethod === 'APP') {
+        setShowBackupCodes(true);
+      } else {
+        setShowVerificationStep(false);
+        setVerificationCode('');
+        fetchTwoFactorStatus();
+      }
     } catch (error) {
       console.error('Error verifying 2FA:', error);
       toast({
@@ -174,41 +158,7 @@ export default function TwoFactorAuthPage() {
         variant: 'destructive'
       });
     } finally {
-      setIsLoading(false);
-    }
-  };
-  
-  // Request a new SMS code
-  const handleResendSMSCode = async () => {
-    setIsLoading(true);
-    try {
-      const response = await fetch('/api/auth/two-factor/verify', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json'
-        }
-      });
-      
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to send verification code');
-      }
-      
-      toast({
-        title: 'Success',
-        description: 'A new verification code has been sent to your phone',
-        variant: 'default'
-      });
-    } catch (error) {
-      console.error('Error sending SMS code:', error);
-      toast({
-        title: 'Error',
-        description: error instanceof Error ? error.message : 'Failed to send verification code',
-        variant: 'destructive'
-      });
-    } finally {
-      setIsLoading(false);
+      setIsSubmitting(false);
     }
   };
   
@@ -218,16 +168,23 @@ export default function TwoFactorAuthPage() {
       return;
     }
     
-    setIsLoading(true);
+    setIsSubmitting(true);
     try {
-      const response = await fetch('/api/auth/two-factor', {
-        method: 'DELETE'
-      });
+      // For disabling, we need a verification code
+      if (!verificationCode) {
+        toast({
+          title: 'Error',
+          description: 'Please enter your verification code to disable 2FA',
+          variant: 'destructive'
+        });
+        setIsSubmitting(false);
+        return;
+      }
       
-      const data = await response.json();
+      const success = await SecurityService.disableTwoFactor(verificationCode);
       
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to disable two-factor authentication');
+      if (!success) {
+        throw new Error('Failed to disable two-factor authentication');
       }
       
       toast({
@@ -241,6 +198,7 @@ export default function TwoFactorAuthPage() {
       setQrCodeUri('');
       setSecret('');
       setVerificationCode('');
+      setBackupCodes([]);
     } catch (error) {
       console.error('Error disabling 2FA:', error);
       toast({
@@ -249,14 +207,105 @@ export default function TwoFactorAuthPage() {
         variant: 'destructive'
       });
     } finally {
-      setIsLoading(false);
+      setIsSubmitting(false);
     }
+  };
+  
+  // After backup codes are saved
+  const handleBackupCodesSaved = () => {
+    setShowBackupCodes(false);
+    setShowVerificationStep(false);
+    setVerificationCode('');
+    fetchTwoFactorStatus();
   };
   
   if (isLoading && status !== 'loading') {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
-        <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full"></div>
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+  
+  // Backup codes display
+  if (showBackupCodes) {
+    return (
+      <div className="container mx-auto py-8">
+        <div className="max-w-3xl mx-auto">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Shield className="h-5 w-5 text-primary" />
+                Save Your Backup Codes
+              </CardTitle>
+              <CardDescription>
+                Please save these backup codes in a secure location. You can use them to access your account if you lose your authenticator device.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="mb-4">
+                <Alert>
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertTitle>Important</AlertTitle>
+                  <AlertDescription>
+                    Each code can only be used once. Keep these codes safe and secure.
+                  </AlertDescription>
+                </Alert>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-2 mb-6">
+                {backupCodes.map((code, index) => (
+                  <div 
+                    key={index} 
+                    className="p-2 border rounded font-mono text-center"
+                  >
+                    {code}
+                  </div>
+                ))}
+              </div>
+              
+              <div className="flex flex-col space-y-2">
+                <Button 
+                  onClick={() => {
+                    const codesText = backupCodes.join('\n');
+                    navigator.clipboard.writeText(codesText);
+                    toast({
+                      title: 'Copied',
+                      description: 'Backup codes copied to clipboard',
+                    });
+                  }}
+                >
+                  Copy to Clipboard
+                </Button>
+                
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    const blob = new Blob([backupCodes.join('\n')], { type: 'text/plain' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'melligold-backup-codes.txt';
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                  }}
+                >
+                  Download as Text File
+                </Button>
+              </div>
+            </CardContent>
+            <CardFooter>
+              <Button 
+                className="w-full"
+                onClick={handleBackupCodesSaved}
+              >
+                I've Saved My Backup Codes
+              </Button>
+            </CardFooter>
+          </Card>
+        </div>
       </div>
     );
   }
@@ -264,179 +313,225 @@ export default function TwoFactorAuthPage() {
   return (
     <div className="container mx-auto py-8">
       <div className="max-w-3xl mx-auto">
-        <h1 className="text-3xl font-bold mb-4">Two-Factor Authentication</h1>
+        <div className="flex items-center justify-between mb-6">
+          <h1 className="text-3xl font-bold">Two-Factor Authentication</h1>
+          <Button variant="outline" asChild>
+            <Link href="/settings/security">Back to Security Settings</Link>
+          </Button>
+        </div>
         
         {twoFactorStatus.enabled ? (
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Shield className="h-5 w-5 text-primary" />
+                <CheckCircle className="h-5 w-5 text-green-500" />
                 Two-Factor Authentication is Enabled
               </CardTitle>
               <CardDescription>
-                Your account is currently protected with two-factor authentication via 
-                {twoFactorStatus.method === 'APP' ? ' an authenticator app.' : ' SMS text messages.'}
+                Your account is protected with two-factor authentication via 
+                {twoFactorStatus.method === 'APP' ? ' an authenticator app' : ' SMS'}.
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <Alert className="mb-4">
-                <CheckCircle className="h-4 w-4" />
-                <AlertTitle>Your account is secure</AlertTitle>
-                <AlertDescription>
-                  Two-factor authentication adds an extra layer of security to your account by requiring both a password and a verification code.
-                </AlertDescription>
-              </Alert>
-              
-              {twoFactorStatus.method === 'SMS' && twoFactorStatus.phoneNumber && (
-                <div className="mb-4">
-                  <p className="text-sm">
-                    Verification codes will be sent to: <strong>{twoFactorStatus.phoneNumber}</strong>
-                  </p>
+              <div className="space-y-4">
+                <Alert>
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertTitle>Security Note</AlertTitle>
+                  <AlertDescription>
+                    To disable two-factor authentication, you'll need to enter a valid verification code.
+                  </AlertDescription>
+                </Alert>
+                
+                <div className="space-y-2">
+                  <Label htmlFor="verificationCode">Verification Code</Label>
+                  <Input
+                    id="verificationCode"
+                    placeholder="Enter 6-digit code"
+                    value={verificationCode}
+                    onChange={(e) => setVerificationCode(e.target.value)}
+                    maxLength={6}
+                  />
                 </div>
-              )}
+              </div>
             </CardContent>
             <CardFooter>
-              <Button variant="destructive" onClick={handleDisable} disabled={isLoading}>
-                Disable Two-Factor Authentication
+              <Button
+                variant="destructive"
+                onClick={handleDisable}
+                disabled={isSubmitting}
+                className="w-full"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Disabling...
+                  </>
+                ) : (
+                  'Disable Two-Factor Authentication'
+                )}
               </Button>
             </CardFooter>
           </Card>
         ) : (
-          <Card>
-            <CardHeader>
-              <CardTitle>Set Up Two-Factor Authentication</CardTitle>
-              <CardDescription>
-                Two-factor authentication adds an extra layer of security to your account by requiring both a password and a verification code.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {!showVerificationStep ? (
-                <Tabs defaultValue={setupMethod} onValueChange={(value) => setSetupMethod(value as 'APP' | 'SMS')}>
-                  <TabsList className="grid w-full grid-cols-2 mb-4">
-                    <TabsTrigger value="APP">Authenticator App</TabsTrigger>
-                    <TabsTrigger value="SMS">SMS</TabsTrigger>
-                  </TabsList>
-                  
-                  <TabsContent value="APP">
-                    <Alert className="mb-4">
-                      <AlertCircle className="h-4 w-4" />
-                      <AlertTitle>Authenticator App</AlertTitle>
-                      <AlertDescription>
-                        Use an authenticator app like Google Authenticator, Authy, or 1Password to generate verification codes.
-                      </AlertDescription>
-                    </Alert>
+          <div className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Set Up Two-Factor Authentication</CardTitle>
+                <CardDescription>
+                  Add an extra layer of security to your account by requiring a verification code in addition to your password.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {!showVerificationStep ? (
+                  <div className="space-y-6">
+                    <Tabs defaultValue="APP" onValueChange={(value) => setSetupMethod(value as 'APP' | 'SMS')}>
+                      <TabsList className="grid w-full grid-cols-2">
+                        <TabsTrigger value="APP">Authenticator App</TabsTrigger>
+                        <TabsTrigger value="SMS">SMS</TabsTrigger>
+                      </TabsList>
+                      <TabsContent value="APP" className="space-y-4">
+                        <div className="space-y-2">
+                          <p className="text-sm text-muted-foreground">
+                            Use an authenticator app like Google Authenticator, Authy, or Microsoft Authenticator to get two-factor authentication codes.
+                          </p>
+                        </div>
+                      </TabsContent>
+                      <TabsContent value="SMS" className="space-y-4">
+                        <div className="space-y-2">
+                          <Label htmlFor="phoneNumber">Phone Number</Label>
+                          <Input
+                            id="phoneNumber"
+                            placeholder="+1 (555) 123-4567"
+                            value={phoneNumber}
+                            onChange={(e) => setPhoneNumber(e.target.value)}
+                          />
+                          <p className="text-xs text-muted-foreground">
+                            Enter your phone number including country code, e.g. +1 for US.
+                          </p>
+                        </div>
+                      </TabsContent>
+                    </Tabs>
                     
-                    <p className="text-sm mb-4">
-                      Click the button below to start the setup process. You will be shown a QR code to scan with your authenticator app.
-                    </p>
-                  </TabsContent>
-                  
-                  <TabsContent value="SMS">
-                    <Alert className="mb-4">
-                      <AlertCircle className="h-4 w-4" />
-                      <AlertTitle>SMS Verification</AlertTitle>
-                      <AlertDescription>
-                        Receive verification codes via SMS text messages on your phone.
-                      </AlertDescription>
-                    </Alert>
+                    <Button 
+                      onClick={handleSetup}
+                      disabled={isSubmitting || (setupMethod === 'SMS' && !phoneNumber)}
+                      className="w-full"
+                    >
+                      {isSubmitting ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Setting Up...
+                        </>
+                      ) : (
+                        'Continue'
+                      )}
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-6">
+                    {setupMethod === 'APP' && qrCodeUri && (
+                      <div className="flex flex-col items-center justify-center space-y-4">
+                        <div className="border p-2 rounded-lg inline-block">
+                          <Image 
+                            src={qrCodeUri} 
+                            alt="QR Code" 
+                            width={200} 
+                            height={200}
+                          />
+                        </div>
+                        
+                        {secret && (
+                          <div className="space-y-1">
+                            <p className="text-xs text-muted-foreground text-center">
+                              If you can't scan the QR code, enter this code manually:
+                            </p>
+                            <div 
+                              className="font-mono text-sm bg-muted p-2 rounded text-center"
+                              onClick={() => {
+                                navigator.clipboard.writeText(secret);
+                                toast({
+                                  title: 'Copied',
+                                  description: 'Secret key copied to clipboard',
+                                  duration: 2000,
+                                });
+                              }}
+                            >
+                              {secret}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
                     
-                    <div className="space-y-4">
-                      <div className="space-y-2">
-                        <Label htmlFor="phone">Phone Number</Label>
-                        <Input
-                          id="phone"
-                          placeholder="+1234567890"
-                          value={phoneNumber}
-                          onChange={(e) => setPhoneNumber(e.target.value)}
-                        />
-                        <p className="text-sm text-muted-foreground">
-                          Enter your phone number with country code (e.g., +1 for US)
-                        </p>
-                      </div>
+                    {setupMethod === 'SMS' && (
+                      <Alert>
+                        <AlertCircle className="h-4 w-4" />
+                        <AlertTitle>SMS Code Sent</AlertTitle>
+                        <AlertDescription>
+                          We've sent a verification code to {phoneNumber}.
+                        </AlertDescription>
+                      </Alert>
+                    )}
+                    
+                    <div className="space-y-2">
+                      <Label htmlFor="verificationCode">Verification Code</Label>
+                      <Input
+                        id="verificationCode"
+                        placeholder="Enter 6-digit code"
+                        value={verificationCode}
+                        onChange={(e) => setVerificationCode(e.target.value)}
+                        maxLength={6}
+                      />
                     </div>
-                  </TabsContent>
-                </Tabs>
-              ) : (
-                <div className="space-y-6">
-                  {setupMethod === 'APP' && qrCodeUri && (
-                    <div className="flex flex-col items-center space-y-4 mb-4">
-                      <div className="p-4 bg-white rounded-md">
-                        <QRCode value={qrCodeUri} size={200} />
-                      </div>
-                      <div className="text-center">
-                        <p className="text-sm mb-2">
-                          Scan this QR code with your authenticator app, or enter the code manually:
-                        </p>
-                        <code className="px-2 py-1 bg-muted rounded-md break-all text-xs">
-                          {secret}
-                        </code>
-                      </div>
-                    </div>
-                  )}
-                  
-                  {setupMethod === 'SMS' && (
-                    <div className="mb-4">
-                      <p className="text-sm mb-2">
-                        A verification code has been sent to your phone number ending in
-                        <strong>{phoneNumber.slice(-4)}</strong>.
-                      </p>
+                    
+                    <div className="flex space-x-2">
                       <Button
                         variant="outline"
-                        size="sm"
-                        onClick={handleResendSMSCode}
-                        disabled={isLoading}
-                        className="mt-2"
+                        onClick={() => setShowVerificationStep(false)}
+                        disabled={isSubmitting}
+                        className="flex-1"
                       >
-                        Resend Code
+                        Back
+                      </Button>
+                      <Button
+                        onClick={handleVerify}
+                        disabled={isSubmitting || !verificationCode}
+                        className="flex-1"
+                      >
+                        {isSubmitting ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            Verifying...
+                          </>
+                        ) : (
+                          'Verify'
+                        )}
                       </Button>
                     </div>
-                  )}
-                  
-                  <div className="space-y-2">
-                    <Label htmlFor="code">Verification Code</Label>
-                    <Input
-                      id="code"
-                      placeholder="123456"
-                      value={verificationCode}
-                      onChange={(e) => setVerificationCode(e.target.value)}
-                    />
-                    <p className="text-sm text-muted-foreground">
-                      Enter the 6-digit verification code from your
-                      {setupMethod === 'APP' ? ' authenticator app' : ' SMS message'}
-                    </p>
                   </div>
-                </div>
-              )}
-            </CardContent>
-            <CardFooter className="flex justify-between">
-              {!showVerificationStep ? (
-                <>
-                  <Button variant="outline" onClick={() => router.push('/settings/security')}>
-                    Cancel
-                  </Button>
-                  <Button onClick={handleSetup} disabled={isLoading}>
-                    Continue
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setShowVerificationStep(false);
-                      setVerificationCode('');
-                    }}
-                    disabled={isLoading}
-                  >
-                    Back
-                  </Button>
-                  <Button onClick={handleVerify} disabled={isLoading}>
-                    Verify
-                  </Button>
-                </>
-              )}
-            </CardFooter>
-          </Card>
+                )}
+              </CardContent>
+            </Card>
+            
+            <Card>
+              <CardHeader>
+                <CardTitle>Why Use Two-Factor Authentication?</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ul className="list-disc pl-5 space-y-2">
+                  <li>
+                    <span className="font-medium">Enhanced Security:</span> Even if someone gets your password, they can't access your account without the second factor.
+                  </li>
+                  <li>
+                    <span className="font-medium">Prevent Unauthorized Access:</span> Adds an extra layer of security to protect your funds and personal information.
+                  </li>
+                  <li>
+                    <span className="font-medium">Peace of Mind:</span> Get real-time alerts when someone tries to access your account.
+                  </li>
+                </ul>
+              </CardContent>
+            </Card>
+          </div>
         )}
       </div>
     </div>

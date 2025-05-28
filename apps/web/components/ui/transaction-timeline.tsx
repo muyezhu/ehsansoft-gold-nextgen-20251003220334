@@ -1,162 +1,148 @@
+'use client';
+
 import React from 'react';
-import { Card, CardContent } from '@/components/ui/card';
+import { CheckCircle2, Clock, XCircle, AlertTriangle } from 'lucide-react';
+import { PaymentStatus } from '@/lib/services/payment';
 
-interface TransactionTimelineProps {
-  status: 'COMPLETED' | 'PENDING' | 'FAILED' | 'CANCELLED' | string;
-  createdAt: string;
-  updatedAt?: string;
-  completedAt?: string;
-}
-
-interface TimelineStep {
-  id: string;
+interface TimelineStepProps {
   title: string;
   description: string;
   timestamp?: string;
-  status: 'completed' | 'current' | 'pending' | 'error';
-  icon: string;
+  status: 'completed' | 'current' | 'upcoming' | 'failed';
+  isLast?: boolean;
 }
 
-/**
- * A timeline component to visualize the transaction process stages
- */
+function TimelineStep({ title, description, timestamp, status, isLast }: TimelineStepProps) {
+  // Determine the icon based on status
+  const icon = () => {
+    switch (status) {
+      case 'completed':
+        return <CheckCircle2 className="h-6 w-6 text-green-500" />;
+      case 'current':
+        return <Clock className="h-6 w-6 text-amber-500 animate-pulse" />;
+      case 'failed':
+        return <XCircle className="h-6 w-6 text-red-500" />;
+      case 'upcoming':
+        return <Clock className="h-6 w-6 text-gray-300" />;
+    }
+  };
+
+  // Format timestamp
+  const formattedTime = timestamp 
+    ? new Date(timestamp).toLocaleString('fa-IR')
+    : '';
+
+  return (
+    <div className="relative flex items-start gap-4">
+      {/* Icon */}
+      <div className="flex-shrink-0 flex h-8 w-8 items-center justify-center rounded-full bg-white border">
+        <span className="flex h-6 w-6 items-center justify-center rounded-full">
+          {icon()}
+        </span>
+      </div>
+      
+      {/* Connecting line */}
+      {!isLast && (
+        <div className="absolute left-4 top-8 -bottom-[calc(100%-32px)] w-[2px] bg-gray-200" />
+      )}
+      
+      {/* Content */}
+      <div className="pb-8 flex-1">
+        <div className="flex items-baseline justify-between">
+          <h4 className="font-medium text-gray-900">{title}</h4>
+          {timestamp && (
+            <time className="text-xs text-gray-500">{formattedTime}</time>
+          )}
+        </div>
+        <p className="mt-1 text-sm text-gray-500">{description}</p>
+      </div>
+    </div>
+  );
+}
+
+interface TransactionTimelineProps {
+  status: PaymentStatus;
+  createdAt: string;
+  updatedAt?: string;
+  completedAt?: string;
+  failedAt?: string;
+}
+
 export function TransactionTimeline({
   status,
   createdAt,
   updatedAt,
-  completedAt
+  completedAt,
+  failedAt
 }: TransactionTimelineProps) {
-  // Generate timeline steps based on transaction status and timestamps
-  const timelineSteps = generateTimelineSteps(status, createdAt, updatedAt, completedAt);
+  // Define steps based on current status
+  const steps = [];
+  
+  // Step 1: Payment Initiated
+  steps.push({
+    title: 'Payment Initiated',
+    description: 'Your payment request was created',
+    timestamp: createdAt,
+    status: 'completed' as const
+  });
+  
+  // Step 2: Payment Processing
+  if (status === 'PENDING' || status === 'PROCESSING') {
+    steps.push({
+      title: 'Payment Processing',
+      description: 'Your payment is being processed by the payment gateway',
+      timestamp: updatedAt,
+      status: 'current' as const
+    });
+    
+    // Step 3: Payment Completion (upcoming)
+    steps.push({
+      title: 'Payment Verification',
+      description: 'Payment verification and wallet update',
+      status: 'upcoming' as const
+    });
+  } else if (status === 'COMPLETED') {
+    // Step 2: Payment Processing (completed)
+    steps.push({
+      title: 'Payment Processing',
+      description: 'Your payment was processed by the payment gateway',
+      timestamp: updatedAt,
+      status: 'completed' as const
+    });
+    
+    // Step 3: Payment Completion (completed)
+    steps.push({
+      title: 'Payment Verification',
+      description: 'Payment successfully verified and your wallet has been updated',
+      timestamp: completedAt || updatedAt,
+      status: 'completed' as const
+    });
+  } else if (status === 'FAILED' || status === 'CANCELLED') {
+    // Step 2: Payment Processing (failed)
+    steps.push({
+      title: 'Payment Processing',
+      description: status === 'CANCELLED' 
+        ? 'The payment was cancelled' 
+        : 'There was an issue processing your payment',
+      timestamp: failedAt || updatedAt,
+      status: 'failed' as const
+    });
+  }
   
   return (
-    <Card className="w-full overflow-hidden border border-gray-200">
-      <CardContent className="p-4">
-        <div className="relative">
-          {/* Progress Line */}
-          <div className="absolute left-4 top-0 bottom-0 w-0.5 bg-gray-200"></div>
-          
-          {/* Timeline Steps */}
-          <div className="space-y-6">
-            {timelineSteps.map((step, index) => (
-              <div key={step.id} className="relative flex gap-4 items-start">
-                {/* Step Icon */}
-                <div className={`z-10 flex items-center justify-center w-8 h-8 rounded-full text-white ${getStepColorClass(step.status)}`}>
-                  <span className="text-sm">{step.icon}</span>
-                </div>
-                
-                {/* Step Content */}
-                <div className="flex flex-col">
-                  <h4 className="text-sm font-medium">{step.title}</h4>
-                  <p className="text-xs text-gray-500">{step.description}</p>
-                  {step.timestamp && (
-                    <span className="text-xs text-gray-400 mt-1">{formatDate(step.timestamp)}</span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+    <div className="flow-root">
+      <div className="py-2">
+        {steps.map((step, index) => (
+          <TimelineStep
+            key={index}
+            title={step.title}
+            description={step.description}
+            timestamp={step.timestamp}
+            status={step.status}
+            isLast={index === steps.length - 1}
+          />
+        ))}
+      </div>
+    </div>
   );
-}
-
-/**
- * Generate timeline steps based on transaction status and timestamps
- */
-function generateTimelineSteps(
-  status: string,
-  createdAt: string,
-  updatedAt?: string,
-  completedAt?: string
-): TimelineStep[] {
-  const steps: TimelineStep[] = [
-    {
-      id: 'created',
-      title: 'Transaction Created',
-      description: 'Payment request initiated',
-      timestamp: createdAt,
-      status: 'completed',
-      icon: '📝'
-    },
-    {
-      id: 'processing',
-      title: 'Payment Processing',
-      description: 'Waiting for payment gateway confirmation',
-      timestamp: updatedAt,
-      status: status === 'PENDING' ? 'current' : (status === 'COMPLETED' || status === 'FAILED' || status === 'CANCELLED') ? 'completed' : 'pending',
-      icon: '⏳'
-    }
-  ];
-  
-  // Add final step based on status
-  if (status === 'COMPLETED') {
-    steps.push({
-      id: 'completed',
-      title: 'Payment Completed',
-      description: 'Funds have been added to your wallet',
-      timestamp: completedAt || updatedAt,
-      status: 'completed',
-      icon: '✅'
-    });
-  } else if (status === 'FAILED') {
-    steps.push({
-      id: 'failed',
-      title: 'Payment Failed',
-      description: 'The payment process encountered an error',
-      timestamp: updatedAt,
-      status: 'error',
-      icon: '❌'
-    });
-  } else if (status === 'CANCELLED') {
-    steps.push({
-      id: 'cancelled',
-      title: 'Payment Cancelled',
-      description: 'The payment process was cancelled',
-      timestamp: updatedAt,
-      status: 'error',
-      icon: '🚫'
-    });
-  }
-  
-  return steps;
-}
-
-/**
- * Get CSS class for step status
- */
-function getStepColorClass(status: string): string {
-  switch (status) {
-    case 'completed':
-      return 'bg-green-500';
-    case 'current':
-      return 'bg-blue-500';
-    case 'pending':
-      return 'bg-gray-400';
-    case 'error':
-      return 'bg-red-500';
-    default:
-      return 'bg-gray-300';
-  }
-}
-
-/**
- * Format date string to a readable format
- */
-function formatDate(dateString?: string): string {
-  if (!dateString) return '';
-  
-  try {
-    const date = new Date(dateString);
-    return new Intl.DateTimeFormat('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    }).format(date);
-  } catch (error) {
-    return dateString;
-  }
 } 

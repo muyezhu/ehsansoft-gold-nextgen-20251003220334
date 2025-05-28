@@ -116,192 +116,188 @@ export default function CryptoWalletPage() {
   };
   
   return (
-    <div className="flex flex-col min-h-screen">
-      <div className="flex-1 p-6">
-        <div className="max-w-6xl mx-auto">
-          <h1 className="text-3xl font-bold text-dark-500 mb-6">کیف پول ارز دیجیتال</h1>
-          
-          {loading ? (
-            <div className="grid place-items-center h-64">
-              <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary"></div>
+    <div className="max-w-6xl mx-auto">
+      <h1 className="text-3xl font-bold text-dark-500 mb-6">کیف پول ارز دیجیتال</h1>
+      
+      {loading ? (
+        <div className="grid place-items-center h-64">
+          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary"></div>
+        </div>
+      ) : (
+        <>
+          {/* Wallet Overview */}
+          <div className="shadow-[0px_2px_12px_0px_#00000014] border-[3px] border-white rounded-2xl p-4 md:p-6 bg-white/45 mb-8">
+            <div className="bg-white rounded-2xl border border-gray-100 p-6 mb-6">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="font-bold text-dark-500 text-lg">ارزش پورتفولیو</h2>
+                <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
+                  <Wallet className="w-5 h-5 text-primary" />
+                </div>
+              </div>
+              
+              <div className="mb-2">
+                <span className="text-3xl font-bold text-dark-500">
+                  {formatNumber(totalPortfolioValue)}
+                </span>
+                <span className="text-dark-300 mr-2">تومان</span>
+              </div>
+              
+              <div className="text-sm text-success flex items-center mb-6">
+                <ArrowUp className="w-4 h-4 ml-1" />
+                <span>۲.۷٪ افزایش از هفته گذشته</span>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <Link 
+                  href="/trading/crypto" 
+                  className="bg-primary text-white text-center rounded-xl py-3 flex items-center justify-center"
+                >
+                  <ShoppingCart className="w-4 h-4 ml-2" />
+                  خرید و فروش
+                </Link>
+                <Link
+                  href="/wallet/crypto/withdraw"
+                  className="bg-white border border-primary text-primary text-center rounded-xl py-3 flex items-center justify-center"
+                >
+                  <Download className="w-4 h-4 ml-2" />
+                  برداشت
+                </Link>
+              </div>
             </div>
-          ) : (
-            <>
-              {/* Wallet Overview */}
-              <div className="shadow-[0px_2px_12px_0px_#00000014] border-[3px] border-white rounded-2xl p-4 md:p-6 bg-white/45 mb-8">
-                <div className="bg-white rounded-2xl border border-gray-100 p-6 mb-6">
+            
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {cryptoBalances.map((crypto) => (
+                <div key={crypto.asset} className="bg-white rounded-2xl border border-gray-100 p-6">
                   <div className="flex items-center justify-between mb-4">
-                    <h2 className="font-bold text-dark-500 text-lg">ارزش پورتفولیو</h2>
-                    <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
-                      <Wallet className="w-5 h-5 text-primary" />
+                    <h3 className="font-bold text-dark-500 text-lg">{crypto.asset}</h3>
+                    <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center">
+                      {getCryptoIcon(crypto.asset)}
                     </div>
                   </div>
                   
                   <div className="mb-2">
-                    <span className="text-3xl font-bold text-dark-500">
-                      {formatNumber(totalPortfolioValue)}
+                    <span className="text-2xl font-bold text-dark-500">
+                      {crypto.amount.toLocaleString('en-US', { maximumFractionDigits: 8 })}
                     </span>
-                    <span className="text-dark-300 mr-2">تومان</span>
                   </div>
                   
-                  <div className="text-sm text-success flex items-center mb-6">
-                    <ArrowUp className="w-4 h-4 ml-1" />
-                    <span>۲.۷٪ افزایش از هفته گذشته</span>
+                  <div className="text-dark-300 text-sm mb-4">
+                    ارزش: {formatNumber(crypto.amount * crypto.price)} تومان
                   </div>
                   
-                  <div className="grid grid-cols-2 gap-4">
-                    <Link 
-                      href="/trading/crypto" 
-                      className="bg-primary text-white text-center rounded-xl py-3 flex items-center justify-center"
-                    >
-                      <ShoppingCart className="w-4 h-4 ml-2" />
-                      خرید و فروش
-                    </Link>
-                    <Link
-                      href="/wallet/crypto/withdraw"
-                      className="bg-white border border-primary text-primary text-center rounded-xl py-3 flex items-center justify-center"
-                    >
-                      <Download className="w-4 h-4 ml-2" />
-                      برداشت
-                    </Link>
+                  <div className="text-xs text-success">
+                    قیمت: {formatNumber(crypto.price)} تومان
                   </div>
                 </div>
-                
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  {cryptoBalances.map((crypto) => (
-                    <div key={crypto.asset} className="bg-white rounded-2xl border border-gray-100 p-6">
-                      <div className="flex items-center justify-between mb-4">
-                        <h3 className="font-bold text-dark-500 text-lg">{crypto.asset}</h3>
-                        <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center">
-                          {getCryptoIcon(crypto.asset)}
+              ))}
+            </div>
+          </div>
+          
+          {/* Transactions */}
+          <div className="shadow-[0px_2px_12px_0px_#00000014] border-[3px] border-white rounded-2xl p-4 md:p-6 bg-white/45">
+            <div className="flex items-center justify-between mb-6">
+              <h2 className="font-bold text-dark-500 text-lg">تاریخچه معاملات ارز دیجیتال</h2>
+              <button
+                onClick={() => setShowAllTransactions(!showAllTransactions)}
+                className="text-primary text-sm hover:underline flex items-center"
+              >
+                {showAllTransactions ? (
+                  <>
+                    نمایش کمتر
+                    <ChevronUp className="mr-1 w-4 h-4" />
+                  </>
+                ) : (
+                  <>
+                    نمایش همه
+                    <ChevronDown className="mr-1 w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </div>
+            
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[700px]">
+                <thead>
+                  <tr className="border-b border-gray-100">
+                    <th className="py-3 px-4 text-right text-dark-300 font-medium">نوع تراکنش</th>
+                    <th className="py-3 px-4 text-right text-dark-300 font-medium">ارز</th>
+                    <th className="py-3 px-4 text-right text-dark-300 font-medium">مقدار</th>
+                    <th className="py-3 px-4 text-right text-dark-300 font-medium">قیمت واحد</th>
+                    <th className="py-3 px-4 text-right text-dark-300 font-medium">مبلغ کل</th>
+                    <th className="py-3 px-4 text-right text-dark-300 font-medium">تاریخ</th>
+                    <th className="py-3 px-4 text-right text-dark-300 font-medium">وضعیت</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(showAllTransactions ? transactions : transactions.slice(0, 3)).map((tx) => (
+                    <tr key={tx.id} className="border-b border-gray-100 hover:bg-gray-50">
+                      <td className="py-4 px-4">
+                        <div className="flex items-center">
+                          <div className={`w-8 h-8 rounded-full ${
+                            tx.type === 'buy' || tx.type === 'deposit' ? 'bg-success/10' : 'bg-danger/10'
+                          } flex items-center justify-center ml-3`}>
+                            {tx.type === 'buy' || tx.type === 'deposit' ? (
+                              <ArrowDown className="w-4 h-4 text-success" />
+                            ) : (
+                              <ArrowUp className="w-4 h-4 text-danger" />
+                            )}
+                          </div>
+                          <span className="text-dark-500">
+                            {tx.type === 'buy' 
+                              ? 'خرید' 
+                              : tx.type === 'sell' 
+                                ? 'فروش'
+                                : tx.type === 'deposit'
+                                  ? 'واریز'
+                                  : 'برداشت'}
+                          </span>
                         </div>
-                      </div>
-                      
-                      <div className="mb-2">
-                        <span className="text-2xl font-bold text-dark-500">
-                          {crypto.amount.toLocaleString('en-US', { maximumFractionDigits: 8 })}
+                      </td>
+                      <td className="py-4 px-4">
+                        <div className="flex items-center">
+                          <div className="w-6 h-6 rounded-full flex items-center justify-center ml-2">
+                            {getCryptoIcon(tx.asset)}
+                          </div>
+                          <span className="text-dark-500">{tx.asset}</span>
+                        </div>
+                      </td>
+                      <td className="py-4 px-4">
+                        <span className="text-dark-500">
+                          {tx.amount.toLocaleString('en-US', { maximumFractionDigits: 8 })}
                         </span>
-                      </div>
-                      
-                      <div className="text-dark-300 text-sm mb-4">
-                        ارزش: {formatNumber(crypto.amount * crypto.price)} تومان
-                      </div>
-                      
-                      <div className="text-xs text-success">
-                        قیمت: {formatNumber(crypto.price)} تومان
-                      </div>
-                    </div>
+                      </td>
+                      <td className="py-4 px-4">
+                        <span className="text-dark-500">{formatNumber(tx.price)} تومان</span>
+                      </td>
+                      <td className="py-4 px-4">
+                        <span className="text-dark-500">{formatNumber(tx.totalAmount)} تومان</span>
+                      </td>
+                      <td className="py-4 px-4">
+                        <span className="text-dark-500">{formatDate(tx.timestamp)}</span>
+                      </td>
+                      <td className="py-4 px-4">
+                        <span className={`px-2 py-1 rounded-lg text-xs ${
+                          tx.status === 'completed' 
+                            ? 'bg-success/10 text-success' 
+                            : tx.status === 'pending'
+                              ? 'bg-warning/10 text-warning'
+                              : 'bg-danger/10 text-danger'
+                        }`}>
+                          {tx.status === 'completed' 
+                            ? 'تکمیل شده' 
+                            : tx.status === 'pending'
+                              ? 'در حال انجام'
+                              : 'ناموفق'}
+                        </span>
+                      </td>
+                    </tr>
                   ))}
-                </div>
-              </div>
-              
-              {/* Transactions */}
-              <div className="shadow-[0px_2px_12px_0px_#00000014] border-[3px] border-white rounded-2xl p-4 md:p-6 bg-white/45">
-                <div className="flex items-center justify-between mb-6">
-                  <h2 className="font-bold text-dark-500 text-lg">تاریخچه معاملات ارز دیجیتال</h2>
-                  <button
-                    onClick={() => setShowAllTransactions(!showAllTransactions)}
-                    className="text-primary text-sm hover:underline flex items-center"
-                  >
-                    {showAllTransactions ? (
-                      <>
-                        نمایش کمتر
-                        <ChevronUp className="mr-1 w-4 h-4" />
-                      </>
-                    ) : (
-                      <>
-                        نمایش همه
-                        <ChevronDown className="mr-1 w-4 h-4" />
-                      </>
-                    )}
-                  </button>
-                </div>
-                
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[700px]">
-                    <thead>
-                      <tr className="border-b border-gray-100">
-                        <th className="py-3 px-4 text-right text-dark-300 font-medium">نوع تراکنش</th>
-                        <th className="py-3 px-4 text-right text-dark-300 font-medium">ارز</th>
-                        <th className="py-3 px-4 text-right text-dark-300 font-medium">مقدار</th>
-                        <th className="py-3 px-4 text-right text-dark-300 font-medium">قیمت واحد</th>
-                        <th className="py-3 px-4 text-right text-dark-300 font-medium">مبلغ کل</th>
-                        <th className="py-3 px-4 text-right text-dark-300 font-medium">تاریخ</th>
-                        <th className="py-3 px-4 text-right text-dark-300 font-medium">وضعیت</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(showAllTransactions ? transactions : transactions.slice(0, 3)).map((tx) => (
-                        <tr key={tx.id} className="border-b border-gray-100 hover:bg-gray-50">
-                          <td className="py-4 px-4">
-                            <div className="flex items-center">
-                              <div className={`w-8 h-8 rounded-full ${
-                                tx.type === 'buy' || tx.type === 'deposit' ? 'bg-success/10' : 'bg-danger/10'
-                              } flex items-center justify-center ml-3`}>
-                                {tx.type === 'buy' || tx.type === 'deposit' ? (
-                                  <ArrowDown className="w-4 h-4 text-success" />
-                                ) : (
-                                  <ArrowUp className="w-4 h-4 text-danger" />
-                                )}
-                              </div>
-                              <span className="text-dark-500">
-                                {tx.type === 'buy' 
-                                  ? 'خرید' 
-                                  : tx.type === 'sell' 
-                                    ? 'فروش'
-                                    : tx.type === 'deposit'
-                                      ? 'واریز'
-                                      : 'برداشت'}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="py-4 px-4">
-                            <div className="flex items-center">
-                              <div className="w-6 h-6 rounded-full flex items-center justify-center ml-2">
-                                {getCryptoIcon(tx.asset)}
-                              </div>
-                              <span className="text-dark-500">{tx.asset}</span>
-                            </div>
-                          </td>
-                          <td className="py-4 px-4">
-                            <span className="text-dark-500">
-                              {tx.amount.toLocaleString('en-US', { maximumFractionDigits: 8 })}
-                            </span>
-                          </td>
-                          <td className="py-4 px-4">
-                            <span className="text-dark-500">{formatNumber(tx.price)} تومان</span>
-                          </td>
-                          <td className="py-4 px-4">
-                            <span className="text-dark-500">{formatNumber(tx.totalAmount)} تومان</span>
-                          </td>
-                          <td className="py-4 px-4">
-                            <span className="text-dark-500">{formatDate(tx.timestamp)}</span>
-                          </td>
-                          <td className="py-4 px-4">
-                            <span className={`px-2 py-1 rounded-lg text-xs ${
-                              tx.status === 'completed' 
-                                ? 'bg-success/10 text-success' 
-                                : tx.status === 'pending'
-                                  ? 'bg-warning/10 text-warning'
-                                  : 'bg-danger/10 text-danger'
-                            }`}>
-                              {tx.status === 'completed' 
-                                ? 'تکمیل شده' 
-                                : tx.status === 'pending'
-                                  ? 'در حال انجام'
-                                  : 'ناموفق'}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 } 

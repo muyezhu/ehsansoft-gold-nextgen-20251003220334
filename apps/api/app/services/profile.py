@@ -14,7 +14,7 @@ import qrcode
 import io
 from typing import Dict, List, Optional, Any
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, status, Query, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, status, Query, BackgroundTasks, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, EmailStr, validator
 from tortoise.exceptions import DoesNotExist
@@ -150,6 +150,100 @@ class TwoFactorSetupResponse(BaseModel):
 class TwoFactorStatusResponse(BaseModel):
     """Response for 2FA status"""
     enabled: bool
+
+# Resume response models
+class ResumeExperienceItem(BaseModel):
+    """Experience item for resume"""
+    title: str
+    company: str
+    location: str
+    startDate: str
+    endDate: str
+    description: str
+
+class ResumeEducationItem(BaseModel):
+    """Education item for resume"""
+    degree: str
+    institution: str
+    location: str
+    startDate: str
+    endDate: str
+    description: str
+
+class ResumeCertificationItem(BaseModel):
+    """Certification item for resume"""
+    title: str
+    issuer: str
+    date: str
+    description: str
+
+class ResumeSkillItem(BaseModel):
+    """Skill item for resume"""
+    name: str
+    level: int
+
+class ResumeLanguageItem(BaseModel):
+    """Language item for resume"""
+    name: str
+    level: str
+
+class ResumeTradingStats(BaseModel):
+    """Trading statistics for resume"""
+    totalTrades: int
+    successRate: int
+    averageReturn: float
+    bestTrade: float
+    worstTrade: float
+    avgHoldingPeriod: str
+
+class ResumePublicationItem(BaseModel):
+    """Publication item for resume"""
+    title: str
+    publisher: str
+    date: str
+    url: str
+
+class ResumeSocialLink(BaseModel):
+    """Social link for resume"""
+    platform: str
+    url: str
+
+class ResumeResponse(BaseModel):
+    """Full resume response"""
+    id: str
+    name: str
+    title: str
+    email: str
+    phone: str
+    website: str
+    location: str
+    summary: str
+    profileImage: str
+    coverImage: str
+    socialLinks: list[ResumeSocialLink] = []
+    experience: list[ResumeExperienceItem] = []
+    education: list[ResumeEducationItem] = []
+    certifications: list[ResumeCertificationItem] = []
+    skills: list[ResumeSkillItem] = []
+    languages: list[ResumeLanguageItem] = []
+    accomplishments: list[str] = []
+    tradingStats: Optional[ResumeTradingStats] = None
+    publications: list[ResumePublicationItem] = []
+
+class ResumeUpdateRequest(BaseModel):
+    """Request to update resume data"""
+    title: Optional[str] = None
+    summary: Optional[str] = None
+    website: Optional[str] = None
+    location: Optional[str] = None
+    socialLinks: Optional[list[ResumeSocialLink]] = None
+    experience: Optional[list[ResumeExperienceItem]] = None
+    education: Optional[list[ResumeEducationItem]] = None
+    certifications: Optional[list[ResumeCertificationItem]] = None
+    skills: Optional[list[ResumeSkillItem]] = None
+    languages: Optional[list[ResumeLanguageItem]] = None
+    accomplishments: Optional[list[str]] = None
+    publications: Optional[list[ResumePublicationItem]] = None
 
 # Get authenticated user ID from token
 async def get_user_id_from_token(token: str) -> str:
@@ -648,4 +742,119 @@ async def get_two_factor_status(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, 
             detail="Error fetching two-factor authentication status"
-        ) 
+        )
+
+@router.get("/resume", response_model=ResumeResponse)
+async def get_resume(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    _: None = Depends(rate_limit(max_requests=20, period=60))
+):
+    """Get the authenticated user's resume information."""
+    try:
+        user_id = await get_user_id_from_token(credentials.credentials)
+        
+        # Get user from database
+        user = await User.filter(id=user_id).first()
+        if not user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        
+        # TODO: In a real implementation, get resume data from a dedicated table
+        # For now, we'll return a mock resume with the user's basic info
+        
+        # Get the user profile data
+        profile_data = await User.filter(id=user_id).first()
+        
+        # Construct the resume response with available user data
+        resume_data = {
+            "id": str(user.id),
+            "name": user.full_name or user.short_name or user.email,
+            "title": getattr(user, "job_title", ""),
+            "email": user.email,
+            "phone": getattr(user, "phone", ""),
+            "website": "",
+            "location": getattr(user, "location", ""),
+            "summary": getattr(user, "bio", ""),
+            "profileImage": getattr(user, "avatar_url", ""),
+            "coverImage": "/images/cover.jpg",
+            "socialLinks": [],
+            "experience": [],
+            "education": [],
+            "certifications": [],
+            "skills": [],
+            "languages": [],
+            "accomplishments": [],
+            "tradingStats": None,
+            "publications": []
+        }
+        
+        # In a real implementation, check if user has resume data and return it
+        # For now, we'll just return the basic structure
+        
+        return resume_data
+    except Exception as e:
+        logger.error(f"Error getting resume: {str(e)}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error retrieving resume")
+
+@router.patch("/resume", response_model=ResumeResponse)
+async def update_resume(
+    request: ResumeUpdateRequest,
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    _: None = Depends(rate_limit(max_requests=10, period=60))
+):
+    """Update the user's resume information."""
+    try:
+        user_id = await get_user_id_from_token(credentials.credentials)
+        
+        # Get user from database
+        user = await User.filter(id=user_id).first()
+        if not user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        
+        # TODO: In a real implementation, update resume data in a dedicated table
+        # For now, we'll just update the basic user fields we can
+        
+        # Update basic user data if available
+        if request.title:
+            user.job_title = request.title
+        
+        if request.summary:
+            user.bio = request.summary
+            
+        await user.save()
+        
+        # Get the updated resume
+        return await get_resume(credentials)
+    except Exception as e:
+        logger.error(f"Error updating resume: {str(e)}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error updating resume")
+
+@router.get("/resume/pdf", response_class=Response)
+async def get_resume_pdf(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    _: None = Depends(rate_limit(max_requests=5, period=60))
+):
+    """Generate and return a PDF version of the user's resume."""
+    try:
+        user_id = await get_user_id_from_token(credentials.credentials)
+        
+        # Get user from database
+        user = await User.filter(id=user_id).first()
+        if not user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        
+        # TODO: In a real implementation, generate a PDF from resume data
+        # For demonstration purposes, we'll return a sample PDF
+        
+        # This is a placeholder - in a real implementation you would:
+        # 1. Get resume data from database
+        # 2. Use a PDF generation library (e.g., ReportLab, WeasyPrint)
+        # 3. Return the generated PDF
+        
+        # For now, just return a message
+        return Response(
+            content="PDF generation would happen here in production",
+            media_type="application/pdf"
+        )
+    except Exception as e:
+        logger.error(f"Error generating resume PDF: {str(e)}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error generating resume PDF") 

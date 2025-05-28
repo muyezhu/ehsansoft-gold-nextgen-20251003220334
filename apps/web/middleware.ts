@@ -1,6 +1,9 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { auth0 } from './lib/auth0-client';
+import { generateRequestId } from './lib/utils/requestId';
+import { locales, Locale } from './i18n/config';
+import Negotiator from 'negotiator';
 
 // Check if a user is verified
 function isVerified(user: any): boolean {
@@ -28,8 +31,36 @@ function isAdmin(user: any): boolean {
   return false;
 }
 
+/**
+ * Match a request with preferred locale
+ * @param request Next.js request
+ * @returns Preferred locale
+ */
+function getLocale(request: NextRequest): Locale {
+  // Negotiator expects plain object so we need to transform headers
+  const negotiatorHeaders: Record<string, string> = {};
+  request.headers.forEach((value, key) => (negotiatorHeaders[key] = value));
+
+  // Use negotiator and intl-locale-matcher to get best locale
+  let languages = new Negotiator({ headers: negotiatorHeaders }).languages();
+  const defaultLocale: Locale = 'en'; // Default locale if no match
+
+  // Get locale from cookie
+  const localeCookie = request.cookies.get('NEXT_LOCALE');
+  if (localeCookie?.value && locales.includes(localeCookie.value as Locale)) {
+    return localeCookie.value as Locale;
+  }
+
+  // If no locale found or invalid, try to match from Accept-Language header
+  return (languages.find(lang => 
+    locales.includes(lang as Locale)) as Locale) || defaultLocale;
+}
+
 export async function middleware(request: NextRequest) {
   try {
+    // Generate a request ID for tracing
+    const requestId = generateRequestId();
+    
     // Use Auth0 middleware for authentication
     const response = await auth0.middleware(request);
     
@@ -64,8 +95,54 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(new URL('/account/verify-email', request.url));
     }
     
-    // Continue with the request
-    return NextResponse.next();
+    // For API requests, add the request ID and user ID to the headers
+    if (path.startsWith('/api/')) {
+      const newResponse = NextResponse.next();
+      
+      // Add request ID for audit tracing
+      newResponse.headers.set('X-Request-ID', requestId);
+      
+      // Add user ID if available, for audit logging
+      if (user && user.id) {
+        newResponse.headers.set('X-User-ID', user.id);
+      }
+      
+      return newResponse;
+    }
+    
+    // Skip middleware for api routes, public files, static assets, etc.
+    if (
+      path.startsWith('/_next') ||
+      path.startsWith('/api') ||
+      path.startsWith('/static') ||
+      path.includes('.') ||
+      path.startsWith('/favicon.ico')
+    ) {
+      return NextResponse.next();
+    }
+
+    // Check if pathname already has a locale
+    const pathnameHasLocale = locales.some(
+      locale => path.startsWith(`/${locale}/`) || path === `/${locale}`
+    );
+
+    if (pathnameHasLocale) {
+      // If pathname has locale, allow it to pass through
+      return NextResponse.next();
+    }
+
+    // Get the preferred locale
+    const locale = getLocale(request);
+
+    // Rewrite the path to include the locale
+    return NextResponse.redirect(
+      new URL(
+        `/${locale}${path.startsWith('/') ? path : `/${path}`}${
+          request.nextUrl.search
+        }`,
+        request.url
+      )
+    );
   } catch (error) {
     console.error('Auth0 middleware error:', error);
     // Return a redirect to login page or a generic error response
@@ -93,5 +170,7 @@ export const config = {
     '/api/wallet/:path*',
     '/api/trading/:path*',
     '/api/funds/:path*',
+    // Add all API routes for request ID tracking
+    '/api/:path*',
   ]
 };

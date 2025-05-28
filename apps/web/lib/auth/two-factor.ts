@@ -713,4 +713,200 @@ export async function validateTwoFactorLogin(userId: string, code: string) {
   }
   
   return isValid;
+}
+
+/**
+ * Connects to the backend API for 2FA operations
+ */
+export async function connectToBackendAPI() {
+  const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+  
+  /**
+   * Setup two-factor authentication with the backend API
+   */
+  export async function setupTwoFactor(
+    userId: string, 
+    method: TwoFactorMethod,
+    phoneNumber?: string
+  ): Promise<{
+    secret?: string;
+    qrCode?: string;
+    backupCodes?: string[];
+    uri?: string;
+  }> {
+    try {
+      const token = await getAuthToken();
+      const endpoint = method === TwoFactorMethod.APP 
+        ? `${API_URL}/api/v1/auth/otp/setup`
+        : `${API_URL}/api/v1/auth/otp/setup-sms`;
+        
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          method: method === TwoFactorMethod.APP ? 'APP' : 'SMS',
+          phoneNumber: phoneNumber
+        })
+      });
+      
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Failed to setup 2FA');
+      }
+      
+      const data = await response.json();
+      return {
+        secret: data.secret,
+        qrCode: data.qr_code,
+        backupCodes: data.backup_codes,
+        uri: data.provisioning_uri
+      };
+    } catch (error) {
+      console.error('Error setting up 2FA with backend:', error);
+      throw error;
+    }
+  }
+  
+  /**
+   * Verify two-factor authentication with the backend API
+   */
+  export async function verifyTwoFactorSetup(
+    userId: string,
+    code: string
+  ): Promise<boolean> {
+    try {
+      const token = await getAuthToken();
+      const response = await fetch(`${API_URL}/api/v1/auth/otp/verify`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ token: code })
+      });
+      
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Failed to verify 2FA');
+      }
+      
+      const data = await response.json();
+      return data.success;
+    } catch (error) {
+      console.error('Error verifying 2FA with backend:', error);
+      return false;
+    }
+  }
+  
+  /**
+   * Disable two-factor authentication with the backend API
+   */
+  export async function disableTwoFactor(
+    userId: string,
+    code: string
+  ): Promise<boolean> {
+    try {
+      const token = await getAuthToken();
+      const response = await fetch(`${API_URL}/api/v1/auth/otp/disable`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ token: code })
+      });
+      
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Failed to disable 2FA');
+      }
+      
+      const data = await response.json();
+      return data.success;
+    } catch (error) {
+      console.error('Error disabling 2FA with backend:', error);
+      return false;
+    }
+  }
+  
+  /**
+   * Get two-factor authentication status from the backend API
+   */
+  export async function getTwoFactorStatus(
+    userId: string
+  ): Promise<{
+    enabled: boolean;
+    method?: TwoFactorMethod;
+    verified?: boolean;
+    phoneNumber?: string;
+  }> {
+    try {
+      const token = await getAuthToken();
+      const response = await fetch(`${API_URL}/api/v1/auth/otp/status`, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Failed to get 2FA status');
+      }
+      
+      const data = await response.json();
+      return {
+        enabled: data.is_enabled || false,
+        method: data.method === 'APP' ? TwoFactorMethod.APP : TwoFactorMethod.SMS,
+        verified: data.verified,
+        phoneNumber: data.phone_number
+      };
+    } catch (error) {
+      console.error('Error getting 2FA status from backend:', error);
+      return { enabled: false };
+    }
+  }
+  
+  /**
+   * Validate a login with two-factor authentication
+   */
+  export async function validateTwoFactorLogin(
+    userId: string,
+    code: string
+  ): Promise<boolean> {
+    try {
+      const token = await getAuthToken();
+      const response = await fetch(`${API_URL}/api/v1/auth/otp/validate-login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ token: code })
+      });
+      
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Failed to validate 2FA login');
+      }
+      
+      const data = await response.json();
+      return data.success;
+    } catch (error) {
+      console.error('Error validating 2FA login with backend:', error);
+      return false;
+    }
+  }
+  
+  // Helper function to get auth token
+  async function getAuthToken() {
+    // This would come from your auth provider (e.g., NextAuth.js or Supabase)
+    // For example with Next-Auth:
+    const session = await fetch('/api/auth/session');
+    const data = await session.json();
+    return data?.token || '';
+  }
 } 

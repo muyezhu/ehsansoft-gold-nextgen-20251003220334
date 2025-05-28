@@ -3,32 +3,19 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { FiCheckCircle, FiXCircle, FiAlertTriangle, FiClock, FiArrowRight, FiUser, FiFileText } from 'react-icons/fi';
-
-type KYCStatus = 'NOT_SUBMITTED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
-
-interface KYCStatusData {
-  status: KYCStatus;
-  rejectionReason?: string;
-  updatedAt?: string;
-}
+import { KycService, KycStatus, KycStatusData } from '@/lib/services/kyc';
 
 export default function KYCStatusComponent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [kycData, setKycData] = useState<KYCStatusData | null>(null);
+  const [kycData, setKycData] = useState<KycStatusData | null>(null);
 
   useEffect(() => {
     const fetchKYCStatus = async () => {
       try {
         setLoading(true);
-        const response = await fetch('/api/user/kyc/status');
-        
-        if (!response.ok) {
-          throw new Error('Failed to fetch KYC status');
-        }
-        
-        const data = await response.json();
-        setKycData(data);
+        const status = await KycService.getStatus();
+        setKycData(status);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'An error occurred');
         console.error('Error fetching KYC status:', err);
@@ -84,7 +71,7 @@ export default function KYCStatusComponent() {
                 </div>
                 <div className="mt-4">
                   <Link 
-                    href="/kyc/upload" 
+                    href="/kyc/verification" 
                     className="inline-flex items-center px-3 py-2 border border-transparent text-sm leading-4 font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
                   >
                     Start Verification <FiArrowRight className="ml-2" />
@@ -109,6 +96,14 @@ export default function KYCStatusComponent() {
                   {kycData.updatedAt && (
                     <p className="mt-1">Submitted: {new Date(kycData.updatedAt).toLocaleDateString()}</p>
                   )}
+                </div>
+                <div className="mt-4">
+                  <Link 
+                    href="/kyc/verification" 
+                    className="inline-flex items-center px-3 py-2 border border-transparent text-sm leading-4 font-medium rounded-md text-white bg-yellow-600 hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-yellow-500"
+                  >
+                    View Status <FiArrowRight className="ml-2" />
+                  </Link>
                 </div>
               </div>
             </div>
@@ -152,7 +147,7 @@ export default function KYCStatusComponent() {
                 </div>
                 <div className="mt-4">
                   <Link 
-                    href="/kyc/upload" 
+                    href="/kyc/verification" 
                     className="inline-flex items-center px-3 py-2 border border-transparent text-sm leading-4 font-medium rounded-md text-white bg-red-600 hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500"
                   >
                     Try Again <FiArrowRight className="ml-2" />

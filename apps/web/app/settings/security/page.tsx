@@ -1,4 +1,4 @@
- 'use client';
+'use client';
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
@@ -6,15 +6,10 @@ import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Shield, LockIcon, KeyIcon, AlertTriangle, ExternalLink, CheckCircle } from 'lucide-react';
+import { Shield, LockIcon, KeyIcon, AlertTriangle, ExternalLink, CheckCircle, Loader2 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/components/ui/use-toast';
-
-interface TwoFactorStatus {
-  enabled: boolean;
-  method?: 'APP' | 'SMS';
-  verified?: boolean;
-}
+import { SecurityService, TwoFactorStatus } from '@/lib/services/security';
 
 export default function SecuritySettingsPage() {
   const { data: session, status } = useSession();
@@ -23,6 +18,7 @@ export default function SecuritySettingsPage() {
   
   const [isLoading, setIsLoading] = useState(true);
   const [twoFactorStatus, setTwoFactorStatus] = useState<TwoFactorStatus>({ enabled: false });
+  const [activeSessions, setActiveSessions] = useState<number>(0);
   
   useEffect(() => {
     if (status === 'loading') return;
@@ -32,21 +28,24 @@ export default function SecuritySettingsPage() {
       return;
     }
     
-    fetchTwoFactorStatus();
+    fetchSecurityData();
   }, [status, router]);
   
-  const fetchTwoFactorStatus = async () => {
+  const fetchSecurityData = async () => {
     setIsLoading(true);
     try {
-      const response = await fetch('/api/auth/two-factor');
-      const data = await response.json();
+      // Get 2FA status
+      const twoFactorStatus = await SecurityService.getTwoFactorStatus();
+      setTwoFactorStatus(twoFactorStatus);
       
-      setTwoFactorStatus(data);
+      // Get active sessions
+      const sessions = await SecurityService.getActiveSessions();
+      setActiveSessions(sessions.length);
     } catch (error) {
-      console.error('Error fetching 2FA status:', error);
+      console.error('Error fetching security data:', error);
       toast({
         title: 'Error',
-        description: 'Failed to fetch two-factor authentication status',
+        description: 'Failed to fetch security settings',
         variant: 'destructive'
       });
     } finally {
@@ -57,7 +56,7 @@ export default function SecuritySettingsPage() {
   if (isLoading && status !== 'loading') {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
-        <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full"></div>
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
       </div>
     );
   }
@@ -147,7 +146,7 @@ export default function SecuritySettingsPage() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span>Current sessions: </span>
-                  <span className="text-sm text-muted-foreground">1 active</span>
+                  <span className="text-sm text-muted-foreground">{activeSessions} active</span>
                 </div>
                 <Button asChild>
                   <Link href="/settings/security/sessions">

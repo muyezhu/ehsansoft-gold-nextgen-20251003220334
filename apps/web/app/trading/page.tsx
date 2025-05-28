@@ -6,6 +6,9 @@ import Navbar from "../../components/Navbar";
 import Sidebar from "../../components/Sidebar";
 import { useSupabase } from "../../hooks/useSupabase";
 import { formatNumber, cn } from "../../lib/utils";
+import { OrdersService, type CreateOrderRequest, type Order, type OrderStatus } from "../../lib/services/orders";
+import { WalletService } from "../../lib/services/wallet";
+import { LiveOrderUpdates } from "../../components/trading/LiveOrderUpdates";
 import { 
   ArrowUp, 
   ArrowDown, 
@@ -22,7 +25,7 @@ import {
 
 // Types
 type OrderType = "buy" | "sell";
-type Currency = "BTC" | "ETH" | "USDT" | "BNB";
+type Currency = "BTC" | "ETH" | "USDT" | "BNB" | "XAU" | "XAG";
 type OrderHistoryItem = {
   id: string;
   type: OrderType;
@@ -30,7 +33,7 @@ type OrderHistoryItem = {
   amount: number;
   price: number;
   total: number;
-  status: "pending" | "completed" | "cancelled";
+  status: OrderStatus;
   created_at: string;
 };
 
@@ -39,7 +42,9 @@ const MOCK_PRICES = {
   "BTC": 68450,
   "ETH": 3780,
   "USDT": 1,
-  "BNB": 610
+  "BNB": 610,
+  "XAU": 2400,
+  "XAG": 29
 };
 
 // Price history mockup (for chart)
@@ -80,7 +85,9 @@ export default function TradingPage() {
     btc_balance: 0.12,
     eth_balance: 2.5,
     usdt_balance: 5000,
-    bnb_balance: 3.8
+    bnb_balance: 3.8,
+    xau_balance: 0.05,
+    xag_balance: 3.0
   });
   const [priceHistory, setPriceHistory] = useState(generatePriceHistory(MOCK_PRICES[selectedCurrency]));
   const [orderHistory, setOrderHistory] = useState<OrderHistoryItem[]>([
@@ -91,7 +98,7 @@ export default function TradingPage() {
       amount: 0.05,
       price: 65200,
       total: 3260,
-      status: "completed",
+      status: "FILLED",
       created_at: new Date(Date.now() - 86400000).toISOString()
     },
     {
@@ -101,7 +108,7 @@ export default function TradingPage() {
       amount: 1.2,
       price: 3650,
       total: 4380,
-      status: "completed",
+      status: "FILLED",
       created_at: new Date(Date.now() - 172800000).toISOString()
     },
     {
@@ -111,7 +118,7 @@ export default function TradingPage() {
       amount: 0.02,
       price: 67800,
       total: 1356,
-      status: "pending",
+      status: "PENDING",
       created_at: new Date().toISOString()
     }
   ]);
@@ -154,6 +161,12 @@ export default function TradingPage() {
           break;
         case "BNB":
           setAmount(wallet.bnb_balance.toString());
+          break;
+        case "XAU":
+          setAmount(wallet.xau_balance.toString());
+          break;
+        case "XAG":
+          setAmount(wallet.xag_balance.toString());
           break;
       }
     }
@@ -218,6 +231,12 @@ export default function TradingPage() {
           case "BNB":
             balance = wallet.bnb_balance;
             break;
+          case "XAU":
+            balance = wallet.xau_balance;
+            break;
+          case "XAG":
+            balance = wallet.xag_balance;
+            break;
         }
         
         if (numAmount > balance) {
@@ -225,10 +244,31 @@ export default function TradingPage() {
         }
       }
       
-      // Simulate API call
-      await new Promise(resolve => setTimeout(resolve, 1500));
+      // Map cryptocurrency to compatible asset type (XAU/XAG for now since that's what the API supports)
+      // In a real implementation, we would need to expand the API to support these crypto assets
+      const assetMap: Record<Currency, "XAU" | "XAG"> = {
+        "BTC": "XAU", // temporarily map to XAU
+        "ETH": "XAU", // temporarily map to XAU
+        "USDT": "XAG", // temporarily map to XAG
+        "BNB": "XAG",  // temporarily map to XAG
+        "XAU": "XAU",
+        "XAG": "XAG"
+      };
+      
+      const orderRequest: CreateOrderRequest = {
+        goldType: orderType === "buy" ? "DIGITAL" : "DIGITAL",
+        side: orderType === "buy" ? "BUY" : "SELL",
+        orderType: "MARKET",
+        quantity: numAmount,
+        price: price
+      };
+      
+      // Create order using the OrdersService
+      const createdOrder = await OrdersService.createOrder(orderRequest);
       
       // Update wallet
+      // In a real implementation we would fetch the updated wallet balance
+      // For now, we'll keep the mock wallet update
       const newWallet = { ...wallet };
       
       if (orderType === "buy") {
@@ -247,6 +287,12 @@ export default function TradingPage() {
           case "BNB":
             newWallet.bnb_balance += numAmount;
             break;
+          case "XAU":
+            newWallet.xau_balance += numAmount;
+            break;
+          case "XAG":
+            newWallet.xag_balance += numAmount;
+            break;
         }
       } else {
         newWallet.usd_balance += total;
@@ -264,24 +310,30 @@ export default function TradingPage() {
           case "BNB":
             newWallet.bnb_balance -= numAmount;
             break;
+          case "XAU":
+            newWallet.xau_balance -= numAmount;
+            break;
+          case "XAG":
+            newWallet.xag_balance -= numAmount;
+            break;
         }
       }
       
       setWallet(newWallet);
       
       // Add new order to history
-      const newOrder: OrderHistoryItem = {
-        id: `order-${Date.now()}`,
+      const newOrderHistoryItem: OrderHistoryItem = {
+        id: createdOrder.order_id,
         type: orderType,
         currency: selectedCurrency,
         amount: numAmount,
         price,
         total,
-        status: "completed",
-        created_at: new Date().toISOString()
+        status: createdOrder.status,
+        created_at: createdOrder.created_at
       };
       
-      setOrderHistory([newOrder, ...orderHistory]);
+      setOrderHistory([newOrderHistoryItem, ...orderHistory]);
       
       // Show success message
       setSuccess(`${orderType === "buy" ? "خرید" : "فروش"} ${numAmount} ${selectedCurrency} با موفقیت انجام شد`);
@@ -296,6 +348,7 @@ export default function TradingPage() {
       
     } catch (err: any) {
       setError(err.message || "خطا در انجام تراکنش");
+      console.error("Order error:", err);
     } finally {
       setLoading(false);
     }
@@ -312,6 +365,28 @@ export default function TradingPage() {
       minute: "2-digit"
     }).format(date);
   };
+
+  // Update other occurrences in the file, like the status checks in formatStatus function
+  const formatStatus = (status: OrderStatus) => {
+    switch (status) {
+      case "PENDING":
+        return "در انتظار";
+      case "FILLED":
+        return "انجام شده";
+      case "PARTIALLY_FILLED":
+        return "انجام شده جزئی";
+      case "CANCELLED":
+        return "لغو شده";
+      case "REJECTED":
+        return "رد شده";
+      default:
+        return status;
+    }
+  };
+
+  // Update the order history item filtering too
+  const completedOrders = orderHistory.filter(order => order.status === "FILLED");
+  const pendingOrders = orderHistory.filter(order => order.status === "PENDING");
   
   return (
     <div className="flex flex-col min-h-screen bg-gray-100">
@@ -545,6 +620,9 @@ export default function TradingPage() {
                   </div>
                 </div>
                 
+                {/* Live Order Updates */}
+                <LiveOrderUpdates className="mb-6" />
+                
                 {/* Order History */}
                 <div className="bg-white rounded-2xl border border-gray-100 p-6">
                   <div className="flex items-center justify-between mb-4">
@@ -574,18 +652,13 @@ export default function TradingPage() {
                               </span>
                             </div>
                             <span className={`text-sm px-2 py-0.5 rounded ${
-                              order.status === "completed" 
+                              order.status === "FILLED" 
                                 ? "bg-success/10 text-success" 
-                                : order.status === "pending"
+                                : order.status === "PENDING"
                                 ? "bg-yellow-100 text-yellow-800"
                                 : "bg-red-100 text-red-800"
                             }`}>
-                              {order.status === "completed" 
-                                ? "تکمیل شده" 
-                                : order.status === "pending" 
-                                ? "در انتظار"
-                                : "لغو شده"
-                              }
+                              {formatStatus(order.status)}
                             </span>
                           </div>
                           

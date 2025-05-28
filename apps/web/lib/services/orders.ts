@@ -1,9 +1,12 @@
 import { createClientComponentClient } from '@supabase/auth-helpers-nextjs';
+import { BaseApiService } from '@/lib/api/base';
 
 // Types
-export type OrderType = 'buy' | 'sell';
+export type OrderSide = 'BUY' | 'SELL';
+export type OrderType = 'MARKET' | 'LIMIT';
+export type OrderStatus = 'PENDING' | 'FILLED' | 'PARTIALLY_FILLED' | 'CANCELLED' | 'REJECTED';
+export type GoldType = 'PHYSICAL' | 'DIGITAL';
 export type Asset = 'XAU' | 'XAG';
-export type OrderStatus = 'pending' | 'completed' | 'cancelled' | 'failed';
 
 export interface Order {
   order_id: string;
@@ -19,20 +22,27 @@ export interface Order {
   transaction_id: string | null;
 }
 
-export interface OrdersResponse {
-  orders: Order[];
-  total: number;
-  page: number;
-  page_size: number;
+export interface CreateOrderRequest {
+  goldType: GoldType;
+  side: OrderSide;
+  orderType: OrderType;
+  price?: number; // Required for LIMIT orders
+  quantity: number;
 }
 
-export interface CreateOrderRequest {
-  order_type: OrderType;
-  asset: Asset;
-  quantity: number;
-  price?: number;
-  payment_method?: string;
-  wallet_address?: string;
+export interface OrdersResponse {
+  orders: Order[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface OrderUpdate {
+  id: string;
+  status: OrderStatus;
+  filledQuantity?: number;
+  updatedAt: string;
+  message?: string;
 }
 
 export interface AutoOrderRequest {
@@ -64,203 +74,116 @@ export interface AutoOrdersResponse {
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
-export const OrdersService = {
+/**
+ * Service for interacting with orders
+ */
+export class OrdersService extends BaseApiService {
   /**
    * Create a new order
-   * @param order Order details
-   * @returns Created order
+   * @param orderData Order data
    */
-  async createOrder(order: CreateOrderRequest): Promise<Order> {
-    const supabase = createClientComponentClient();
-    const { data: auth } = await supabase.auth.getSession();
-    
-    if (!auth.session) {
-      throw new Error('User not authenticated');
-    }
-    
-    const response = await fetch(`${API_URL}/orders`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${auth.session.access_token}`
-      },
-      body: JSON.stringify(order)
-    });
-    
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.detail || 'Failed to create order');
-    }
-    
-    return response.json();
-  },
-  
-  /**
-   * Get order history with pagination and filters
-   * @param page Page number
-   * @param pageSize Items per page
-   * @param filters Optional filters
-   * @returns Paginated order history
-   */
-  async getOrders(
-    page: number = 1,
-    pageSize: number = 10,
-    filters?: {
-      order_type?: OrderType;
-      asset?: Asset;
-      status?: OrderStatus;
-      from_date?: string;
-      to_date?: string;
-    }
-  ): Promise<OrdersResponse> {
-    const supabase = createClientComponentClient();
-    const { data: auth } = await supabase.auth.getSession();
-    
-    if (!auth.session) {
-      throw new Error('User not authenticated');
-    }
-    
-    const queryParams = new URLSearchParams({
-      page: page.toString(),
-      page_size: pageSize.toString()
-    });
-    
-    if (filters) {
-      Object.entries(filters).forEach(([key, value]) => {
-        if (value) {
-          queryParams.append(key, value.toString());
-        }
-      });
-    }
-    
-    const response = await fetch(`${API_URL}/orders?${queryParams.toString()}`, {
-      headers: {
-        'Authorization': `Bearer ${auth.session.access_token}`
-      }
-    });
-    
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.detail || 'Failed to fetch orders');
-    }
-    
-    return response.json();
-  },
-  
+  static async createOrder(orderData: CreateOrderRequest): Promise<Order> {
+    return this.post<Order>('/api/v1/orders', orderData);
+  }
+
   /**
    * Get a specific order by ID
    * @param orderId Order ID
-   * @returns Order details
    */
-  async getOrder(orderId: string): Promise<Order> {
-    const supabase = createClientComponentClient();
-    const { data: auth } = await supabase.auth.getSession();
-    
-    if (!auth.session) {
-      throw new Error('User not authenticated');
+  static async getOrder(orderId: string): Promise<Order> {
+    return this.get<Order>(`/api/v1/orders/${orderId}`);
+  }
+
+  /**
+   * Get all orders for the authenticated user
+   * @param page Page number (1-indexed)
+   * @param pageSize Number of items per page
+   * @param status Filter by order status
+   * @param goldType Filter by gold type
+   */
+  static async getOrders(
+    page = 1,
+    pageSize = 10,
+    status?: OrderStatus,
+    goldType?: GoldType
+  ): Promise<OrdersResponse> {
+    const queryParams: Record<string, string> = {
+      page: page.toString(),
+      pageSize: pageSize.toString()
+    };
+
+    if (status) {
+      queryParams.status = status;
     }
-    
-    const response = await fetch(`${API_URL}/orders/${orderId}`, {
-      headers: {
-        'Authorization': `Bearer ${auth.session.access_token}`
-      }
-    });
-    
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.detail || 'Failed to fetch order');
+
+    if (goldType) {
+      queryParams.goldType = goldType;
     }
-    
-    return response.json();
-  },
+
+    return this.get<OrdersResponse>('/api/v1/orders', queryParams);
+  }
+
+  /**
+   * Cancel an order
+   * @param orderId Order ID
+   */
+  static async cancelOrder(orderId: string): Promise<Order> {
+    return this.post<Order>(`/api/v1/orders/${orderId}/cancel`, {});
+  }
   
   /**
-   * Cancel a pending order
-   * @param orderId Order ID
-   * @returns Updated order
+   * Format order status for display
+   * @param status Order status
    */
-  async cancelOrder(orderId: string): Promise<Order> {
-    const supabase = createClientComponentClient();
-    const { data: auth } = await supabase.auth.getSession();
+  static formatStatus(status: OrderStatus): string {
+    const statusMap: Record<OrderStatus, string> = {
+      'PENDING': 'در انتظار',
+      'FILLED': 'انجام شده',
+      'PARTIALLY_FILLED': 'انجام شده جزئی',
+      'CANCELLED': 'لغو شده',
+      'REJECTED': 'رد شده'
+    };
     
-    if (!auth.session) {
-      throw new Error('User not authenticated');
-    }
-    
-    const response = await fetch(`${API_URL}/orders/${orderId}/cancel`, {
-      method: 'PATCH',
-      headers: {
-        'Authorization': `Bearer ${auth.session.access_token}`
-      }
-    });
-    
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.detail || 'Failed to cancel order');
-    }
-    
-    return response.json();
-  },
+    return statusMap[status] || status;
+  }
   
+  /**
+   * Get CSS class for order status
+   * @param status Order status
+   */
+  static getStatusClass(status: OrderStatus): string {
+    const statusClassMap: Record<OrderStatus, string> = {
+      'PENDING': 'bg-yellow-100 text-yellow-800',
+      'FILLED': 'bg-green-100 text-green-800',
+      'PARTIALLY_FILLED': 'bg-blue-100 text-blue-800',
+      'CANCELLED': 'bg-gray-100 text-gray-800',
+      'REJECTED': 'bg-red-100 text-red-800'
+    };
+    
+    return statusClassMap[status] || 'bg-gray-100 text-gray-800';
+  }
+
   /**
    * Create a new automated order
    * @param autoOrder Automated order details
    * @returns Created automated order
    */
-  async createAutoOrder(autoOrder: AutoOrderRequest): Promise<AutoOrder> {
-    const supabase = createClientComponentClient();
-    const { data: auth } = await supabase.auth.getSession();
-    
-    if (!auth.session) {
-      throw new Error('User not authenticated');
-    }
-    
-    const response = await fetch(`${API_URL}/orders/auto`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${auth.session.access_token}`
-      },
-      body: JSON.stringify(autoOrder)
-    });
-    
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.detail || 'Failed to create automated order');
-    }
-    
-    return response.json();
-  },
+  static async createAutoOrder(autoOrder: AutoOrderRequest): Promise<AutoOrder> {
+    return this.post<AutoOrder>('/api/v1/orders/auto', autoOrder);
+  }
   
   /**
    * Get automated orders
    * @param activeOnly Filter to show only active orders
    * @returns List of automated orders
    */
-  async getAutoOrders(activeOnly: boolean = false): Promise<AutoOrdersResponse> {
-    const supabase = createClientComponentClient();
-    const { data: auth } = await supabase.auth.getSession();
+  static async getAutoOrders(activeOnly: boolean = false): Promise<AutoOrdersResponse> {
+    const queryParams: Record<string, string> = {};
     
-    if (!auth.session) {
-      throw new Error('User not authenticated');
-    }
-    
-    const queryParams = new URLSearchParams();
     if (activeOnly) {
-      queryParams.append('active_only', 'true');
+      queryParams.active_only = 'true';
     }
     
-    const response = await fetch(`${API_URL}/orders/auto?${queryParams.toString()}`, {
-      headers: {
-        'Authorization': `Bearer ${auth.session.access_token}`
-      }
-    });
-    
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.detail || 'Failed to fetch automated orders');
-    }
-    
-    return response.json();
+    return this.get<AutoOrdersResponse>('/api/v1/orders/auto', queryParams);
   }
-}; 
+} 

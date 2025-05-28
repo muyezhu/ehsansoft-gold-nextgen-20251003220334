@@ -37,6 +37,7 @@ import { AlertTriangle } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@repo/ui/alert';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@repo/ui/dialog';
 import { useAuth0 } from '@/hooks/useAuth0';
+import { AdminService, AuditLogFilter } from '@/lib/api/admin';
 
 // Types
 interface AuditLog {
@@ -98,48 +99,35 @@ export default function AuditLogPage() {
     try {
       const offset = (currentPage - 1) * itemsPerPage;
       
-      // Build query parameters
-      const params = new URLSearchParams();
-      params.append('limit', itemsPerPage.toString());
-      params.append('offset', offset.toString());
+      // Build filter object
+      const filters: AuditLogFilter = {
+        limit: itemsPerPage,
+        offset: offset
+      };
       
       if (searchQuery) {
-        params.append('search', searchQuery);
+        filters.search = searchQuery;
       }
       
       if (resourceTypeFilter) {
-        params.append('resourceType', resourceTypeFilter);
+        filters.resourceType = resourceTypeFilter;
       }
       
       if (actionFilter) {
-        params.append('action', actionFilter);
+        filters.action = actionFilter;
       }
       
       if (startDate) {
-        params.append('startDate', startDate);
+        filters.startDate = startDate;
       }
       
       if (endDate) {
-        params.append('endDate', endDate);
+        filters.endDate = endDate;
       }
 
-      // Try the endpoint from the task requirements first
-      let response;
-      try {
-        response = await fetch(`/api/admin/audit?${params.toString()}`);
-        if (!response.ok) {
-          throw new Error('Primary endpoint failed');
-        }
-      } catch (error) {
-        // Fall back to the existing endpoint
-        console.log('Falling back to legacy audit-logs endpoint');
-        response = await fetch(`/api/admin/audit-logs?${params.toString()}`);
-        if (!response.ok) {
-          throw new Error('Failed to fetch audit logs from both endpoints');
-        }
-      }
+      // Use our AdminService instead of direct fetch
+      const data = await AdminService.getAuditLogs(filters);
       
-      const data: AuditLogResponse = await response.json();
       setLogs(data.logs);
       setTotalItems(data.pagination.total);
       
@@ -164,23 +152,8 @@ export default function AuditLogPage() {
   const verifyChain = async () => {
     setVerifyingChain(true);
     try {
-      // Try the endpoint from the task requirements first
-      let response;
-      try {
-        response = await fetch('/api/admin/audit/verify-chain');
-        if (!response.ok) {
-          throw new Error('Primary endpoint failed');
-        }
-      } catch (error) {
-        // Fall back to the existing endpoint
-        console.log('Falling back to legacy verify-chain endpoint');
-        response = await fetch('/api/admin/audit-logs/verify-chain');
-        if (!response.ok) {
-          throw new Error('Failed to verify audit log chain from both endpoints');
-        }
-      }
-      
-      const data = await response.json();
+      // Use our AdminService instead of direct fetch
+      const data = await AdminService.verifyAuditLogChain();
       setChainValid(data.valid);
       
       toast({

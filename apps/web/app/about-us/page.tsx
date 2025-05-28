@@ -5,8 +5,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Users, Shield, TrendingUp, Award, CheckCircle, Building, MapPin, Phone, Mail, Globe } from "lucide-react";
-import Navbar from "../../../components/Navbar";
-import Sidebar from "../../../components/Sidebar";
+import NavBar from "@/components/layout/NavBar";
+import { Sidebar } from "@/components/layout/Sidebar";
 
 export default function AboutUs() {
   const router = useRouter();
@@ -121,7 +121,7 @@ export default function AboutUs() {
 
   return (
     <div className="flex flex-col min-h-screen bg-gray-50">
-      <Navbar />
+      <NavBar />
       
       <div className="flex flex-1">
         <Sidebar />

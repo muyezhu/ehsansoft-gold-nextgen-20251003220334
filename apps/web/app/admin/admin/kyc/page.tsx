@@ -1,7 +1,4 @@
-"use client";
-
-import React, { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import React from "react";
 import { 
   ChevronLeft, 
   ChevronRight, 
@@ -17,17 +14,16 @@ import {
   FileText,
   Loader2
 } from "lucide-react";
-import { useAuth0 } from "../../../hooks/useAuth0";
-import { Button } from "../../../components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "../../../components/ui/card";
-import { Input } from "../../../components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { 
   Select, 
   SelectContent, 
   SelectItem, 
   SelectTrigger, 
   SelectValue 
-} from "../../../components/ui/select";
+} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -35,43 +31,27 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from "../../../components/ui/table";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "../../../components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../components/ui/tabs";
-import { Alert, AlertDescription, AlertTitle } from "../../../components/ui/alert";
-import { Textarea } from "../../../components/ui/textarea";
-import { Badge } from "../../../components/ui/badge";
-import Image from "next/image";
-import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from "@repo/ui/pagination";
-import { toast } from "@repo/ui/toast";
-import { formatDate } from "@/lib/utils";
-import { format } from 'date-fns-jalali';
+} from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Metadata } from 'next';
 import Link from 'next/link';
 import prisma from '@/lib/prisma';
+import { formatDate } from "@/lib/utils";
 
-import { getKycVerifications, approveKyc, rejectKyc } from '@/lib/api/kyc';
-import { Spinner } from '@repo/ui/spinner';
-import { KycVerification } from "@/lib/api/kyc";
-
-interface SelectedVerification {
-  verification: KycVerification;
-  index: number;
+// Define the KYC Verification type
+interface KycVerification {
+  id: string;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+  };
+  document_type: string;
+  status: 'PENDING' | 'VERIFIED' | 'REJECTED';
+  created_at: Date;
+  updated_at: Date;
 }
 
 export const metadata: Metadata = {
@@ -207,11 +187,6 @@ export default async function KYCManagementPage() {
                       <span>Document Type: <span className="font-medium">{verification.document_type.replace('_', ' ')}</span></span>
                       <span>Rejected: <span className="font-medium">{formatDate(verification.updated_at)}</span></span>
                     </div>
-                    {verification.rejection_reason && (
-                      <p className="mt-2 text-sm text-red-600">
-                        Reason: {verification.rejection_reason}
-                      </p>
-                    )}
                   </div>
                   <div className="flex space-x-2">
                     <Link 

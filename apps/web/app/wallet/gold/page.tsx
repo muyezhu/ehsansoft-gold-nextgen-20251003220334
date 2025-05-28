@@ -1,47 +1,42 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import Navbar from "../../../components/Navbar";
-import Sidebar from "../../../components/Sidebar";
 import { useSupabase } from "../../../hooks/useSupabase";
 import { ArrowUp, ArrowDown, TrendingUp, ChevronDown, ChevronUp, ShoppingCart, Download, Package } from "lucide-react";
 import Link from "next/link";
 import { usePriceUpdates } from '../../../lib/contexts/websocket';
 import type { PriceMessage } from '../../../lib/services/websocket';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '../../../components/ui/card';
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '../../../components/ui/tabs';
-import {
-  ArrowUpRight,
-  ArrowDownRight,
-  Clock,
-  RefreshCw,
-  Wallet,
-} from 'lucide-react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { BalanceCard } from '@/components/wallet/BalanceCard';
+import { GoldChart } from '@/components/wallet/GoldChart';
+import { GoldTransactions } from '@/components/wallet/GoldTransactions';
+import { Spinner, LoadingOverlay, SkeletonLoader } from '@/components/ui/spinner';
+import { TransactionSkeleton } from '@/components/wallet/TransactionSkeleton';
+import { toast } from '@/components/ui/use-toast';
+
+// Types
+interface Transaction {
+  id: string;
+  type: string;
+  amount: number;
+  created_at: string;
+  status: string;
+  tracking_code?: string;
+}
 
 export default function GoldWalletPage() {
   const { getWallet, getTransactions, getCurrentGoldPrice } = useSupabase();
   const [walletData, setWalletData] = useState<any>(null);
   const [goldPrice, setGoldPrice] = useState<number | null>(null);
-  const [transactions, setTransactions] = useState<any[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingWallet, setLoadingWallet] = useState(true);
+  const [loadingTransactions, setLoadingTransactions] = useState(true);
+  const [loadingPrice, setLoadingPrice] = useState(true);
   const [chartPeriod, setChartPeriod] = useState<"1w" | "1m" | "3m" | "1y">("1m");
   const [showAllTransactions, setShowAllTransactions] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
-  const [currentPrice, setCurrentPrice] = useState(3770000);
-  const [priceChange, setPriceChange] = useState(+20000);
+  const [currentPrice, setCurrentPrice] = useState<number | null>(null);
+  const [priceChange, setPriceChange] = useState<number>(1.2);
   const [priceChangePercent, setPriceChangePercent] = useState(+0.53);
   const [lastUpdated, setLastUpdated] = useState(new Date());
   const [priceHistory, setPriceHistory] = useState([
@@ -57,15 +52,56 @@ export default function GoldWalletPage() {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const wallet = await getWallet();
-        const price = await getCurrentGoldPrice();
-        const txs = await getTransactions({ type: 'buy', limit: 50 });
+        setLoadingWallet(true);
+        setLoadingTransactions(true);
+        setLoadingPrice(true);
         
-        setWalletData(wallet);
-        setGoldPrice(price);
-        setTransactions(txs || []);
+        // Fetch wallet data
+        try {
+          const wallet = await getWallet();
+          setWalletData(wallet);
+        } catch (error) {
+          console.error("Error fetching wallet data:", error);
+          toast({
+            title: "خطا در دریافت اطلاعات کیف پول",
+            description: "لطفا دوباره امتحان کنید",
+            variant: "destructive"
+          });
+        } finally {
+          setLoadingWallet(false);
+        }
+        
+        // Fetch price data
+        try {
+          const price = await getCurrentGoldPrice();
+          setGoldPrice(price);
+        } catch (error) {
+          console.error("Error fetching gold price:", error);
+          toast({
+            title: "خطا در دریافت قیمت طلا",
+            description: "لطفا دوباره امتحان کنید",
+            variant: "destructive"
+          });
+        } finally {
+          setLoadingPrice(false);
+        }
+        
+        // Fetch transactions
+        try {
+          const txs = await getTransactions({ type: 'buy', limit: 50 });
+          setTransactions(txs || []);
+        } catch (error) {
+          console.error("Error fetching transactions:", error);
+          toast({
+            title: "خطا در دریافت تراکنش‌ها",
+            description: "لطفا دوباره امتحان کنید",
+            variant: "destructive"
+          });
+        } finally {
+          setLoadingTransactions(false);
+        }
       } catch (error) {
-        console.error("Error fetching wallet data:", error);
+        console.error("Error in fetchData:", error);
       } finally {
         setLoading(false);
       }
@@ -161,260 +197,121 @@ export default function GoldWalletPage() {
     return priceHistory;
   };
 
+  const actionButtons = (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+      <Link href="/trading" className="bg-primary text-white text-center rounded-xl py-2 sm:py-3 flex items-center justify-center">
+        <ShoppingCart className="w-4 h-4 ml-2" />
+        <span className="text-sm sm:text-base">خرید و فروش</span>
+      </Link>
+      <Link href="/delivery" className="bg-white border border-primary text-primary text-center rounded-xl py-2 sm:py-3 flex items-center justify-center">
+        <Download className="w-4 h-4 ml-2" />
+        <span className="text-sm sm:text-base">درخواست تحویل</span>
+      </Link>
+    </div>
+  );
+
   return (
-    <div className="flex flex-col min-h-screen bg-gray-100">
-      <Navbar />
+    <div className="max-w-6xl mx-auto px-4 sm:px-6">
+      <h1 className="text-2xl sm:text-3xl font-bold text-dark-500 mb-4 sm:mb-6">کیف پول طلا</h1>
       
-      <div className="flex flex-1">
-        <Sidebar />
-        
-        <div className="flex-1 p-6">
-          <div className="max-w-6xl mx-auto">
-            <h1 className="text-3xl font-bold text-dark-500 mb-6">کیف پول طلا</h1>
-            
-            {loading ? (
-              <div className="grid place-items-center h-64">
-                <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary"></div>
+      {loading ? (
+        <div className="space-y-6">
+          {/* Skeleton for BalanceCard */}
+          <div className="shadow-[0px_2px_12px_0px_#00000014] border-[3px] border-white rounded-2xl p-3 sm:p-4 md:p-6 bg-white/45 mb-4 sm:mb-6 md:mb-8">
+            <div className="bg-white rounded-2xl border border-gray-100 p-4 sm:p-5 md:p-6 mb-4 md:mb-6">
+              <div className="flex justify-between mb-4">
+                <SkeletonLoader className="w-24 h-6 rounded" />
+                <SkeletonLoader className="w-16 h-6 rounded" />
               </div>
-            ) : (
-              <>
-                {/* Wallet Overview */}
-                <div className="shadow-[0px_2px_12px_0px_#00000014] border-[3px] border-white rounded-2xl p-4 md:p-6 bg-white/45 mb-8">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div className="bg-white rounded-2xl border border-gray-100 p-6">
-                      <div className="flex items-center justify-between mb-4">
-                        <h2 className="font-bold text-dark-500 text-lg">موجودی طلای شما</h2>
-                        <div className="w-10 h-10 rounded-xl bg-warning/10 flex items-center justify-center">
-                          <Package className="w-5 h-5 text-warning" />
-                        </div>
-                      </div>
-                      
-                      <div className="mb-4">
-                        <span className="text-3xl font-bold text-dark-500" data-testid="gold-balance">
-                          {walletData?.gold_balance?.toFixed(3)} 
-                        </span>
-                        <span className="text-dark-300 mr-2">گرم</span>
-                      </div>
-                      
-                      <div className="text-dark-300 text-sm mb-6">
-                        ارزش تقریبی: {goldValueInIRT.toLocaleString()} تومان
-                      </div>
-                      
-                      <div className="grid grid-cols-2 gap-4">
-                        <Link href="/fast-buy" className="bg-primary text-white text-center rounded-xl py-3 flex items-center justify-center">
-                          <ShoppingCart className="w-4 h-4 ml-2" />
-                          خرید و فروش
-                        </Link>
-                        <Link href="/delivery/request" className="bg-white border border-primary text-primary text-center rounded-xl py-3 flex items-center justify-center">
-                          <Download className="w-4 h-4 ml-2" />
-                          درخواست تحویل
-                        </Link>
-                      </div>
-                    </div>
-                    
-                    <div className="bg-white rounded-2xl border border-gray-100 p-6">
-                      <div className="flex items-center justify-between mb-4">
-                        <h2 className="font-bold text-dark-500 text-lg">قیمت لحظه‌ای طلا</h2>
-                        <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
-                          <TrendingUp className="w-5 h-5 text-primary" />
-                        </div>
-                      </div>
-                      
-                      <div className="mb-2">
-                        <span className="text-3xl font-bold text-dark-500">
-                          {formatPrice(currentPrice)} 
-                        </span>
-                        <span className="text-dark-300 mr-2">تومان</span>
-                      </div>
-                      
-                      <div className="text-sm text-success flex items-center mb-6">
-                        <ArrowUp className="w-4 h-4 ml-1" />
-                        <span>{formatPrice(Math.abs(priceChange))} تومان</span>
-                        <span className="mx-1">({Math.abs(priceChangePercent).toFixed(2)}%)</span>
-                      </div>
-                      
-                      <div className="flex gap-3">
-                        <button 
-                          className={`px-3 py-1 text-sm rounded-lg ${chartPeriod === "1w" ? "bg-primary text-white" : "bg-gray-100 text-dark-400"}`}
-                          onClick={() => setChartPeriod("1w")}
-                        >
-                          هفتگی
-                        </button>
-                        <button 
-                          className={`px-3 py-1 text-sm rounded-lg ${chartPeriod === "1m" ? "bg-primary text-white" : "bg-gray-100 text-dark-400"}`}
-                          onClick={() => setChartPeriod("1m")}
-                        >
-                          ماهانه
-                        </button>
-                        <button 
-                          className={`px-3 py-1 text-sm rounded-lg ${chartPeriod === "3m" ? "bg-primary text-white" : "bg-gray-100 text-dark-400"}`}
-                          onClick={() => setChartPeriod("3m")}
-                        >
-                          سه ماهه
-                        </button>
-                        <button 
-                          className={`px-3 py-1 text-sm rounded-lg ${chartPeriod === "1y" ? "bg-primary text-white" : "bg-gray-100 text-dark-400"}`}
-                          onClick={() => setChartPeriod("1y")}
-                        >
-                          سالانه
-                        </button>
-                      </div>
-                      
-                      {/* Recharts LineChart for price */}
-                      <div className="mt-4 h-40">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <LineChart
-                            data={getChartData()}
-                            margin={{ top: 5, right: 10, left: 10, bottom: 5 }}
-                          >
-                            <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                            <XAxis 
-                              dataKey="time" 
-                              axisLine={false}
-                              tickLine={false}
-                              tickMargin={8}
-                              tick={{ fontSize: 10 }}
-                              minTickGap={15}
-                            />
-                            <YAxis 
-                              hide 
-                              domain={[(dataMin: number) => dataMin * 0.995, (dataMax: number) => dataMax * 1.005]} 
-                            />
-                            <Tooltip content={<CustomTooltip />} />
-                            <Line
-                              type="monotone"
-                              dataKey="price"
-                              stroke="#7C3AED"
-                              strokeWidth={2}
-                              dot={false}
-                              activeDot={{ r: 6, fill: "#7C3AED", stroke: "#ffffff", strokeWidth: 2 }}
-                            />
-                          </LineChart>
-                        </ResponsiveContainer>
-                      </div>
-                      
-                      {/* Connection status indicator */}
-                      <div className="mt-2 flex items-center justify-end text-xs text-gray-500">
-                        {isPriceSocketConnected ? (
-                          <div className="flex items-center">
-                            <span className="inline-block w-2 h-2 rounded-full bg-green-500 mr-2"></span>
-                            <span>زنده</span>
-                          </div>
-                        ) : (
-                          <div className="flex items-center">
-                            <span className="inline-block w-2 h-2 rounded-full bg-red-500 mr-2"></span>
-                            <span>آفلاین</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+              <SkeletonLoader className="w-48 h-10 rounded mb-2" />
+              <SkeletonLoader className="w-36 h-5 rounded" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+              <SkeletonLoader className="h-10 rounded-xl" />
+              <SkeletonLoader className="h-10 rounded-xl" />
+            </div>
+          </div>
+          
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+            {/* Skeleton for Chart */}
+            <div className="bg-white rounded-2xl border border-gray-100 p-4 sm:p-5 md:p-6 mb-4 sm:mb-5 md:mb-6">
+              <div className="flex justify-between mb-4">
+                <SkeletonLoader className="w-32 h-6 rounded" />
+                <div className="flex space-x-1 space-x-reverse">
+                  <SkeletonLoader className="w-10 h-6 rounded" />
+                  <SkeletonLoader className="w-10 h-6 rounded" />
+                  <SkeletonLoader className="w-10 h-6 rounded" />
                 </div>
-                
-                {/* Transactions */}
-                <div className="shadow-[0px_2px_12px_0px_#00000014] border-[3px] border-white rounded-2xl p-4 md:p-6 bg-white/45">
-                  <div className="flex items-center justify-between mb-6">
-                    <h2 className="font-bold text-dark-500 text-lg">تاریخچه معاملات طلا</h2>
-                    <button
-                      onClick={() => setShowAllTransactions(!showAllTransactions)}
-                      className="text-primary text-sm hover:underline flex items-center"
-                    >
-                      {showAllTransactions ? (
-                        <>
-                          نمایش کمتر
-                          <ChevronUp className="mr-1 w-4 h-4" />
-                        </>
-                      ) : (
-                        <>
-                          نمایش همه
-                          <ChevronDown className="mr-1 w-4 h-4" />
-                        </>
-                      )}
-                    </button>
-                  </div>
-                  
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[700px]">
-                      <thead>
-                        <tr className="border-b border-gray-100">
-                          <th className="py-3 px-4 text-right text-dark-300 font-medium">نوع تراکنش</th>
-                          <th className="py-3 px-4 text-right text-dark-300 font-medium">مقدار (گرم)</th>
-                          <th className="py-3 px-4 text-right text-dark-300 font-medium">قیمت هر گرم</th>
-                          <th className="py-3 px-4 text-right text-dark-300 font-medium">مبلغ کل</th>
-                          <th className="py-3 px-4 text-right text-dark-300 font-medium">تاریخ</th>
-                          <th className="py-3 px-4 text-right text-dark-300 font-medium">وضعیت</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {/* Show either all transactions or just the first 5 */}
-                        {(showAllTransactions ? transactions : transactions.slice(0, 5)).map((tx, index) => (
-                          <tr key={tx.id || index} className="border-b border-gray-100 hover:bg-gray-50">
-                            <td className="py-4 px-4">
-                              <div className="flex items-center">
-                                <div className={`w-8 h-8 rounded-full ${
-                                  tx.type === 'buy' ? 'bg-success/10' : 'bg-danger/10'
-                                } flex items-center justify-center ml-3`}>
-                                  {tx.type === 'buy' ? (
-                                    <ArrowDown className="w-4 h-4 text-success" />
-                                  ) : (
-                                    <ArrowUp className="w-4 h-4 text-danger" />
-                                  )}
-                                </div>
-                                <span className="text-dark-500">
-                                  {tx.type === 'buy' ? 'خرید طلا' : 'فروش طلا'}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="py-4 px-4">
-                              <span className="text-dark-500">{tx.amount.toFixed(3)}</span>
-                            </td>
-                            <td className="py-4 px-4">
-                              <span className="text-dark-500">{tx.gold_price?.toLocaleString()} تومان</span>
-                            </td>
-                            <td className="py-4 px-4">
-                              <span className="text-dark-500">{(tx.amount * tx.gold_price).toLocaleString()} تومان</span>
-                            </td>
-                            <td className="py-4 px-4">
-                              {/* Format date: 1402/05/12 */}
-                              <span className="text-dark-500">
-                                {new Date(tx.created_at).toLocaleDateString('fa-IR').replace(/\//g, '/')}
-                              </span>
-                            </td>
-                            <td className="py-4 px-4">
-                              <span className={`inline-block py-1 px-3 rounded-full ${
-                                tx.status === 'completed' ? 'bg-success/10 text-success' : 
-                                tx.status === 'pending' ? 'bg-warning/10 text-warning' : 
-                                'bg-danger/10 text-danger'
-                              } text-sm`}>
-                                {tx.status === 'completed' ? 'تکمیل شده' : 
-                                 tx.status === 'pending' ? 'در انتظار تایید' : 'ناموفق'}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                        
-                        {transactions.length === 0 && (
-                          <tr>
-                            <td colSpan={6} className="py-8 text-center text-dark-300">
-                              هیچ تراکنشی یافت نشد.
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                  
-                  <div className="mt-6 flex justify-center">
-                    <Link href="/activity" className="bg-white border border-gray-200 text-dark-500 px-4 py-2 rounded-lg hover:bg-gray-50">
-                      مشاهده همه تراکنش‌ها
-                    </Link>
-                  </div>
-                </div>
-              </>
-            )}
+              </div>
+              <SkeletonLoader className="h-48 sm:h-56 md:h-64 w-full rounded" />
+            </div>
+            
+            {/* Skeleton for Transactions */}
+            <div className="bg-white rounded-2xl border border-gray-100 p-4 sm:p-5 md:p-6">
+              <SkeletonLoader className="w-32 h-6 rounded mb-4" />
+              <TransactionSkeleton count={3} />
+            </div>
           </div>
         </div>
-      </div>
+      ) : (
+        <>
+          {/* Gold Balance Card */}
+          {loadingWallet ? (
+            <div className="shadow-[0px_2px_12px_0px_#00000014] border-[3px] border-white rounded-2xl p-3 sm:p-4 md:p-6 bg-white/45 mb-4 sm:mb-6 md:mb-8">
+              <div className="bg-white rounded-2xl border border-gray-100 p-4 sm:p-5 md:p-6 mb-4 md:mb-6">
+                <div className="flex justify-between mb-4">
+                  <SkeletonLoader className="w-24 h-6 rounded" />
+                  <SkeletonLoader className="w-16 h-6 rounded" />
+                </div>
+                <SkeletonLoader className="w-48 h-10 rounded mb-2" />
+                <SkeletonLoader className="w-36 h-5 rounded" />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                <SkeletonLoader className="h-10 rounded-xl" />
+                <SkeletonLoader className="h-10 rounded-xl" />
+              </div>
+            </div>
+          ) : (
+            <BalanceCard 
+              title="موجودی طلا"
+              balance={walletData?.gold_balance}
+              currency="گرم"
+              valueInUSD={goldValueInIRT}
+              priceChange={priceChange}
+              actionButtons={actionButtons}
+            />
+          )}
+          
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+            {/* Gold Price Chart */}
+            {loadingPrice ? (
+              <div className="bg-white rounded-2xl border border-gray-100 p-4 sm:p-5 md:p-6 mb-4 sm:mb-5 md:mb-6">
+                <div className="flex justify-between mb-4">
+                  <SkeletonLoader className="w-32 h-6 rounded" />
+                  <div className="flex space-x-1 space-x-reverse">
+                    <SkeletonLoader className="w-10 h-6 rounded" />
+                    <SkeletonLoader className="w-10 h-6 rounded" />
+                    <SkeletonLoader className="w-10 h-6 rounded" />
+                  </div>
+                </div>
+                <SkeletonLoader className="h-48 sm:h-56 md:h-64 w-full rounded" />
+              </div>
+            ) : (
+              <GoldChart priceData={getChartData()} timeframe="1D" />
+            )}
+            
+            {/* Transactions History */}
+            {loadingTransactions ? (
+              <div className="bg-white rounded-2xl border border-gray-100 p-4 sm:p-5 md:p-6">
+                <SkeletonLoader className="w-32 h-6 rounded mb-4" />
+                <TransactionSkeleton count={3} />
+              </div>
+            ) : (
+              <GoldTransactions transactions={transactions} />
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 } 

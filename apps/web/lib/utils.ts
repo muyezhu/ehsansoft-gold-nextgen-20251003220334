@@ -288,3 +288,25 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * Get the authentication token from the current session
+ * @returns Promise that resolves to the auth token
+ */
+export async function getAuthToken(): Promise<string> {
+  try {
+    // In a real implementation, this would get the token from a secure source
+    // like Supabase, Auth0, or a secure cookie
+    
+    // For development, you can use a mock token
+    return 'mock-auth-token';
+    
+    // Example with Supabase:
+    // const { supabase } = useSupabase();
+    // const { data } = await supabase.auth.getSession();
+    // return data.session?.access_token || '';
+  } catch (error) {
+    console.error('Error getting auth token:', error);
+    return '';
+  }
+}
