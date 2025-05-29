@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { Redis } from '@upstash/redis';
+import { Ratelimit } from '@upstash/ratelimit';
 
-// Simple in-memory store for rate limiting
-// In production, use Redis or another distributed store
+// Initialize Redis client for distributed rate limiting
+const redis = new Redis({
+  url: process.env.UPSTASH_REDIS_REST_URL || '',
+  token: process.env.UPSTASH_REDIS_REST_TOKEN || '',
+});
+
+// Fallback to in-memory store if Redis is not configured
 interface RateLimitStore {
   [key: string]: {
     count: number;
@@ -26,6 +33,9 @@ const RATE_LIMITS: Record<string, number> = {
   // Financial operations
   '/api/wallet/withdraw': 5,      // 5 withdraw attempts per minute
   '/api/orders/create': 10,       // 10 order creations per minute
+  '/api/trading/buy': 10,         // 10 buy orders per minute
+  '/api/trading/sell': 10,        // 10 sell orders per minute
+  '/api/wallet/deposit': 10,      // 10 deposit requests per minute
   
   // Admin operations 
   '/api/admin': 30,               // 30 admin requests per minute
@@ -33,6 +43,34 @@ const RATE_LIMITS: Record<string, number> = {
   // Default for any API route
   'default': 60                   // 60 requests per minute
 };
+
+// Rate limiters mapped to different path prefixes (using Upstash Redis)
+const rateLimiters: Record<string, Ratelimit> = {};
+
+// Initialize Upstash rate limiters for each configured path
+function initializeRateLimiters() {
+  // Only initialize if Redis is configured
+  if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
+    for (const [path, limit] of Object.entries(RATE_LIMITS)) {
+      // Create a limiter with a sliding window
+      const prefix = path === 'default' ? 'api' : path.replace(/\//g, '_');
+      
+      rateLimiters[path] = new Ratelimit({
+        redis,
+        limiter: Ratelimit.slidingWindow(limit, `${WINDOW_SIZE} s`),
+        analytics: true,
+        prefix: `ratelimit:${prefix}`,
+      });
+    }
+    
+    console.info('Redis rate limiters initialized');
+  } else {
+    console.warn('Redis not configured, using in-memory rate limiting (not suitable for production)');
+  }
+}
+
+// Initialize rate limiters
+initializeRateLimiters();
 
 /**
  * Get the appropriate rate limit for a path
@@ -55,6 +93,26 @@ function getRateLimit(path: string): number {
 }
 
 /**
+ * Get the appropriate rate limiter for a path
+ */
+function getRateLimiter(path: string): Ratelimit | null {
+  // Check for exact matches first
+  if (path in rateLimiters) {
+    return rateLimiters[path];
+  }
+  
+  // Check for prefix matches
+  for (const prefix of Object.keys(rateLimiters)) {
+    if (prefix !== 'default' && path.startsWith(prefix)) {
+      return rateLimiters[prefix];
+    }
+  }
+  
+  // Return default limiter
+  return rateLimiters.default || null;
+}
+
+/**
  * Rate limiting middleware
  * Limits the number of requests from a single IP within a time window
  */
@@ -71,10 +129,61 @@ export async function rateLimit(req: NextRequest): Promise<NextResponse | null> 
   // Create a unique key for this IP and path
   const key = `${ip}:${path}`;
   
-  // Get the appropriate rate limit
-  const limit = getRateLimit(path);
+  // Check if Redis rate limiters are available
+  const rateLimiter = getRateLimiter(path);
   
-  // Get current timestamp
+  if (rateLimiter) {
+    try {
+      // Use Upstash Redis rate limiter
+      const { success, limit, reset, remaining } = await rateLimiter.limit(key);
+      
+      // If rate limited
+      if (!success) {
+        return new NextResponse(
+          JSON.stringify({
+            success: false,
+            error: 'Too many requests',
+            message: 'Rate limit exceeded. Please try again later.'
+          }),
+          {
+            status: 429,
+            headers: {
+              'Content-Type': 'application/json',
+              'Retry-After': Math.ceil((reset - Date.now()) / 1000).toString(),
+              'X-RateLimit-Limit': limit.toString(),
+              'X-RateLimit-Remaining': '0',
+              'X-RateLimit-Reset': Math.ceil(reset / 1000).toString(),
+              // Add security headers
+              'X-Content-Type-Options': 'nosniff',
+              'X-XSS-Protection': '1; mode=block',
+              'Referrer-Policy': 'strict-origin-when-cross-origin',
+            }
+          }
+        );
+      }
+      
+      // Request is allowed, add rate limit headers
+      const response = NextResponse.next();
+      
+      // Set rate limit headers
+      response.headers.set('X-RateLimit-Limit', limit.toString());
+      response.headers.set('X-RateLimit-Remaining', remaining.toString());
+      response.headers.set('X-RateLimit-Reset', Math.ceil(reset / 1000).toString());
+      
+      // Add security headers
+      response.headers.set('X-Content-Type-Options', 'nosniff');
+      response.headers.set('X-XSS-Protection', '1; mode=block');
+      response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+      
+      return response;
+    } catch (error) {
+      console.error('Redis rate limiting error:', error);
+      // Fall back to in-memory rate limiting
+    }
+  }
+  
+  // Fallback to in-memory rate limiting if Redis fails or is not configured
+  const limit = getRateLimit(path);
   const now = Date.now();
   
   // Initialize or get existing record
@@ -89,7 +198,16 @@ export async function rateLimit(req: NextRequest): Promise<NextResponse | null> 
       cleanupStore();
     }
     
-    return null; // Allow the request
+    // Add security headers even when not rate limited
+    const response = NextResponse.next();
+    response.headers.set('X-RateLimit-Limit', `${limit}`);
+    response.headers.set('X-RateLimit-Remaining', `${limit - 1}`);
+    response.headers.set('X-RateLimit-Reset', `${Math.ceil(rateLimitStore[key].resetAt / 1000)}`);
+    response.headers.set('X-Content-Type-Options', 'nosniff');
+    response.headers.set('X-XSS-Protection', '1; mode=block');
+    response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    
+    return response;
   }
   
   // Increment count
@@ -111,17 +229,24 @@ export async function rateLimit(req: NextRequest): Promise<NextResponse | null> 
           'Retry-After': `${Math.ceil((rateLimitStore[key].resetAt - now) / 1000)}`,
           'X-RateLimit-Limit': `${limit}`,
           'X-RateLimit-Remaining': '0',
-          'X-RateLimit-Reset': `${Math.ceil(rateLimitStore[key].resetAt / 1000)}`
+          'X-RateLimit-Reset': `${Math.ceil(rateLimitStore[key].resetAt / 1000)}`,
+          // Add security headers
+          'X-Content-Type-Options': 'nosniff',
+          'X-XSS-Protection': '1; mode=block',
+          'Referrer-Policy': 'strict-origin-when-cross-origin',
         }
       }
     );
   }
   
-  // Add rate limit headers
+  // Add rate limit and security headers
   const response = NextResponse.next();
   response.headers.set('X-RateLimit-Limit', `${limit}`);
   response.headers.set('X-RateLimit-Remaining', `${limit - rateLimitStore[key].count}`);
   response.headers.set('X-RateLimit-Reset', `${Math.ceil(rateLimitStore[key].resetAt / 1000)}`);
+  response.headers.set('X-Content-Type-Options', 'nosniff');
+  response.headers.set('X-XSS-Protection', '1; mode=block');
+  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   
   return response;
 }

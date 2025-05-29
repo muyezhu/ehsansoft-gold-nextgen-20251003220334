@@ -19,6 +19,7 @@ export function MarketTrendsWidget({ className = '' }: MarketTrendsWidgetProps) 
   const [period, setPeriod] = useState<'day' | 'week' | 'month'>('day');
   const [priceData, setPriceData] = useState<PriceDataPoint[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [priceChange, setPriceChange] = useState<{
     value: number;
     percentage: number;
@@ -28,6 +29,8 @@ export function MarketTrendsWidget({ className = '' }: MarketTrendsWidgetProps) 
   useEffect(() => {
     async function fetchPriceData() {
       setLoading(true);
+      setError(null);
+      
       try {
         // Call our gold price API
         const response = await fetch(`/api/market/gold-price?period=${period}`);
@@ -37,6 +40,10 @@ export function MarketTrendsWidget({ className = '' }: MarketTrendsWidgetProps) 
         }
         
         const result = await response.json();
+        
+        if (!result.data || !Array.isArray(result.data)) {
+          throw new Error('Invalid data format received from API');
+        }
         
         // Transform API data to our component's format
         const formattedData = result.data.map((point: any) => {
@@ -74,23 +81,7 @@ export function MarketTrendsWidget({ className = '' }: MarketTrendsWidgetProps) 
         }
       } catch (error) {
         console.error('Error fetching price data:', error);
-        // Fallback to mock data if the API fails
-        const mockData = generateMockPriceData(period);
-        setPriceData(mockData);
-        
-        // Calculate price change for mock data
-        if (mockData.length >= 2) {
-          const firstPrice = mockData[0].price;
-          const lastPrice = mockData[mockData.length - 1].price;
-          const change = lastPrice - firstPrice;
-          const percentage = (change / firstPrice) * 100;
-          
-          setPriceChange({
-            value: Math.abs(change),
-            percentage: Math.abs(percentage),
-            direction: change >= 0 ? 'up' : 'down'
-          });
-        }
+        setError('Failed to load price data. Please try again later.');
       } finally {
         setLoading(false);
       }
@@ -98,47 +89,6 @@ export function MarketTrendsWidget({ className = '' }: MarketTrendsWidgetProps) 
     
     fetchPriceData();
   }, [period]);
-
-  // Generate mock data for demonstration
-  const generateMockPriceData = (period: 'day' | 'week' | 'month'): PriceDataPoint[] => {
-    const data: PriceDataPoint[] = [];
-    const basePrice = 26500000; // Base price in Rials
-    const now = new Date();
-    
-    let points: number;
-    let interval: number;
-    let formatter: Intl.DateTimeFormat;
-    
-    if (period === 'day') {
-      points = 24;
-      interval = 60 * 60 * 1000; // 1 hour
-      formatter = new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit' });
-    } else if (period === 'week') {
-      points = 7;
-      interval = 24 * 60 * 60 * 1000; // 1 day
-      formatter = new Intl.DateTimeFormat('fa-IR', { weekday: 'short' });
-    } else {
-      points = 30;
-      interval = 24 * 60 * 60 * 1000; // 1 day
-      formatter = new Intl.DateTimeFormat('fa-IR', { month: 'short', day: 'numeric' });
-    }
-    
-    for (let i = 0; i < points; i++) {
-      const time = new Date(now.getTime() - (points - i) * interval);
-      // Create realistic price fluctuations
-      const fluctuation = Math.random() * 500000 - 250000; // +/- 250,000 Rials
-      // Create a trend with some randomness
-      const trend = (i / points) * 300000; // Overall upward trend of 300,000 Rials over period
-      const price = Math.round(basePrice + trend + fluctuation);
-      
-      data.push({
-        time: formatter.format(time),
-        price
-      });
-    }
-    
-    return data;
-  };
 
   return (
     <Card className={`h-full ${className}`}>
@@ -156,6 +106,10 @@ export function MarketTrendsWidget({ className = '' }: MarketTrendsWidgetProps) 
         {loading ? (
           <div className="flex justify-center items-center h-[200px]">
             <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-primary"></div>
+          </div>
+        ) : error ? (
+          <div className="flex justify-center items-center h-[200px] text-destructive text-sm">
+            {error}
           </div>
         ) : (
           <>

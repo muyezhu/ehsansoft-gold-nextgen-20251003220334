@@ -1,87 +1,181 @@
 {
   "app": {
-    "name": "ملی گلد",
-    "description": "سرمایه گذاری در طلا به راحتی"
+    "name": "ملی‌گلد",
+    "tagline": "پلتفرم معاملات امن طلا",
+    "description": "خرید و فروش امن طلا با قیمت‌گذاری لحظه‌ای و تراکنش‌های ایمن"
   },
-  "nav": {
-    "home": "صفحه اصلی",
+  "navigation": {
+    "home": "خانه",
     "dashboard": "داشبورد",
-    "wallet": "کیف پول",
+    "gold_wallet": "کیف پول طلا",
+    "rial_wallet": "کیف پول ریالی",
     "trading": "معاملات",
     "profile": "پروفایل",
-    "settings": "تنظیمات امنیتی",
-    "logout": "خروج",
-    "login": "ورود",
-    "register": "ثبت نام",
-    "help": "راهنما و پشتیبانی"
+    "settings": "تنظیمات",
+    "admin": "پنل مدیریت",
+    "help": "راهنما و پشتیبانی",
+    "logout": "خروج"
   },
   "auth": {
+    "login": "ورود",
+    "signup": "ثبت نام",
+    "logout": "خروج",
+    "login_action": "ورود به حساب کاربری",
+    "signup_action": "ایجاد حساب کاربری جدید",
+    "forgot_password": "رمز عبور را فراموش کرده‌اید؟",
+    "remember_me": "مرا به خاطر بسپار",
     "email": "ایمیل",
     "password": "رمز عبور",
-    "login": "ورود",
-    "register": "ثبت نام",
-    "forgotPassword": "فراموشی رمز عبور",
-    "resetPassword": "بازنشانی رمز عبور",
-    "twoFactor": "تایید دو مرحله‌ای",
-    "enterCode": "کد را وارد کنید"
+    "confirm_password": "تایید رمز عبور",
+    "verification": {
+      "title": "تایید حساب کاربری",
+      "description": "کد تایید به ایمیل شما ارسال شده است",
+      "code": "کد تایید",
+      "submit": "تایید",
+      "resend": "ارسال مجدد کد"
+    },
+    "mfa": {
+      "title": "احراز هویت دو عاملی",
+      "description": "کد را از برنامه احراز هویت خود وارد کنید",
+      "code": "کد احراز هویت",
+      "submit": "تایید",
+      "setup": "راه‌اندازی احراز هویت دو عاملی"
+    }
+  },
+  "dashboard": {
+    "welcome": "{{name}} عزیز، خوش آمدید",
+    "summary": "خلاصه حساب",
+    "balance": "موجودی",
+    "total_gold": "کل طلا",
+    "total_rial": "کل ریال",
+    "recent_transactions": "تراکنش‌های اخیر",
+    "chart_title": "تاریخچه قیمت طلا",
+    "price_alerts": "هشدارهای قیمت",
+    "widgets": {
+      "add": "افزودن ویجت",
+      "remove": "حذف ویجت",
+      "resize": "تغییر اندازه ویجت",
+      "gold_price": "قیمت طلا",
+      "wallet_balance": "موجودی کیف پول",
+      "quick_trade": "معاملات سریع",
+      "price_alerts": "هشدارهای قیمت",
+      "recent_orders": "سفارشات اخیر"
+    }
   },
   "wallet": {
-    "balance": "موجودی",
-    "deposit": "افزایش موجودی",
-    "withdraw": "برداشت",
-    "transfer": "انتقال",
-    "history": "تاریخچه"
+    "gold": {
+      "title": "کیف پول طلا",
+      "balance": "موجودی طلا",
+      "value": "ارزش فعلی",
+      "deposit": "واریز طلا",
+      "withdraw": "برداشت طلا"
+    },
+    "rial": {
+      "title": "کیف پول ریالی",
+      "balance": "موجودی ریالی",
+      "deposit": "واریز وجه",
+      "withdraw": "برداشت وجه"
+    },
+    "transactions": {
+      "title": "تراکنش‌ها",
+      "type": "نوع",
+      "amount": "مقدار",
+      "date": "تاریخ",
+      "status": "وضعیت",
+      "reference": "شناسه",
+      "deposit": "واریز",
+      "withdrawal": "برداشت",
+      "purchase": "خرید",
+      "sale": "فروش",
+      "transfer": "انتقال",
+      "fee": "کارمزد"
+    }
   },
   "trading": {
-    "buy": "خرید سریع",
+    "buy": "خرید",
     "sell": "فروش",
     "price": "قیمت",
     "amount": "مقدار",
     "total": "مجموع",
-    "orderType": "نوع سفارش",
+    "order_type": "نوع سفارش",
     "market": "بازار",
     "limit": "محدود",
-    "fee": "کارمزد"
+    "confirm": "تایید سفارش",
+    "fee": "کارمزد",
+    "total_with_fee": "مجموع با کارمزد",
+    "buy_gold": "خرید طلا",
+    "sell_gold": "فروش طلا",
+    "orders": {
+      "title": "سفارشات",
+      "open_orders": "سفارشات باز",
+      "order_history": "تاریخچه سفارشات",
+      "type": "نوع",
+      "amount": "مقدار",
+      "price": "قیمت",
+      "date": "تاریخ",
+      "status": "وضعیت",
+      "action": "عملیات",
+      "cancel": "لغو",
+      "view": "مشاهده جزئیات"
+    }
+  },
+  "profile": {
+    "personal_info": "اطلاعات شخصی",
+    "name": "نام",
+    "email": "ایمیل",
+    "phone": "تلفن",
+    "national_id": "کد ملی",
+    "address": "آدرس",
+    "update": "بروزرسانی پروفایل",
+    "security": "امنیت",
+    "change_password": "تغییر رمز عبور",
+    "two_factor": "احراز هویت دو عاملی",
+    "enable": "فعال کردن",
+    "disable": "غیرفعال کردن",
+    "notifications": "اعلان‌ها",
+    "email_notifications": "اعلان‌های ایمیلی",
+    "sms_notifications": "اعلان‌های پیامکی",
+    "price_alerts": "هشدارهای قیمت"
+  },
+  "admin": {
+    "users": "مدیریت کاربران",
+    "orders": "مدیریت سفارشات",
+    "transactions": "تراکنش‌ها",
+    "settings": "تنظیمات سیستم",
+    "reports": "گزارش‌ها",
+    "kyc": "احراز هویت KYC",
+    "support": "تیکت‌های پشتیبانی"
   },
   "common": {
-    "submit": "ثبت",
+    "loading": "در حال بارگذاری...",
+    "error": "خطایی رخ داده است",
+    "success": "موفقیت",
+    "confirm": "تایید",
     "cancel": "لغو",
     "save": "ذخیره",
-    "delete": "حذف",
     "edit": "ویرایش",
-    "back": "بازگشت",
-    "next": "بعدی",
-    "previous": "قبلی",
-    "loading": "در حال بارگذاری",
-    "success": "موفقیت",
-    "error": "خطا",
-    "search": "جستجو",
-    "notifications": "اعلان‌ها",
-    "changeLanguage": "تغییر زبان"
+    "delete": "حذف",
+    "view": "مشاهده",
+    "status": {
+      "pending": "در انتظار",
+      "processing": "در حال پردازش",
+      "completed": "تکمیل شده",
+      "failed": "ناموفق",
+      "cancelled": "لغو شده"
+    },
+    "date_format": "{{date, YYYY-MM-DD}}",
+    "time_format": "{{time, HH:mm}}",
+    "currency": {
+      "rial": "ریال",
+      "gold": "گرم"
+    }
   },
-  "notifications": {
-    "transactionConfirmed": "تایید تراکنش",
-    "transactionSuccess": "تراکنش شما با موفقیت انجام شد.",
-    "priceUpdate": "به‌روزرسانی قیمت",
-    "priceChanged": "قیمت طلا تغییر کرد.",
-    "minutesAgo": "{{minutes}} دقیقه پیش",
-    "hoursAgo": "{{hours}} ساعت پیش",
-    "viewAll": "مشاهده همه اعلان‌ها"
-  },
-  "user": {
-    "greeting": "کاربر ملی گلد",
-    "profile": "پروفایل",
-    "settings": "تنظیمات",
-    "account": "حساب کاربری"
-  },
-  "sidebar": {
-    "tradingReport": "گزارش معاملات",
-    "goldDelivery": "تحویل طلا",
-    "automaticTrading": "معاملات خودکار",
-    "referFriends": "معرفی دوستان",
-    "giftCard": "کارت هدیه",
-    "liveGoldPrice": "قیمت لحظه‌ای طلا",
-    "lastUpdate": "بروزرسانی",
-    "justNow": "چند لحظه پیش"
+  "errors": {
+    "not_found": "صفحه یافت نشد",
+    "unauthorized": "دسترسی غیرمجاز",
+    "session_expired": "نشست شما منقضی شده است",
+    "connection_error": "خطای اتصال",
+    "validation_error": "خطای اعتبارسنجی",
+    "server_error": "خطای سرور"
   }
 } 

@@ -1,126 +1,142 @@
 /**
- * Utility to check for default or insecure secrets on application startup
- * Will log warnings in development and throw errors in production
+ * Environment secrets validator
+ * 
+ * This utility checks that no default/example secrets are being used in production.
+ * It helps prevent security issues caused by deploying with example keys.
  */
 
-interface SecretCheck {
-  name: string;
-  value: string | undefined;
-  defaultPattern?: RegExp;
-  required: boolean;
-  minimumLength?: number;
-}
+// List of environment variables that should be checked
+const REQUIRED_ENV_VARS = [
+  'NEXT_PUBLIC_AUTH0_DOMAIN',
+  'NEXT_PUBLIC_AUTH0_CLIENT_ID',
+  'NEXT_PUBLIC_AUTH0_AUDIENCE',
+  'AUTH0_SECRET',
+  'AUTH0_BASE_URL',
+  'AUTH0_ISSUER_BASE_URL',
+  'API_URL',
+  'NEXT_PUBLIC_WEBSOCKET_URL',
+];
 
-/**
- * List of secrets to verify
- */
-const SECRETS_TO_CHECK: SecretCheck[] = [
-  {
-    name: 'NEXT_PUBLIC_AUTH0_DOMAIN',
-    value: process.env.NEXT_PUBLIC_AUTH0_DOMAIN,
-    defaultPattern: /your-domain\.auth0\.com/,
-    required: true,
-  },
-  {
-    name: 'NEXT_PUBLIC_AUTH0_CLIENT_ID',
-    value: process.env.NEXT_PUBLIC_AUTH0_CLIENT_ID,
-    defaultPattern: /your-client-id/,
-    required: true,
-  },
-  {
-    name: 'NEXT_PUBLIC_AUTH0_AUDIENCE',
-    value: process.env.NEXT_PUBLIC_AUTH0_AUDIENCE,
-    defaultPattern: /https:\/\/example\.com\/api/,
-    required: false,
-  },
-  {
-    name: 'NEXT_PUBLIC_API_URL',
-    value: process.env.NEXT_PUBLIC_API_URL,
-    required: true,
-  },
-  {
-    name: 'NEXTAUTH_SECRET',
-    value: process.env.NEXTAUTH_SECRET,
-    required: true,
-    minimumLength: 32,
-  },
-  {
-    name: 'NEXT_PUBLIC_ENCRYPTION_KEY',
-    value: process.env.NEXT_PUBLIC_ENCRYPTION_KEY,
-    defaultPattern: /default-key|change-me/,
-    required: true,
-    minimumLength: 32,
-  },
+// Default/example values that should not be used in production
+const FORBIDDEN_VALUES = [
+  'your-auth0-domain.auth0.com',
+  'your-client-id',
+  'your-audience',
+  'your-auth0-secret',
+  'http://localhost',
+  'https://your-auth0-domain.auth0.com',
+  'your-api-url',
+  'wss://example.com/ws',
 ];
 
 /**
- * Check if a secret value matches a default pattern or is too short
+ * Check if an environment variable is set and not using a default value
+ * @param name The environment variable name
+ * @returns true if the variable is valid, false otherwise
  */
-function isSecretInvalid(secret: SecretCheck): boolean {
-  if (!secret.value || secret.value.trim() === '') {
-    return secret.required;
+function checkEnvVar(name: string): boolean {
+  const value = process.env[name];
+  
+  // Check if the variable is set
+  if (!value) {
+    console.error(`Environment variable ${name} is not set`);
+    return false;
   }
-
-  if (secret.defaultPattern && secret.defaultPattern.test(secret.value)) {
-    return true;
+  
+  // Check if the variable is using a forbidden value
+  if (FORBIDDEN_VALUES.some(forbidden => value.includes(forbidden))) {
+    console.error(`Environment variable ${name} is using a default/example value`);
+    return false;
   }
-
-  if (secret.minimumLength && secret.value.length < secret.minimumLength) {
-    return true;
-  }
-
-  return false;
+  
+  return true;
 }
 
 /**
- * Verify all secrets are properly set
- * In production, will throw an error if any required secret is missing or invalid
- * In development, will only log warnings
+ * Check if we're in a production environment
+ * @returns true if in production, false otherwise
  */
-export function verifySecrets(): void {
-  const isProduction = process.env.NODE_ENV === 'production';
-  const invalidSecrets: string[] = [];
+function isProduction(): boolean {
+  const nodeEnv = process.env.NODE_ENV;
+  const vercelEnv = process.env.VERCEL_ENV;
   
-  for (const secret of SECRETS_TO_CHECK) {
-    if (isSecretInvalid(secret)) {
-      const issue = !secret.value 
-        ? 'missing'
-        : (secret.defaultPattern && secret.defaultPattern.test(secret.value))
-          ? 'using default value' 
-          : 'too short';
-          
-      const message = `Secret ${secret.name} is ${issue}`;
-      
-      if (isProduction && secret.required) {
-        invalidSecrets.push(message);
-      } else {
-        console.warn(`[Warning] ${message}`);
-      }
+  return (
+    nodeEnv === 'production' ||
+    vercelEnv === 'production'
+  );
+}
+
+/**
+ * Verify that all required environment variables are set and not using default values
+ * @param throwInProduction Whether to throw an error in production if validation fails
+ * @returns Object containing validation results
+ */
+export function verifySecrets(throwInProduction = true): {
+  valid: boolean;
+  missingVars: string[];
+  defaultVars: string[];
+} {
+  const missingVars: string[] = [];
+  const defaultVars: string[] = [];
+  
+  // Check each required environment variable
+  REQUIRED_ENV_VARS.forEach(name => {
+    const value = process.env[name];
+    
+    // Check if the variable is set
+    if (!value) {
+      missingVars.push(name);
+      return;
     }
+    
+    // Check if the variable is using a forbidden value
+    if (FORBIDDEN_VALUES.some(forbidden => value.includes(forbidden))) {
+      defaultVars.push(name);
+    }
+  });
+  
+  const valid = missingVars.length === 0 && defaultVars.length === 0;
+  
+  // If we're in production and validation failed, throw an error
+  if (isProduction() && !valid && throwInProduction) {
+    let errorMessage = 'Application is running in production with insecure configuration:\n';
+    
+    if (missingVars.length > 0) {
+      errorMessage += `- Missing environment variables: ${missingVars.join(', ')}\n`;
+    }
+    
+    if (defaultVars.length > 0) {
+      errorMessage += `- Default values detected: ${defaultVars.join(', ')}\n`;
+    }
+    
+    errorMessage += 'Please set proper values for these environment variables before deploying.';
+    
+    throw new Error(errorMessage);
   }
   
-  if (isProduction && invalidSecrets.length > 0) {
-    const errorMessage = 'Application startup failed due to insecure configuration:\n' + 
-      invalidSecrets.map(msg => `- ${msg}`).join('\n');
+  return { valid, missingVars, defaultVars };
+}
+
+/**
+ * Check environment variables and log warnings
+ * This is a friendlier version that doesn't throw errors
+ */
+export function checkEnvironment(): void {
+  const { valid, missingVars, defaultVars } = verifySecrets(false);
+  
+  if (!valid) {
+    console.warn('⚠️ Environment configuration issues detected:');
     
-    // Log to console for server logs
-    console.error('\x1b[31m%s\x1b[0m', errorMessage);
+    if (missingVars.length > 0) {
+      console.warn(`Missing environment variables: ${missingVars.join(', ')}`);
+    }
     
-    // In a server environment, throw to prevent startup
-    if (typeof window === 'undefined') {
-      throw new Error(errorMessage);
-    } else {
-      // In browser, we can't block startup but should display an error
-      setTimeout(() => {
-        document.body.innerHTML = `
-          <div style="font-family: system-ui; padding: 2rem; max-width: 800px; margin: 0 auto;">
-            <h1 style="color: #e11d48;">Critical Security Configuration Error</h1>
-            <p>The application has detected insecure configuration settings in production.</p>
-            <p>Please contact the system administrator.</p>
-            <pre style="background: #f1f5f9; padding: 1rem; border-radius: 0.5rem; overflow: auto; margin-top: 1rem;">${errorMessage}</pre>
-          </div>
-        `;
-      }, 100);
+    if (defaultVars.length > 0) {
+      console.warn(`Default values detected: ${defaultVars.join(', ')}`);
+    }
+    
+    if (isProduction()) {
+      console.error('⛔ These issues should be fixed before deploying to production!');
     }
   }
 }

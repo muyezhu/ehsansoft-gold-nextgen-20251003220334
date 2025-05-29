@@ -1,0 +1,214 @@
+{
+  "dashboard": {
+    "title": "Admin Dashboard",
+    "summary": "System Overview",
+    "totalUsers": "Total Users",
+    "activeUsers": "Active Users",
+    "pendingKyc": "Pending KYC",
+    "pendingWithdrawals": "Pending Withdrawals",
+    "todayRevenue": "Today's Revenue",
+    "monthlyRevenue": "Monthly Revenue",
+    "status": {
+      "approved": "Approved",
+      "pending": "Pending",
+      "rejected": "Rejected",
+      "processing": "Processing",
+      "completed": "Completed",
+      "failed": "Failed"
+    }
+  },
+  "users": {
+    "title": "User Management",
+    "list": "User List",
+    "search": "Search users...",
+    "filter": "Filter",
+    "create": "Create User",
+    "edit": "Edit User",
+    "delete": "Delete User",
+    "view": "View User",
+    "export": "Export Users",
+    "import": "Import Users",
+    "fields": {
+      "id": "ID",
+      "name": "Name",
+      "email": "Email",
+      "phone": "Phone",
+      "status": "Status",
+      "role": "Role",
+      "createdAt": "Created At",
+      "updatedAt": "Updated At",
+      "lastLogin": "Last Login",
+      "verified": "Verified",
+      "kycStatus": "KYC Status"
+    },
+    "status": {
+      "active": "Active",
+      "inactive": "Inactive",
+      "suspended": "Suspended",
+      "banned": "Banned"
+    },
+    "roles": {
+      "admin": "Admin",
+      "user": "User",
+      "manager": "Manager",
+      "support": "Support"
+    }
+  },
+  "kyc": {
+    "title": "KYC Management",
+    "pending": "Pending Verification",
+    "approved": "Approved",
+    "rejected": "Rejected",
+    "verify": "Verify",
+    "reject": "Reject",
+    "viewDocuments": "View Documents",
+    "requestAdditional": "Request Additional Info",
+    "fields": {
+      "id": "ID",
+      "user": "User",
+      "documentType": "Document Type",
+      "documentNumber": "Document Number",
+      "submittedAt": "Submitted At",
+      "status": "Status",
+      "reviewer": "Reviewer",
+      "reviewedAt": "Reviewed At",
+      "notes": "Notes"
+    },
+    "documentTypes": {
+      "idCard": "ID Card",
+      "passport": "Passport",
+      "drivingLicense": "Driving License",
+      "residencePermit": "Residence Permit",
+      "utility": "Utility Bill",
+      "bankStatement": "Bank Statement"
+    }
+  },
+  "appeals": {
+    "title": "Appeals Management",
+    "list": "Appeals List",
+    "search": "Search appeals...",
+    "filter": "Filter",
+    "open": "Open",
+    "inProgress": "In Progress",
+    "resolved": "Resolved",
+    "rejected": "Rejected",
+    "details": "Appeal Details",
+    "respond": "Respond",
+    "close": "Close Appeal",
+    "fields": {
+      "id": "ID",
+      "user": "User",
+      "type": "Type",
+      "subject": "Subject",
+      "description": "Description",
+      "status": "Status",
+      "priority": "Priority",
+      "createdAt": "Created At",
+      "updatedAt": "Updated At",
+      "assignedTo": "Assigned To",
+      "resolution": "Resolution"
+    },
+    "types": {
+      "account": "Account Issue",
+      "payment": "Payment Issue",
+      "kyc": "KYC Issue",
+      "withdrawal": "Withdrawal Issue",
+      "deposit": "Deposit Issue",
+      "technical": "Technical Issue",
+      "other": "Other"
+    },
+    "priority": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "critical": "Critical"
+    }
+  },
+  "transactions": {
+    "title": "Transactions",
+    "list": "Transaction List",
+    "search": "Search transactions...",
+    "filter": "Filter",
+    "export": "Export",
+    "details": "Transaction Details",
+    "fields": {
+      "id": "ID",
+      "user": "User",
+      "type": "Type",
+      "amount": "Amount",
+      "currency": "Currency",
+      "status": "Status",
+      "createdAt": "Created At",
+      "completedAt": "Completed At",
+      "reference": "Reference",
+      "notes": "Notes"
+    },
+    "types": {
+      "deposit": "Deposit",
+      "withdrawal": "Withdrawal",
+      "purchase": "Purchase",
+      "sale": "Sale",
+      "transfer": "Transfer",
+      "fee": "Fee",
+      "refund": "Refund"
+    }
+  },
+  "settings": {
+    "title": "System Settings",
+    "general": "General Settings",
+    "security": "Security Settings",
+    "notifications": "Notification Settings",
+    "fees": "Fee Settings",
+    "integrations": "Integrations",
+    "save": "Save Changes",
+    "reset": "Reset to Default",
+    "fields": {
+      "siteName": "Site Name",
+      "contactEmail": "Contact Email",
+      "supportPhone": "Support Phone",
+      "maintenanceMode": "Maintenance Mode",
+      "registrationsEnabled": "Registrations Enabled",
+      "kycRequired": "KYC Required",
+      "minimumWithdrawal": "Minimum Withdrawal",
+      "withdrawalFee": "Withdrawal Fee",
+      "purchaseFee": "Purchase Fee",
+      "saleFee": "Sale Fee"
+    }
+  },
+  "reports": {
+    "title": "Reports",
+    "users": "User Reports",
+    "transactions": "Transaction Reports",
+    "revenue": "Revenue Reports",
+    "activity": "Activity Reports",
+    "generate": "Generate Report",
+    "export": "Export Report",
+    "timeframes": {
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "thisWeek": "This Week",
+      "lastWeek": "Last Week",
+      "thisMonth": "This Month",
+      "lastMonth": "Last Month",
+      "thisYear": "This Year",
+      "custom": "Custom Range"
+    }
+  },
+  "audit": {
+    "title": "Audit Logs",
+    "list": "Activity Log",
+    "search": "Search logs...",
+    "filter": "Filter",
+    "export": "Export Logs",
+    "fields": {
+      "id": "ID",
+      "user": "User",
+      "action": "Action",
+      "resource": "Resource",
+      "details": "Details",
+      "ip": "IP Address",
+      "timestamp": "Timestamp",
+      "status": "Status"
+    }
+  }
+} 

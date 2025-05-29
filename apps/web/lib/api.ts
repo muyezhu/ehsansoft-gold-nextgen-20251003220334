@@ -13,6 +13,31 @@ export const api = axios.create({
   },
 });
 
+/**
+ * Function to setup API auth interceptors
+ * This should be called once during app initialization
+ * It will automatically attach Auth0 tokens to requests
+ */
+export const setupApiAuthInterceptors = async (getToken: () => Promise<string>) => {
+  // Request interceptor to add token to requests
+  api.interceptors.request.use(async (config) => {
+    try {
+      // Get the access token from Auth0
+      const token = await getToken();
+      
+      // Add the token to the Authorization header
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+    } catch (error) {
+      console.error('Error getting access token for API request:', error);
+      // Continue without token - the API will reject if it needs auth
+    }
+    
+    return config;
+  });
+};
+
 // Types for API responses
 export interface ApiError {
   status: number;
@@ -24,22 +49,11 @@ export interface ApiError {
 export const apiEndpoints = {
   // Auth endpoints
   auth: {
-    login: (data: { redirect_uri: string }) => 
-      api.post('/auth/login', data),
-    exchangeToken: (data: { code: string; state: string; code_verifier: string; redirect_uri: string }) => 
-      api.post('/auth/token', data),
-    refreshToken: (data: { refresh_token: string }) => 
-      api.post('/auth/refresh', data),
+    // Most auth endpoints are now handled by Auth0 directly
     getUser: () => 
       api.get('/auth/user'),
-    logout: (redirectUri?: string) => 
-      api.get(`/auth/logout${redirectUri ? `?redirect_uri=${encodeURIComponent(redirectUri)}` : ''}`),
     getMfaStatus: () => 
       api.get('/auth/mfa/status'),
-    enrollMfa: () => 
-      api.post('/auth/mfa/enroll'),
-    deleteMfaEnrollment: (enrollmentId: string) => 
-      api.delete(`/auth/mfa/enrollment/${enrollmentId}`),
   },
   
   // Wallet endpoints

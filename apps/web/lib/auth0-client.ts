@@ -1,22 +1,23 @@
-import { Auth0Client } from "@auth0/nextjs-auth0/server";
+import { getSession, handleAuth, handleCallback, handleLogin, handleLogout } from "@auth0/nextjs-auth0";
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-// Create Auth0 client for Edge runtime
-export const auth0Client = new Auth0Client();
-
+// Auth0 client for edge runtime
 export const auth0 = {
-  // Middleware function to handle authentication
-  middleware: async (request: NextRequest) => {
-    return await auth0Client.middleware(request);
-  },
-  
   // Get the current session
   getSession: async (req?: NextRequest) => {
     if (req) {
-      return await auth0Client.getSession(req);
+      return await getSession(req);
     }
-    return await auth0Client.getSession();
+    return await getSession();
+  },
+  
+  // Auth handlers for API routes
+  handlers: {
+    login: handleLogin,
+    logout: handleLogout,
+    callback: handleCallback,
+    auth: handleAuth
   },
   
   // Configuration values (for reference)

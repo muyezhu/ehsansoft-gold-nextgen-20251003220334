@@ -1,99 +1,152 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { createContext, useContext, useState, useRef, useCallback } from 'react';
 
 /**
  * Message types for different announcement priorities
  */
-type AnnouncementType = "polite" | "assertive";
+type AnnouncementPolitenessSetting = 'polite' | 'assertive' | 'off';
 
 /**
  * Interface for the LiveAnnouncer message
  */
 export interface Announcement {
   message: string;
-  type?: AnnouncementType;
+  type?: AnnouncementPolitenessSetting;
   timeout?: number;
   key?: string;
 }
 
-/**
- * Context for the LiveAnnouncer to be used across the application
- */
-export const LiveAnnouncerContext = React.createContext<{
-  announce: (message: string, type?: AnnouncementType, timeout?: number) => void;
-}>({
+interface LiveAnnouncerContextType {
+  /**
+   * Announce a message to screen readers
+   * @param message - The message to announce
+   * @param politeness - The politeness level (default: 'polite')
+   */
+  announce: (message: string, politeness?: AnnouncementPolitenessSetting) => void;
+  
+  /**
+   * Clear all announcements
+   */
+  clear: () => void;
+}
+
+// Create context with default values
+const LiveAnnouncerContext = createContext<LiveAnnouncerContextType>({
   announce: () => {},
+  clear: () => {},
 });
 
 /**
- * Hook to use the LiveAnnouncer in components
+ * Hook to use the live announcer
+ * @example const { announce } = useLiveAnnouncer();
+ * announce('New message received');
  */
 export function useLiveAnnouncer() {
-  return React.useContext(LiveAnnouncerContext);
+  return useContext(LiveAnnouncerContext);
+}
+
+interface LiveAnnouncerProps {
+  children: React.ReactNode;
 }
 
 /**
- * LiveAnnouncer component - announces content changes to screen readers
+ * LiveAnnouncer component
  * 
- * This component provides a way to announce dynamic changes to screen
- * reader users. It ensures that content updates are communicated properly
- * without interrupting the user's workflow.
+ * This component provides a way to make announcements to screen readers
+ * using ARIA live regions. It's useful for announcing dynamic content
+ * changes, form submissions, errors, and other important updates.
+ * 
+ * Usage:
+ * 1. Wrap your app with the LiveAnnouncer component
+ * 2. Use the useLiveAnnouncer hook to access the announce function
+ * 
+ * Example:
+ * ```
+ * const { announce } = useLiveAnnouncer();
+ * announce('Form submitted successfully', 'polite');
+ * ```
  */
-export function LiveAnnouncer({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+export function LiveAnnouncer({ children }: LiveAnnouncerProps) {
+  const [politeMessage, setPoliteMessage] = useState('');
+  const [assertiveMessage, setAssertiveMessage] = useState('');
+  const politeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const assertiveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   
-  const announce = (
-    message: string, 
-    type: AnnouncementType = "polite", 
-    timeout: number = 5000
-  ) => {
-    // Create a unique key for this announcement
-    const key = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+  // Clear announcements after they've been read
+  const clearAnnouncements = useCallback(() => {
+    setPoliteMessage('');
+    setAssertiveMessage('');
+  }, []);
+  
+  // Announce a message with the specified politeness
+  const announce = useCallback((message: string, politeness: AnnouncementPolitenessSetting = 'polite') => {
+    if (politeness === 'off' || !message) return;
     
-    // Add the announcement to the queue
-    setAnnouncements((prevAnnouncements) => [
-      ...prevAnnouncements,
-      { message, type, timeout, key },
-    ]);
+    // Clear any existing timeouts
+    if (politeTimeoutRef.current) {
+      clearTimeout(politeTimeoutRef.current);
+      politeTimeoutRef.current = null;
+    }
     
-    // Remove the announcement after the timeout
-    setTimeout(() => {
-      setAnnouncements((prevAnnouncements) =>
-        prevAnnouncements.filter((a) => a.key !== key)
-      );
-    }, timeout);
-  };
-
+    if (assertiveTimeoutRef.current) {
+      clearTimeout(assertiveTimeoutRef.current);
+      assertiveTimeoutRef.current = null;
+    }
+    
+    // Set the message based on politeness level
+    if (politeness === 'polite') {
+      setPoliteMessage(message);
+      
+      // Clear the message after a delay
+      politeTimeoutRef.current = setTimeout(() => {
+        setPoliteMessage('');
+        politeTimeoutRef.current = null;
+      }, 5000);
+    } else {
+      setAssertiveMessage(message);
+      
+      // Clear the message after a delay
+      assertiveTimeoutRef.current = setTimeout(() => {
+        setAssertiveMessage('');
+        assertiveTimeoutRef.current = null;
+      }, 3000);
+    }
+  }, []);
+  
+  // Clean up timeouts on unmount
+  React.useEffect(() => {
+    return () => {
+      if (politeTimeoutRef.current) {
+        clearTimeout(politeTimeoutRef.current);
+      }
+      if (assertiveTimeoutRef.current) {
+        clearTimeout(assertiveTimeoutRef.current);
+      }
+    };
+  }, []);
+  
   return (
-    <LiveAnnouncerContext.Provider value={{ announce }}>
+    <LiveAnnouncerContext.Provider value={{ announce, clear: clearAnnouncements }}>
       {children}
-      {/* Visually hidden announcement regions */}
-      <div 
-        aria-live="polite" 
-        aria-atomic="true" 
+      
+      {/* Live regions */}
+      <div
+        aria-live="polite"
+        aria-atomic="true"
         className="sr-only"
+        data-live-announcer="polite"
       >
-        {announcements
-          .filter((a) => a.type === "polite")
-          .map((a) => (
-            <div key={a.key}>{a.message}</div>
-          ))}
+        {politeMessage}
       </div>
-      <div 
-        aria-live="assertive" 
-        aria-atomic="true" 
+      
+      <div
+        aria-live="assertive"
+        aria-atomic="true"
         className="sr-only"
+        data-live-announcer="assertive"
       >
-        {announcements
-          .filter((a) => a.type === "assertive")
-          .map((a) => (
-            <div key={a.key}>{a.message}</div>
-          ))}
+        {assertiveMessage}
       </div>
     </LiveAnnouncerContext.Provider>
   );

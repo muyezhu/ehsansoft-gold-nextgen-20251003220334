@@ -1,0 +1,214 @@
+{
+  "dashboard": {
+    "title": "پنل مدیریت",
+    "summary": "نمای کلی سیستم",
+    "totalUsers": "تعداد کل کاربران",
+    "activeUsers": "کاربران فعال",
+    "pendingKyc": "احراز هویت در انتظار",
+    "pendingWithdrawals": "برداشت‌های در انتظار",
+    "todayRevenue": "درآمد امروز",
+    "monthlyRevenue": "درآمد ماهانه",
+    "status": {
+      "approved": "تایید شده",
+      "pending": "در انتظار",
+      "rejected": "رد شده",
+      "processing": "در حال پردازش",
+      "completed": "تکمیل شده",
+      "failed": "ناموفق"
+    }
+  },
+  "users": {
+    "title": "مدیریت کاربران",
+    "list": "لیست کاربران",
+    "search": "جستجوی کاربران...",
+    "filter": "فیلتر",
+    "create": "ایجاد کاربر جدید",
+    "edit": "ویرایش کاربر",
+    "delete": "حذف کاربر",
+    "view": "مشاهده کاربر",
+    "export": "خروجی کاربران",
+    "import": "ورودی کاربران",
+    "fields": {
+      "id": "شناسه",
+      "name": "نام",
+      "email": "ایمیل",
+      "phone": "تلفن",
+      "status": "وضعیت",
+      "role": "نقش",
+      "createdAt": "تاریخ ایجاد",
+      "updatedAt": "تاریخ بروزرسانی",
+      "lastLogin": "آخرین ورود",
+      "verified": "تایید شده",
+      "kycStatus": "وضعیت احراز هویت"
+    },
+    "status": {
+      "active": "فعال",
+      "inactive": "غیرفعال",
+      "suspended": "تعلیق شده",
+      "banned": "مسدود شده"
+    },
+    "roles": {
+      "admin": "مدیر",
+      "user": "کاربر",
+      "manager": "مدیر بخش",
+      "support": "پشتیبانی"
+    }
+  },
+  "kyc": {
+    "title": "مدیریت احراز هویت",
+    "pending": "در انتظار تایید",
+    "approved": "تایید شده",
+    "rejected": "رد شده",
+    "verify": "تایید",
+    "reject": "رد",
+    "viewDocuments": "مشاهده مدارک",
+    "requestAdditional": "درخواست اطلاعات بیشتر",
+    "fields": {
+      "id": "شناسه",
+      "user": "کاربر",
+      "documentType": "نوع مدرک",
+      "documentNumber": "شماره مدرک",
+      "submittedAt": "تاریخ ارسال",
+      "status": "وضعیت",
+      "reviewer": "بررسی کننده",
+      "reviewedAt": "تاریخ بررسی",
+      "notes": "یادداشت‌ها"
+    },
+    "documentTypes": {
+      "idCard": "کارت ملی",
+      "passport": "پاسپورت",
+      "drivingLicense": "گواهینامه رانندگی",
+      "residencePermit": "اجازه اقامت",
+      "utility": "قبض خدمات",
+      "bankStatement": "صورتحساب بانکی"
+    }
+  },
+  "appeals": {
+    "title": "مدیریت درخواست‌های بررسی",
+    "list": "لیست درخواست‌ها",
+    "search": "جستجوی درخواست‌ها...",
+    "filter": "فیلتر",
+    "open": "باز",
+    "inProgress": "در حال بررسی",
+    "resolved": "حل شده",
+    "rejected": "رد شده",
+    "details": "جزئیات درخواست",
+    "respond": "پاسخ",
+    "close": "بستن درخواست",
+    "fields": {
+      "id": "شناسه",
+      "user": "کاربر",
+      "type": "نوع",
+      "subject": "موضوع",
+      "description": "توضیحات",
+      "status": "وضعیت",
+      "priority": "اولویت",
+      "createdAt": "تاریخ ایجاد",
+      "updatedAt": "تاریخ بروزرسانی",
+      "assignedTo": "محول شده به",
+      "resolution": "راه حل"
+    },
+    "types": {
+      "account": "مشکل حساب کاربری",
+      "payment": "مشکل پرداخت",
+      "kyc": "مشکل احراز هویت",
+      "withdrawal": "مشکل برداشت",
+      "deposit": "مشکل واریز",
+      "technical": "مشکل فنی",
+      "other": "سایر"
+    },
+    "priority": {
+      "low": "کم",
+      "medium": "متوسط",
+      "high": "زیاد",
+      "critical": "بحرانی"
+    }
+  },
+  "transactions": {
+    "title": "تراکنش‌ها",
+    "list": "لیست تراکنش‌ها",
+    "search": "جستجوی تراکنش‌ها...",
+    "filter": "فیلتر",
+    "export": "خروجی",
+    "details": "جزئیات تراکنش",
+    "fields": {
+      "id": "شناسه",
+      "user": "کاربر",
+      "type": "نوع",
+      "amount": "مبلغ",
+      "currency": "ارز",
+      "status": "وضعیت",
+      "createdAt": "تاریخ ایجاد",
+      "completedAt": "تاریخ تکمیل",
+      "reference": "شناسه مرجع",
+      "notes": "یادداشت‌ها"
+    },
+    "types": {
+      "deposit": "واریز",
+      "withdrawal": "برداشت",
+      "purchase": "خرید",
+      "sale": "فروش",
+      "transfer": "انتقال",
+      "fee": "کارمزد",
+      "refund": "بازپرداخت"
+    }
+  },
+  "settings": {
+    "title": "تنظیمات سیستم",
+    "general": "تنظیمات عمومی",
+    "security": "تنظیمات امنیتی",
+    "notifications": "تنظیمات اعلان‌ها",
+    "fees": "تنظیمات کارمزدها",
+    "integrations": "ادغام‌ها",
+    "save": "ذخیره تغییرات",
+    "reset": "بازنشانی به پیش‌فرض",
+    "fields": {
+      "siteName": "نام سایت",
+      "contactEmail": "ایمیل تماس",
+      "supportPhone": "تلفن پشتیبانی",
+      "maintenanceMode": "حالت تعمیر و نگهداری",
+      "registrationsEnabled": "ثبت‌نام فعال",
+      "kycRequired": "احراز هویت اجباری",
+      "minimumWithdrawal": "حداقل برداشت",
+      "withdrawalFee": "کارمزد برداشت",
+      "purchaseFee": "کارمزد خرید",
+      "saleFee": "کارمزد فروش"
+    }
+  },
+  "reports": {
+    "title": "گزارش‌ها",
+    "users": "گزارش کاربران",
+    "transactions": "گزارش تراکنش‌ها",
+    "revenue": "گزارش درآمد",
+    "activity": "گزارش فعالیت‌ها",
+    "generate": "ایجاد گزارش",
+    "export": "خروجی گزارش",
+    "timeframes": {
+      "today": "امروز",
+      "yesterday": "دیروز",
+      "thisWeek": "این هفته",
+      "lastWeek": "هفته گذشته",
+      "thisMonth": "این ماه",
+      "lastMonth": "ماه گذشته",
+      "thisYear": "امسال",
+      "custom": "بازه زمانی دلخواه"
+    }
+  },
+  "audit": {
+    "title": "گزارش‌های ممیزی",
+    "list": "گزارش فعالیت‌ها",
+    "search": "جستجوی گزارش‌ها...",
+    "filter": "فیلتر",
+    "export": "خروجی گزارش‌ها",
+    "fields": {
+      "id": "شناسه",
+      "user": "کاربر",
+      "action": "عملیات",
+      "resource": "منبع",
+      "details": "جزئیات",
+      "ip": "آدرس IP",
+      "timestamp": "زمان",
+      "status": "وضعیت"
+    }
+  }
+} 

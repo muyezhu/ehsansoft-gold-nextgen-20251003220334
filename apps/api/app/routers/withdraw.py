@@ -11,10 +11,11 @@ import uuid
 from datetime import datetime
 from typing import Optional
 from decimal import Decimal
+import decimal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Header, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, validator, condecimal
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
@@ -29,6 +30,15 @@ from app.services.auth import get_current_user
 from app.models.audit import AuditLog, AuditActionType
 from app.services.ledger import post_entry, AccountType
 from app.dependencies.authenticated_user import require_verified_email_and_mfa, CurrentUser, SecureUser
+from app.validation.validators import (
+    validate_amount, 
+    validate_withdrawal_destination,
+    validate_bank_account,
+    validate_bank_card,
+    validate_sheba,
+    sanitize_input
+)
+from app.validation.base import APIError, ErrorCode
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -50,18 +60,33 @@ MAX_WITHDRAWAL_FEE = 50000  # 50,000 IRT maximum fee
 # Redis queue name
 WITHDRAWAL_QUEUE = "withdrawals:pending"
 
-# Pydantic models
+# Pydantic models with enhanced validation
 class WithdrawRequest(BaseModel):
     """Request for withdrawing funds."""
     currency: CurrencyType
-    amount: Decimal = Field(..., gt=0, description="Amount to withdraw")
-    destination_address: str = Field(..., description="Bank account or crypto address for withdrawal")
-    note: Optional[str] = Field(None, description="Additional notes for the withdrawal")
+    amount: condecimal(ge=10000, decimal_places=0) = Field(..., description="Amount to withdraw (min 10,000)")
+    destination_address: str = Field(..., min_length=8, max_length=50, description="Bank account or crypto address for withdrawal")
+    destination_type: str = Field("bank_account", description="Type of destination (bank_account, card, sheba)")
+    note: Optional[str] = Field(None, max_length=500, description="Additional notes for the withdrawal")
     
     @validator('amount')
     def amount_must_be_positive(cls, v):
         if v <= 0:
             raise ValueError('Amount must be greater than 0')
+        return v
+    
+    @validator('destination_address')
+    def validate_destination(cls, v, values):
+        # This is a basic check - the full validation happens in the endpoint
+        # to provide better error messages
+        if not v or len(v.strip()) < 8:
+            raise ValueError('Destination address is too short')
+        return v
+    
+    @validator('note')
+    def sanitize_note(cls, v):
+        if v:
+            return sanitize_input(v, max_length=500)
         return v
 
 class WithdrawResponse(BaseModel):
@@ -73,6 +98,8 @@ class WithdrawResponse(BaseModel):
     net_amount: Decimal
     status: str
     estimated_completion_time: str
+    destination_address: str
+    destination_type: str
 
 def calculate_withdrawal_fee(amount: Decimal) -> Decimal:
     """
@@ -154,27 +181,63 @@ async def log_audit(db: AsyncSession, user_id: int, action: AuditActionType,
 async def create_withdrawal(
     withdraw_request: WithdrawRequest,
     current_user: CurrentUser,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    background_tasks: BackgroundTasks = None
 ):
     """
     Create a withdrawal request from a user's wallet.
     
     The funds will be immediately deducted from the user's wallet,
     and the withdrawal will be processed asynchronously.
+    
+    - **currency**: Currency code (e.g., IRT)
+    - **amount**: Amount to withdraw (minimum 10,000)
+    - **destination_address**: Bank account, card number, or SHEBA
+    - **destination_type**: Type of destination (bank_account, card, sheba)
+    - **note**: Optional notes for the withdrawal
     """
+    # Log the withdrawal attempt for security monitoring
+    logger.info(
+        f"Withdrawal attempt: {withdraw_request.amount} {withdraw_request.currency}", 
+        extra={
+            "user_id": current_user.id,
+            "ip": current_user.last_login_ip,
+            "amount": str(withdraw_request.amount),
+            "currency": withdraw_request.currency,
+            "destination_type": withdraw_request.destination_type,
+        }
+    )
+    
     # Check if the user has completed KYC for withdrawals
     if not current_user.has_completed_kyc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You must complete identity verification before withdrawing"
+            detail=APIError(
+                code=ErrorCode.FORBIDDEN,
+                message="You must complete identity verification before withdrawing"
+            ).dict()
         )
     
     # Check if within withdrawal limits
     if float(withdraw_request.amount) > current_user.withdrawal_limit:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Withdrawal exceeds your daily limit of {current_user.withdrawal_limit}"
+            detail=APIError(
+                code=ErrorCode.LIMIT_EXCEEDED,
+                message=f"Withdrawal exceeds your daily limit of {current_user.withdrawal_limit}"
+            ).dict()
         )
+    
+    # Validate destination address based on type
+    try:
+        validated_destination = validate_withdrawal_destination(
+            withdraw_request.currency,
+            withdraw_request.destination_address,
+            withdraw_request.destination_type
+        )
+    except HTTPException as e:
+        # Re-raise the exception from the validator
+        raise e
     
     # Find the wallet for this currency
     wallet_query = select(Wallet).where(
@@ -187,124 +250,144 @@ async def create_withdrawal(
     if not wallet:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"No wallet found for currency {withdraw_request.currency}"
+            detail=APIError(
+                code=ErrorCode.NOT_FOUND,
+                message=f"No wallet found for currency {withdraw_request.currency}"
+            ).dict()
         )
+    
+    # Validate amount
+    try:
+        validated_amount = validate_amount(
+            withdraw_request.amount,
+            min_value=Decimal("10000"), 
+            max_value=min(Decimal(str(wallet.balance)), Decimal("1000000000"))
+        )
+    except HTTPException as e:
+        # Re-raise the exception from the validator
+        raise e
     
     # Calculate withdrawal fee
-    fee = calculate_withdrawal_fee(withdraw_request.amount)
-    net_amount = withdraw_request.amount - fee
+    fee = calculate_withdrawal_fee(validated_amount)
+    net_amount = validated_amount - fee
     
     # Check if sufficient balance
-    if wallet.balance < float(withdraw_request.amount):
+    if wallet.balance < float(validated_amount):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Insufficient balance. You have {wallet.balance} {withdraw_request.currency}"
+            detail=APIError(
+                code=ErrorCode.INSUFFICIENT_FUNDS,
+                message=f"Insufficient balance. Available: {wallet.balance}, Required: {validated_amount}"
+            ).dict()
         )
     
-    # Generate transaction ID
+    # Generate a unique transaction ID
     transaction_id = str(uuid.uuid4())
     
-    # Deduct from wallet
-    wallet.balance -= float(withdraw_request.amount)
-    
-    # Create wallet transaction for the withdrawal
+    # Create a transaction record
     transaction = WalletTransaction(
         id=transaction_id,
         wallet_id=wallet.id,
-        user_id=str(current_user.id),
-        amount=float(withdraw_request.amount),
-        currency=withdraw_request.currency,
-        direction=TransactionDirection.OUT,
-        reference_id=transaction_id,
-        reference_type="withdrawal",
-        description=f"Withdrawal to {withdraw_request.destination_address}" + 
-                    (f": {withdraw_request.note}" if withdraw_request.note else ""),
-        balance_after=wallet.balance
+        user_id=current_user.id,
+        amount=float(validated_amount),
+        fee=float(fee),
+        direction=TransactionDirection.OUTGOING,
+        status="PENDING",
+        destination_address=validated_destination,
+        destination_type=withdraw_request.destination_type,
+        note=withdraw_request.note,
+        created_at=datetime.utcnow(),
     )
-    db.add(transaction)
     
-    # Create a fee transaction if fee is greater than 0
-    fee_transaction_id = None
+    # Deduct funds from wallet
+    wallet.balance -= float(validated_amount)
+    
+    # Post ledger entries
+    await post_entry(
+        db=db,
+        from_account=AccountType.USER_WALLET,
+        to_account=AccountType.WITHDRAWAL_PENDING,
+        amount=float(validated_amount),
+        currency=withdraw_request.currency,
+        reference_id=transaction_id,
+        description=f"Withdrawal request from user {current_user.id}"
+    )
+    
+    # Create a fee entry if fee is non-zero
     if fee > 0:
-        fee_transaction_id = str(uuid.uuid4())
-        fee_transaction = WalletTransaction(
-            id=fee_transaction_id,
-            wallet_id=wallet.id,
-            user_id=str(current_user.id),
-            amount=float(fee),
-            currency=withdraw_request.currency,
-            direction=TransactionDirection.OUT,
-            reference_id=transaction_id,
-            reference_type="withdrawal_fee",
-            description=f"Fee for withdrawal {transaction_id}",
-            balance_after=wallet.balance
-        )
-        db.add(fee_transaction)
-        
-        # Create ledger entries for the fee
         await post_entry(
             db=db,
-            transaction_id=fee_transaction_id,
-            from_account=AccountType.USER_WALLET,
-            to_account=AccountType.FEE_REVENUE,
+            from_account=AccountType.WITHDRAWAL_PENDING,
+            to_account=AccountType.PLATFORM_FEES,
             amount=float(fee),
             currency=withdraw_request.currency,
+            reference_id=transaction_id,
             description=f"Withdrawal fee for transaction {transaction_id}"
         )
     
-    # Create ledger entries for the withdrawal
-    await post_entry(
-        db=db,
-        transaction_id=transaction_id,
-        from_account=AccountType.USER_WALLET,
-        to_account=AccountType.WITHDRAWAL_PENDING,
-        amount=float(net_amount),
-        currency=withdraw_request.currency,
-        description=f"Withdrawal to {withdraw_request.destination_address}"
-    )
+    # Save transaction and wallet update
+    db.add(transaction)
+    db.add(wallet)
+    await db.commit()
+    await db.refresh(transaction)
     
-    # Log audit
+    # Create a notification
+    notification = Notification(
+        id=str(uuid.uuid4()),
+        user_id=current_user.id,
+        title="Withdrawal Request Received",
+        content=f"Your withdrawal request for {validated_amount} {withdraw_request.currency} has been received and is being processed.",
+        type="TRANSACTION",
+        read=False,
+        created_at=datetime.utcnow(),
+        metadata=json.dumps({
+            "transaction_id": transaction_id,
+            "amount": str(validated_amount),
+            "currency": withdraw_request.currency,
+            "fee": str(fee),
+        })
+    )
+    db.add(notification)
+    await db.commit()
+    
+    # Enqueue for processing
+    transaction_data = {
+        "id": transaction_id,
+        "user_id": current_user.id,
+        "amount": str(validated_amount),
+        "fee": str(fee),
+        "net_amount": str(net_amount),
+        "currency": withdraw_request.currency,
+        "destination_address": validated_destination,
+        "destination_type": withdraw_request.destination_type,
+        "created_at": transaction.created_at.isoformat(),
+    }
+    
+    # Use background task to avoid blocking the response
+    if background_tasks:
+        background_tasks.add_task(enqueue_in_redis, transaction_data)
+    else:
+        await enqueue_in_redis(transaction_data)
+    
+    # Log the audit entry
     await log_audit(
         db=db,
         user_id=current_user.id,
-        action=AuditActionType.WITHDRAWAL,
+        action=AuditActionType.CREATE,
         resource_type="withdrawal",
         resource_id=transaction_id,
-        description=f"Withdrawal of {withdraw_request.amount} {withdraw_request.currency} " + 
-                   f"to {withdraw_request.destination_address}"
+        description=f"Created withdrawal request for {validated_amount} {withdraw_request.currency}"
     )
     
-    # Prepare transaction data for queue
-    transaction_data = {
-        "id": transaction_id,
-        "user_id": str(current_user.id),
-        "amount": str(withdraw_request.amount),
-        "net_amount": str(net_amount),
-        "fee": str(fee),
-        "currency": str(withdraw_request.currency),
-        "destination_address": withdraw_request.destination_address,
-        "note": withdraw_request.note,
-        "created_at": datetime.utcnow().isoformat(),
-        "fee_transaction_id": fee_transaction_id
-    }
-    
-    # Enqueue transaction in Redis
-    enqueue_success = await enqueue_in_redis(transaction_data)
-    
-    # If enqueueing fails, log an error but still commit the transaction
-    if not enqueue_success:
-        logger.error(f"Failed to enqueue withdrawal {transaction_id} in Redis")
-    
-    await db.commit()
-    
-    # Return response
+    # Return the response
     return WithdrawResponse(
         transaction_id=transaction_id,
         currency=withdraw_request.currency,
-        amount=withdraw_request.amount,
+        amount=validated_amount,
         fee=fee,
         net_amount=net_amount,
-        status="pending",
-        estimated_completion_time="1-2 business days" if withdraw_request.currency == CurrencyType.IRT 
-                               else "10-30 minutes"
+        status="PENDING",
+        estimated_completion_time="Within 24 hours",
+        destination_address=validated_destination,
+        destination_type=withdraw_request.destination_type
     ) 

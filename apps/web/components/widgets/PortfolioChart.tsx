@@ -11,60 +11,22 @@ interface PortfolioChartWidgetProps {
   widget: WidgetConfig;
 }
 
-// Mock portfolio history data generation
-const generatePortfolioHistory = (days: number) => {
-  const data = [];
-  const today = new Date();
-  
-  // Base values
-  let baseValue = 120000000; // 120 million Toman
-  let goldValue = baseValue * 0.7; // 70% gold
-  let fiatValue = baseValue * 0.3; // 30% cash
-  let cryptoValue = days > 60 ? baseValue * 0.1 : 0; // Only include crypto for longer timeframes
-  
-  for (let i = days; i >= 0; i--) {
-    const date = new Date(today);
-    date.setDate(date.getDate() - i);
-    
-    // Add some random fluctuation
-    const fluctuation = Math.sin(i / 10) * 0.05 + (Math.random() * 0.04 - 0.02);
-    const dayFactor = 1 + fluctuation;
-    
-    // Update base values with daily fluctuation
-    baseValue *= dayFactor;
-    goldValue *= 1 + (fluctuation * 1.2); // Gold is more volatile
-    fiatValue *= 1 + (fluctuation * 0.3); // Cash is more stable
-    
-    if (cryptoValue > 0) {
-      cryptoValue *= 1 + (fluctuation * 2.5); // Crypto is much more volatile
-    }
-    
-    const entry: any = {
-      date: date.toLocaleDateString('fa-IR', { 
-        month: 'short', 
-        day: 'numeric'
-      }),
-      value: Math.round(baseValue),
-      gold: Math.round(goldValue),
-      fiat: Math.round(fiatValue)
-    };
-    
-    if (cryptoValue > 0) {
-      entry.crypto = Math.round(cryptoValue);
-    }
-    
-    data.push(entry);
-  }
-  
-  return data;
-};
+// Define the portfolio data types
+interface PortfolioDataPoint {
+  date: string;
+  value: number;
+  gold: number;
+  fiat: number;
+  crypto?: number;
+}
 
 export function PortfolioChartWidget({ widget }: PortfolioChartWidgetProps) {
   const [timeframe, setTimeframe] = useState<string>(widget.settings?.period || '1w');
-  const [data, setData] = useState<any[]>([]);
+  const [data, setData] = useState<PortfolioDataPoint[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [currentValue, setCurrentValue] = useState<number>(0);
   const [previousValue, setPreviousValue] = useState<number>(0);
+  const [error, setError] = useState<string | null>(null);
   
   // Optional WebSocket connection for real-time updates
   const { lastMessage } = useWebSocket('/api/ws/portfolio');
@@ -72,45 +34,32 @@ export function PortfolioChartWidget({ widget }: PortfolioChartWidgetProps) {
   useEffect(() => {
     async function fetchPortfolioHistory() {
       setLoading(true);
+      setError(null);
       
       try {
-        // In a real app, we would fetch this from an API
-        // const response = await fetch(`/api/user/portfolio/history?period=${timeframe}`);
-        // const data = await response.json();
+        // Fetch real data from API
+        const response = await fetch(`/api/user/portfolio/history?period=${timeframe}`);
         
-        // For now, just use mock data
-        let days = 7;
-        
-        switch(timeframe) {
-          case '1d':
-            days = 1;
-            break;
-          case '1w':
-            days = 7;
-            break;
-          case '1m':
-            days = 30;
-            break;
-          case '3m':
-            days = 90;
-            break;
-          case '1y':
-            days = 365;
-            break;
-          default:
-            days = 7;
+        if (!response.ok) {
+          throw new Error(`Error ${response.status}: ${response.statusText}`);
         }
         
-        const mockData = generatePortfolioHistory(days);
-        setData(mockData);
+        const result = await response.json();
+        
+        if (!result.data || !Array.isArray(result.data)) {
+          throw new Error('Invalid data format received from API');
+        }
+        
+        setData(result.data);
         
         // Set current and previous values
-        if (mockData.length > 0) {
-          setCurrentValue(mockData[mockData.length - 1].value);
-          setPreviousValue(mockData[0].value);
+        if (result.data.length > 0) {
+          setCurrentValue(result.data[result.data.length - 1].value);
+          setPreviousValue(result.data[0].value);
         }
       } catch (error) {
         console.error('Failed to fetch portfolio history:', error);
+        setError('Failed to load portfolio data. Please try again later.');
       } finally {
         setLoading(false);
       }
@@ -203,6 +152,10 @@ export function PortfolioChartWidget({ widget }: PortfolioChartWidgetProps) {
       {loading ? (
         <div className="h-[200px] w-full flex items-center justify-center">
           <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-primary"></div>
+        </div>
+      ) : error ? (
+        <div className="h-[200px] w-full flex items-center justify-center text-destructive text-sm">
+          {error}
         </div>
       ) : (
         <div className="h-[200px] w-full">

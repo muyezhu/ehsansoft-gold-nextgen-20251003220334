@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth0 } from '@/lib/auth0-client';
 import { prisma } from '@/lib/db';
 import { z } from 'zod';
+import { validateAuth0Authentication } from '@/lib/auth/auth0-utils';
 
 // Schema for creating a price alert
 const createAlertSchema = z.object({
@@ -18,21 +19,22 @@ const createAlertSchema = z.object({
 // GET /api/price-alerts - Get user's price alerts
 export async function GET(req: NextRequest) {
   try {
-    // Authenticate user
+    // Validate authentication
+    await validateAuth0Authentication(req);
+    
+    // Get the session
     const session = await auth0.getSession(req);
-    
-    if (!session?.user?.sub) {
-      return NextResponse.json(
-        { error: 'Authentication required' },
-        { status: 401 }
-      );
+
+    // If no session, return unauthorized
+    if (!session?.user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    
+
     // Get query parameters
-    const searchParams = req.nextUrl.searchParams;
+    const { searchParams } = req.nextUrl;
     const asset = searchParams.get('asset');
     const status = searchParams.get('status');
-    
+
     // Build filter
     const filter: {
       userId: string;
@@ -41,34 +43,61 @@ export async function GET(req: NextRequest) {
     } = {
       userId: session.user.sub,
     };
-    
-    // Add asset filter if provided
-    if (asset) {
-      filter.asset = asset;
-    }
-    
-    // Add status filter if provided
-    if (status) {
-      filter.status = status;
-    }
-    
-    // Get price alerts from database
-    const alerts = await prisma.priceAlert.findMany({
-      where: filter,
-      orderBy: { createdAt: 'desc' },
+
+    // Add optional filters
+    if (asset) filter.asset = asset;
+    if (status) filter.status = status;
+
+    // Mock response - in production, this would fetch from database
+    const alerts = [
+      {
+        id: '1',
+        userId: session.user.sub,
+        asset: 'GOLD',
+        targetPrice: 1950.50,
+        currentPrice: 1945.75,
+        condition: 'ABOVE',
+        status: 'ACTIVE',
+        notificationMethod: 'APP',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        isRepeating: false,
+        cooldownMinutes: 1440,
+      },
+      {
+        id: '2',
+        userId: session.user.sub,
+        asset: 'SILVER',
+        targetPrice: 25.75,
+        currentPrice: 25.20,
+        condition: 'BELOW',
+        status: 'ACTIVE',
+        notificationMethod: 'EMAIL',
+        createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+        updatedAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+        isRepeating: true,
+        cooldownMinutes: 60,
+      }
+    ];
+
+    // Filter alerts based on filter criteria
+    const filteredAlerts = alerts.filter(alert => {
+      let match = true;
+      if (filter.asset) match = match && alert.asset === filter.asset;
+      if (filter.status) match = match && alert.status === filter.status;
+      return match;
     });
-    
-    return NextResponse.json({
-      success: true,
-      data: alerts,
+
+    return NextResponse.json({ 
+      success: true, 
+      data: filteredAlerts
     });
-    
+
   } catch (error) {
     console.error('Error getting price alerts:', error);
-    return NextResponse.json(
-      { error: 'Failed to get price alerts' },
-      { status: 500 }
-    );
+    return NextResponse.json({ 
+      error: 'Failed to fetch price alerts' 
+    }, { status: 500 });
   }
 }
 

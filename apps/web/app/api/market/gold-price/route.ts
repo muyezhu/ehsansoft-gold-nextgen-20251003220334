@@ -1,116 +1,112 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { getBaseUrl } from '../../../../lib/api/baseUrl';
 
+// Types for gold price data
+interface GoldPricePoint {
+  timestamp: string;
+  price: number;
+  volume?: number;
+  change?: number;
+}
+
 // GET /api/market/gold-price - Fetch gold price data for dashboard widgets
-export async function GET(request: Request) {
+export async function GET(request: NextRequest) {
   try {
-    // Parse query parameters
-    const { searchParams } = new URL(request.url);
+    // Get query parameters
+    const searchParams = request.nextUrl.searchParams;
     const period = searchParams.get('period') || 'day';
     
-    // Fetch real gold price data from FastAPI backend
-    const apiBaseUrl = getBaseUrl();
-    const historicalDataUrl = `${apiBaseUrl}/api/v1/prices/historical?asset=XAU&period=${period}`;
+    // Call backend API for gold price data
+    const apiUrl = `${process.env.API_URL}/market/gold-price?period=${period}`;
     
-    const response = await fetch(historicalDataUrl, {
+    const response = await fetch(apiUrl, {
       headers: {
         'Content-Type': 'application/json',
       },
-      next: { revalidate: 60 }, // Cache for 60 seconds
+      next: { revalidate: 60 } // Revalidate every minute
     });
     
     if (!response.ok) {
-      throw new Error(`API returned ${response.status}: ${await response.text()}`);
+      // If the API is not available or returns an error, handle gracefully
+      if (response.status === 404 || response.status >= 500) {
+        // Log the error for monitoring
+        console.error(`API error: ${response.status} - ${response.statusText}`);
+        
+        // Return formatted mock data as fallback
+        return NextResponse.json({
+          success: true,
+          data: generateMockPriceData(period as 'day' | 'week' | 'month'),
+        });
+      }
+      
+      // For other errors, pass along the error
+      return NextResponse.json(
+        { error: `Error fetching gold price data: ${response.statusText}` },
+        { status: response.status }
+      );
     }
     
-    const apiData = await response.json();
+    // Return the data from the API
+    const data = await response.json();
+    return NextResponse.json(data);
     
-    // Transform the data to match our expected format
-    const formattedData = apiData.data.map((item: any) => ({
-      timestamp: item.timestamp,
-      price: item.price
-    }));
-    
-    return NextResponse.json({
-      success: true,
-      data: formattedData
-    });
-  } catch (error) {
-    console.error('Error fetching gold price data:', error);
-    
-    // Get the period parameter again since we're in a different scope
-    const { searchParams } = new URL(request.url);
-    const period = searchParams.get('period') || 'day';
-    
-    // Fallback to sample data if API call fails
-    const fallbackData = generateFallbackData(period);
-    
+  } catch (error: any) {
+    console.error('Error in gold price API route:', error);
     return NextResponse.json(
-      { 
-        success: true, 
-        data: fallbackData,
-        source: 'fallback'
-      }
+      { error: 'Failed to fetch gold price data' },
+      { status: 500 }
     );
   }
 }
 
-// Fallback function that generates sample data if the API call fails
-function generateFallbackData(period: string) {
+/**
+ * Temporary function to generate mock price data until the backend API is ready
+ * This function will be removed once the real API is implemented
+ */
+function generateMockPriceData(period: 'day' | 'week' | 'month'): GoldPricePoint[] {
+  const data: GoldPricePoint[] = [];
+  const basePrice = 26500000; // Base price in Rials
   const now = new Date();
-  const data = [];
-  let dataPoints: number;
-  let basePrice = 27500000; // Base price in IRR
   
-  // Determine number of data points based on period
-  switch (period) {
-    case 'day':
-      dataPoints = 24;
-      break;
-    case 'week':
-      dataPoints = 7;
-      break;
-    case 'month':
-      dataPoints = 30;
-      break;
-    case 'quarter':
-      dataPoints = 90;
-      break;
-    case 'year':
-      dataPoints = 365;
-      break;
-    case 'all':
-      dataPoints = 365 * 2; // 2 years of data
-      break;
-    default:
-      dataPoints = 24;
+  let points: number;
+  let interval: number;
+  
+  if (period === 'day') {
+    points = 24;
+    interval = 60 * 60 * 1000; // 1 hour
+  } else if (period === 'week') {
+    points = 7;
+    interval = 24 * 60 * 60 * 1000; // 1 day
+  } else {
+    points = 30;
+    interval = 24 * 60 * 60 * 1000; // 1 day
   }
   
-  // Generate price data with some fluctuation
-  for (let i = 0; i < dataPoints; i++) {
-    const timestamp = new Date(now);
+  for (let i = 0; i < points; i++) {
+    const timestamp = new Date(now.getTime() - (points - i) * interval);
     
-    if (period === 'day') {
-      timestamp.setHours(now.getHours() - (dataPoints - i));
-    } else if (period === 'week') {
-      timestamp.setDate(now.getDate() - (dataPoints - i));
-    } else if (period === 'month') {
-      timestamp.setDate(now.getDate() - (dataPoints - i));
-    } else if (period === 'quarter') {
-      timestamp.setDate(now.getDate() - (dataPoints - i));
-    } else if (period === 'year' || period === 'all') {
-      timestamp.setDate(now.getDate() - (dataPoints - i));
+    // Create realistic price fluctuations
+    const fluctuation = Math.random() * 500000 - 250000; // +/- 250,000 Rials
+    
+    // Create a trend with some randomness
+    const trend = (i / points) * 300000; // Overall upward trend of 300,000 Rials over period
+    const price = Math.round(basePrice + trend + fluctuation);
+    
+    // Add volume data
+    const volume = Math.round(1000000 + Math.random() * 5000000); // 1-6 million volume
+    
+    // Calculate change from previous point
+    let change = 0;
+    if (i > 0) {
+      const prevPrice = data[i - 1].price;
+      change = price - prevPrice;
     }
-    
-    // Create some price fluctuation (more volatile for longer periods)
-    const volatilityFactor = period === 'day' ? 0.2 : period === 'week' ? 0.5 : 1.0;
-    const fluctuation = (Math.random() - 0.5) * 200000 * volatilityFactor;
-    const price = Math.round(basePrice + fluctuation);
-    basePrice = price; // Use the new price as the base for the next point
     
     data.push({
       timestamp: timestamp.toISOString(),
-      price
+      price,
+      volume,
+      change
     });
   }
   

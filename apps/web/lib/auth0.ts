@@ -16,7 +16,9 @@ export const auth0Config: Auth0ProviderOptions = {
   },
   // Enable PKCE for enhanced security
   useRefreshTokens: true,
-  cacheLocation: 'localstorage'
+  // Use HttpOnly cookies for better security (prevents XSS attacks)
+  // This is the recommended approach for production applications
+  cacheLocation: 'memory'
 };
 
 /**

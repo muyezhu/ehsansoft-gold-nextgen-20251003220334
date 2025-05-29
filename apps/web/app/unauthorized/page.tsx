@@ -1,48 +1,99 @@
 "use client";
 
-import { useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useAuth0 } from '@/hooks/useAuth0';
 import { Button } from '@/components/ui/button';
-import { ShieldAlert } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertTriangle, ArrowLeft, LogOut } from 'lucide-react';
 
+/**
+ * Unauthorized page component shown when a user tries to access a page they don't have permission for
+ */
 export default function UnauthorizedPage() {
   const router = useRouter();
+  const { isAuthenticated, isLoading, logout, user } = useAuth0();
+  const [referrer, setReferrer] = useState<string>('');
   
-  // Redirect to login after 5 seconds
+  // Get the referrer URL
   useEffect(() => {
-    const timer = setTimeout(() => {
+    // Check if we have a referrer (the page they were trying to access)
+    const ref = typeof document !== 'undefined' ? document.referrer : '';
+    if (ref && !ref.includes('/unauthorized') && !ref.includes('/api/auth')) {
+      setReferrer(ref);
+    }
+  }, []);
+  
+  // Handle going back
+  const handleBack = () => {
+    if (referrer) {
+      window.location.href = referrer;
+    } else {
       router.push('/');
-    }, 5000);
-    
-    return () => clearTimeout(timer);
-  }, [router]);
+    }
+  };
+  
+  // Handle logout
+  const handleLogout = () => {
+    logout({ returnTo: window.location.origin });
+  };
   
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-background p-4">
-      <div className="max-w-md w-full space-y-8 text-center">
-        <div className="flex justify-center">
-          <div className="bg-destructive/10 p-3 rounded-full">
-            <ShieldAlert className="h-12 w-12 text-destructive" />
-          </div>
+    <div className="flex min-h-screen flex-col items-center justify-center bg-background p-4 text-center">
+      <div className="w-full max-w-md space-y-6 rounded-lg border border-border bg-card p-8 shadow-lg">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-warning/10">
+          <AlertTriangle className="h-8 w-8 text-warning" />
         </div>
         
-        <h1 className="text-3xl font-bold tracking-tight">دسترسی غیرمجاز</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Access Denied</h1>
+        
         <p className="text-muted-foreground">
-          شما مجوز دسترسی به این صفحه را ندارید. این صفحه فقط برای ادمین‌ها قابل دسترسی است.
+          {isAuthenticated 
+            ? "You don't have permission to access this page. Please contact your administrator if you believe this is a mistake."
+            : "You need to sign in to access this page."}
         </p>
         
-        <div className="pt-4 flex flex-col sm:flex-row gap-2 justify-center">
-          <Button onClick={() => router.push('/')} variant="default">
-            بازگشت به صفحه اصلی
+        <div className="flex flex-col gap-3 pt-4 sm:flex-row">
+          <Button
+            variant="outline"
+            className="flex-1 gap-2"
+            onClick={handleBack}
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Go Back
           </Button>
-          <Button onClick={() => router.push('/api/auth/login')} variant="outline">
-            ورود با حساب دیگر
-          </Button>
+          
+          {isAuthenticated ? (
+            <Button 
+              variant="destructive" 
+              className="flex-1 gap-2"
+              onClick={handleLogout}
+            >
+              <LogOut className="h-4 w-4" />
+              Sign Out
+            </Button>
+          ) : (
+            <Button 
+              variant="default" 
+              className="flex-1"
+              asChild
+            >
+              <Link href="/api/auth/login">Sign In</Link>
+            </Button>
+          )}
         </div>
         
-        <p className="text-sm text-muted-foreground pt-4">
-          به صورت خودکار در ۵ ثانیه به صفحه اصلی منتقل می‌شوید...
-        </p>
+        {isAuthenticated && user && (
+          <div className="mt-6 rounded-md bg-muted p-4 text-left text-sm">
+            <p className="font-medium">Current User:</p>
+            <p className="text-muted-foreground">{user.email}</p>
+            {user.roles && (
+              <p className="mt-2 font-medium">
+                Roles: <span className="text-muted-foreground">{Array.isArray(user.roles) ? user.roles.join(', ') : 'None'}</span>
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

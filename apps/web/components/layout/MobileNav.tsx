@@ -5,6 +5,9 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Menu, X, Home, Wallet, TrendingUp, Bell, User, Settings } from 'lucide-react';
 import { ThemeToggle } from '../ui/ThemeToggle';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { LanguageSwitcher } from '@/components/layout/LanguageSwitcher';
 
 interface MobileNavProps {
   className?: string;
@@ -41,44 +44,51 @@ export function MobileNav({ className = '' }: MobileNavProps) {
     { href: '/security', label: 'تنظیمات امنیتی', icon: Settings },
   ];
 
+  const toggleMenu = () => setIsOpen(!isOpen);
+  const closeMenu = () => setIsOpen(false);
+
+  const isActive = (path: string) => {
+    if (path === '/') {
+      return pathname === '/';
+    }
+    return pathname?.startsWith(path);
+  };
+
   return (
     <div className={`block lg:hidden ${className}`}>
-      {/* Mobile menu button */}
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        className="p-2 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-        aria-expanded={isOpen}
+      <Button
+        variant="ghost"
+        size="icon"
+        className="relative"
+        onClick={toggleMenu}
         aria-label="Toggle menu"
       >
-        <Menu className="h-6 w-6" />
-      </button>
+        {isOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+      </Button>
 
-      {/* Mobile menu overlay */}
       {isOpen && (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50">
-          <div className="fixed inset-y-0 right-0 w-full max-w-sm bg-background shadow-lg p-6 flex flex-col h-full">
-            {/* Header */}
-            <div className="flex items-center justify-between mb-8">
-              <Link
-                href="/"
-                className="text-2xl font-bold text-primary"
-                onClick={() => setIsOpen(false)}
-              >
-                ملی گلد
+        <div className="fixed inset-0 z-50 bg-background/95 backdrop-blur-sm">
+          <div className="container mx-auto px-4 py-6">
+            <div className="flex justify-between items-center mb-8">
+              <Link href="/" className="text-2xl font-bold" onClick={closeMenu}>
+                <span className="text-primary">ملی</span>
+                <span className="text-foreground">گلد</span>
               </Link>
-              <div className="flex items-center gap-4">
-                <ThemeToggle variant="icon" />
-                <button
-                  onClick={() => setIsOpen(false)}
-                  className="p-2 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                  aria-label="Close menu"
-                >
-                  <X className="h-6 w-6" />
-                </button>
-              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={closeMenu}
+                aria-label="Close menu"
+              >
+                <X className="h-5 w-5" />
+              </Button>
             </div>
 
-            {/* Navigation links */}
+            {/* Language Switcher */}
+            <div className="flex justify-end mb-4">
+              <LanguageSwitcher />
+            </div>
+
             <nav className="flex-1">
               <ul className="space-y-4">
                 {navItems.map((item) => {

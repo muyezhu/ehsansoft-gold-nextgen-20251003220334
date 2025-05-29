@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth0 } from './lib/auth0-client';
+import { getSession, withMiddlewareAuthRequired } from '@auth0/nextjs-auth0/edge';
 import { generateRequestId } from './lib/utils/requestId';
 import { locales, type AppLocale } from './i18n/config';
 import { rateLimit } from './middleware/rateLimit';
@@ -100,163 +100,236 @@ function getLocale(request: NextRequest): AppLocale {
   return (matchedLocale as AppLocale) || defaultLocale;
 }
 
-export async function middleware(request: NextRequest) {
-  try {
-    // Generate a request ID for tracing
-    const requestId = generateRequestId();
-    
-    // Check rate limits for API routes before any other processing
-    if (request.nextUrl.pathname.startsWith('/api/')) {
-      const rateLimitResponse = await rateLimit(request);
-      if (rateLimitResponse) {
-        // If rate limited, return the response with appropriate headers
-        return rateLimitResponse;
-      }
-    }
-    
-    // Use Auth0 middleware for authentication
-    const response = await auth0.middleware(request);
-    
-    // Get the user from the session
-    const session = await auth0.getSession(request);
-    const user = session?.user;
-    
-    // Get the current path
-    const path = request.nextUrl.pathname;
-    
-    // Enhanced admin route protection
-    if (path.startsWith('/admin') || path.startsWith('/api/admin')) {
-      // Check for presence of user first
-      if (!user) {
-        console.warn(`Unauthenticated admin access attempt: ${path}`, { 
-          requestId,
-          ip: request.ip || request.headers.get('x-forwarded-for') || 'unknown'
-        });
-        return NextResponse.redirect(new URL('/api/auth/login?returnTo=/admin', request.url));
-      }
-      
-      // Check if user has admin role
-      if (!isAdmin(user)) {
-        // Log detailed information about the unauthorized attempt
-        console.warn(`Unauthorized admin access attempt: ${path}`, { 
-          userId: user.sub || user.id,
-          email: user.email,
-          roles: user.roles || [],
-          requestId,
-          ip: request.ip || request.headers.get('x-forwarded-for') || 'unknown'
-        });
-        
-        // Redirect to unauthorized page
-        return NextResponse.redirect(new URL('/unauthorized', request.url));
-      }
-      
-      // Log successful admin access for audit purposes
-      console.info(`Admin access: ${path}`, {
-        userId: user.sub || user.id,
-        email: user.email,
-        requestId
-      });
-    }
-  
-    // List of routes that require verified email
-    const verificationRequiredRoutes = [
-      '/trading',
-      '/funds/deposit',
-      '/funds/withdraw',
-      '/automatic-buysell',
-      '/api/wallet/withdraw',
-      '/api/orders/create',
-      '/api/trading',
-    ];
-    
-    // Check if the current path requires verification
-    const requiresVerification = verificationRequiredRoutes.some(route => path.startsWith(route));
+// Admin-only paths that require admin access
+const ADMIN_PATHS = [
+  '/admin',
+  '/admin/',
+  '/api/admin'
+];
 
-    // If accessing a route that requires verification but user is not verified, redirect to verification page
-    if (requiresVerification && user && !isVerified(user)) {
-      console.warn(`Unverified user attempting to access: ${path}`, { 
-        userId: user.sub || user.id, 
-        email: user.email,
-        requestId
-      });
-      return NextResponse.redirect(new URL('/account/verify-email', request.url));
-    }
-    
-    // For API requests, add the request ID and user ID to the headers
-    if (path.startsWith('/api/')) {
-      const newResponse = NextResponse.next();
-      
-      // Add request ID for audit tracing
-      newResponse.headers.set('X-Request-ID', requestId);
-      
-      // Add user ID if available, for audit logging
-      if (user && (user.sub || user.id)) {
-        newResponse.headers.set('X-User-ID', user.sub || user.id);
-      }
-      
-      return newResponse;
-    }
-    
-    // Skip middleware for public files, static assets, etc.
-    if (
-      path.startsWith('/_next') ||
-      path.startsWith('/static') ||
-      path.includes('.') ||
-      path.startsWith('/favicon.ico')
-    ) {
-      return NextResponse.next();
-    }
+// Paths that require authentication
+const PROTECTED_PATHS = [
+  '/dashboard',
+  '/profile',
+  '/settings',
+  '/wallet',
+  '/trading',
+  '/account',
+  '/api/user',
+  '/api/wallet',
+  '/api/orders'
+];
 
-    // Check if pathname already has a locale
-    const pathnameHasLocale = locales.some(
-      locale => path.startsWith(`/${locale}/`) || path === `/${locale}`
-    );
+// Paths that should be excluded from authentication checks
+const PUBLIC_PATHS = [
+  '/',
+  '/auth',
+  '/api/auth',
+  '/login',
+  '/register',
+  '/api/public',
+  '/about-us',
+  '/contact-us',
+  '/faq',
+  '/_next',
+  '/images',
+  '/fonts',
+  '/favicon.ico',
+  '/robots.txt',
+  '/sitemap.xml'
+];
 
-    if (pathnameHasLocale) {
-      // If pathname has locale, allow it to pass through
-      return NextResponse.next();
-    }
-
-    // Get the preferred locale
-    const locale = getLocale(request);
-
-    // Rewrite the path to include the locale
-    return NextResponse.redirect(
-      new URL(
-        `/${locale}${path.startsWith('/') ? path : `/${path}`}${
-          request.nextUrl.search
-        }`,
-        request.url
-      )
-    );
-  } catch (error) {
-    console.error('Middleware error:', error);
-    // Return a redirect to login page or a generic error response
-    return NextResponse.redirect(new URL('/api/auth/login', request.url));
-  }
+/**
+ * Check if the path is public and doesn't require authentication
+ */
+function isPublicPath(pathname: string): boolean {
+  return PUBLIC_PATHS.some(path => 
+    pathname === path || 
+    pathname.startsWith(`${path}/`) ||
+    pathname.match(/\.(css|js|ico|png|jpg|jpeg|svg|gif|webp|woff|woff2|ttf|json)$/)
+  );
 }
 
+/**
+ * Check if the path requires authentication
+ */
+function requiresAuth(pathname: string): boolean {
+  return PROTECTED_PATHS.some(path => 
+    pathname === path || 
+    pathname.startsWith(`${path}/`)
+  );
+}
+
+/**
+ * Check if the path requires admin role
+ */
+function requiresAdmin(pathname: string): boolean {
+  return ADMIN_PATHS.some(path => 
+    pathname === path || 
+    pathname.startsWith(`${path}/`)
+  );
+}
+
+/**
+ * Check if the user has admin role
+ */
+function checkAdminRole(user: any): boolean {
+  if (!user) return false;
+  
+  // Check for Auth0 namespaced roles
+  const namespace = process.env.NEXT_PUBLIC_AUTH0_NAMESPACE || 'https://melligold.com';
+  
+  if (user[`${namespace}/roles`] && 
+      Array.isArray(user[`${namespace}/roles`]) && 
+      user[`${namespace}/roles`].includes('admin')) {
+    return true;
+  }
+  
+  // Check for permissions that imply admin access
+  if (user[`${namespace}/permissions`] && Array.isArray(user[`${namespace}/permissions`])) {
+    const adminPermissions = ['manage:users', 'read:admin-panel', 'manage:settings'];
+    return adminPermissions.some(p => user[`${namespace}/permissions`].includes(p));
+  }
+  
+  // Fallback to other checks
+  if (user.roles && Array.isArray(user.roles) && user.roles.includes('admin')) {
+    return true;
+  }
+  
+  if (user.app_metadata && user.app_metadata.is_admin === true) {
+    return true;
+  }
+  
+  return false;
+}
+
+/**
+ * Check if the path requires email verification
+ */
+function requiresEmailVerification(pathname: string): boolean {
+  // Sensitive paths that require verified email
+  const verificationRequiredPaths = [
+    '/wallet/withdraw',
+    '/settings/security',
+    '/api/wallet/withdraw',
+    '/api/user/settings'
+  ];
+  
+  return verificationRequiredPaths.some(path => 
+    pathname === path || 
+    pathname.startsWith(`${path}/`)
+  );
+}
+
+/**
+ * Redirect to login page
+ */
+function redirectToLogin(req: NextRequest): NextResponse {
+  const returnTo = encodeURIComponent(req.nextUrl.pathname + req.nextUrl.search);
+  return NextResponse.redirect(new URL(`/api/auth/login?returnTo=${returnTo}`, req.url));
+}
+
+/**
+ * Add security headers to response
+ */
+function addSecurityHeaders(res: NextResponse): void {
+  // Set security headers
+  const headers = res.headers;
+  
+  // Content Security Policy
+  headers.set('Content-Security-Policy', 
+    "default-src 'self'; " +
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.auth0.com https://js.stripe.com; " +
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+    "font-src 'self' https://fonts.gstatic.com; " + 
+    "img-src 'self' data: https://*.auth0.com https://*.gravatar.com; " +
+    "connect-src 'self' https://*.auth0.com https://api.melligold.com; " +
+    "frame-src 'self' https://*.auth0.com https://js.stripe.com;"
+  );
+  
+  // Prevent MIME type sniffing
+  headers.set('X-Content-Type-Options', 'nosniff');
+  
+  // Prevent XSS attacks
+  headers.set('X-XSS-Protection', '1; mode=block');
+  
+  // Control iframe embedding
+  headers.set('X-Frame-Options', 'SAMEORIGIN');
+  
+  // HSTS (only in production)
+  if (process.env.NODE_ENV === 'production') {
+    headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+  }
+  
+  // Referrer policy
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  
+  // Permissions policy
+  headers.set('Permissions-Policy', 
+    'camera=(), microphone=(), geolocation=(self), interest-cohort=()'
+  );
+}
+
+/**
+ * Middleware function that runs before each request
+ */
+export default withMiddlewareAuthRequired(async function middleware(req) {
+  const res = NextResponse.next();
+  const pathname = req.nextUrl.pathname;
+  
+  // Add security headers to all responses
+  addSecurityHeaders(res);
+  
+  // Skip authentication checks for public paths
+  if (isPublicPath(pathname)) {
+    return res;
+  }
+  
+  try {
+    // Get user session
+    const session = await getSession(req, res);
+    const user = session?.user;
+    
+    // Check if path requires authentication
+    if (requiresAuth(pathname) && !user) {
+      // Redirect to login page if not authenticated
+      return redirectToLogin(req);
+    }
+    
+    // Check if path requires admin role
+    if (requiresAdmin(pathname)) {
+      // Check if user is admin
+      const isAdmin = checkAdminRole(user);
+      
+      if (!isAdmin) {
+        // Redirect to unauthorized page if not admin
+        return NextResponse.redirect(new URL('/unauthorized', req.url));
+      }
+    }
+    
+    // Check if email verification is required for this path
+    if (requiresEmailVerification(pathname) && user && !user.email_verified) {
+      // Redirect to email verification page
+      return NextResponse.redirect(new URL('/account/verify-email', req.url));
+    }
+    
+    return res;
+  } catch (error) {
+    console.error('Middleware error:', error);
+    return res;
+  }
+});
+
+// Configure paths that the middleware should run for
 export const config = {
   matcher: [
-    // Protected routes that require authentication
-    '/dashboard/:path*',
-    '/wallet/:path*',
-    '/activity/:path*',
-    '/trading/:path*',
-    '/funds/:path*',
-    '/delivery/:path*',
-    '/profile/:path*',
-    '/security/:path*',
-    '/automatic-buysell/:path*',
-    '/fast-buy/:path*',
-    // Admin routes
-    '/admin/:path*',
-    // API routes
-    '/api/user/:path*',
-    '/api/wallet/:path*',
-    '/api/trading/:path*',
-    '/api/funds/:path*',
-    // Add all API routes for request ID tracking
-    '/api/:path*',
-  ]
+    /*
+     * Match all request paths except:
+     * - _next/static (static files)
+     * - _next/image (image optimization files)
+     * - favicon.ico (favicon file)
+     * - public folder
+     */
+    '/((?!_next/static|_next/image|favicon.ico|public/).*)',
+  ],
 };

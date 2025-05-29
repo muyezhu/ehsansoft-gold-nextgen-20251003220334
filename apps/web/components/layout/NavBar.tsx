@@ -42,6 +42,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
+import { LanguageSwitcher } from '@/components/layout/LanguageSwitcher';
 
 export default function NavBar() {
   const pathname = usePathname();
@@ -141,6 +142,9 @@ export default function NavBar() {
 
           {/* Desktop User Actions */}
           <div className="hidden md:flex items-center space-x-4 space-x-reverse">
+            {/* Language Switcher */}
+            <LanguageSwitcher />
+            
             {/* Notification Bell */}
             <DropdownMenu
               open={isNotificationOpen}

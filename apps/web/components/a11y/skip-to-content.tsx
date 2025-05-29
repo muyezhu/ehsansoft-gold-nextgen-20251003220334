@@ -1,61 +1,85 @@
 "use client";
 
-import React from "react";
-import { cn } from "@/lib/utils";
+import { useCallback, useState } from 'react';
+import { cn } from '@/lib/utils';
 
 interface SkipToContentProps {
+  /**
+   * The ID of the main content element to skip to
+   */
   contentId: string;
+  
+  /**
+   * Additional class names for the button
+   */
   className?: string;
-  label?: string;
 }
 
 /**
- * SkipToContent component - allows keyboard users to bypass navigation
+ * SkipToContent component
  * 
- * This component provides a way for keyboard users to skip directly to the main
- * content of the page, bypassing navigation menus and other repetitive elements.
- * It's only visible when focused, making it unobtrusive for mouse users.
+ * This component provides a skip link that allows keyboard users to bypass
+ * navigation and skip directly to the main content. The link is visually
+ * hidden until it receives focus, making it accessible only to keyboard users.
  * 
- * @param contentId - The ID of the main content element to skip to
- * @param className - Additional classes to apply to the component
- * @param label - Custom label for the skip link (defaults to "Skip to content")
+ * It's an important accessibility feature for users who navigate with a keyboard,
+ * especially those using screen readers or those with motor disabilities.
+ * 
+ * Usage:
+ * 1. Add this component at the very beginning of your page
+ * 2. Make sure your main content has the ID specified in contentId
+ * 
+ * Example:
+ * ```
+ * <SkipToContent contentId="main-content" />
+ * <Header />
+ * <main id="main-content">
+ *   {/* Main content */}
+ * </main>
+ * ```
  */
-export function SkipToContent({
-  contentId,
-  className,
-  label = "Skip to content",
-}: SkipToContentProps) {
-  const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+export function SkipToContent({ contentId, className = '' }: SkipToContentProps) {
+  const [isFocused, setIsFocused] = useState(false);
+  
+  const handleFocus = useCallback(() => {
+    setIsFocused(true);
+  }, []);
+  
+  const handleBlur = useCallback(() => {
+    setIsFocused(false);
+  }, []);
+  
+  const handleClick = useCallback((e: React.MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault();
     
     // Find the target element
     const targetElement = document.getElementById(contentId);
     
     if (targetElement) {
-      // Set focus to the target element
-      targetElement.setAttribute("tabindex", "-1");
+      // Set focus to the target
       targetElement.focus();
+      targetElement.setAttribute('tabindex', '-1');
       
-      // Scroll to the element
-      targetElement.scrollIntoView({ behavior: "smooth" });
-      
-      // Add the contentId to the URL hash
-      window.history.pushState(null, "", `#${contentId}`);
+      // Scroll to the target
+      targetElement.scrollIntoView({ behavior: 'smooth' });
     }
-  };
-
+  }, [contentId]);
+  
   return (
     <a
       href={`#${contentId}`}
       onClick={handleClick}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
       className={cn(
-        "sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 rtl:focus:left-auto rtl:focus:right-4",
-        "z-50 bg-primary text-primary-foreground px-4 py-2 rounded-md",
-        "focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2",
+        'fixed top-0 left-0 z-50 p-2 m-2 bg-primary text-primary-foreground',
+        'transform transition-transform duration-200 rounded-md',
+        isFocused ? 'translate-y-0' : '-translate-y-full',
+        'focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2',
         className
       )}
     >
-      {label}
+      Skip to main content
     </a>
   );
 }

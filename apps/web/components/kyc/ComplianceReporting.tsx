@@ -171,23 +171,34 @@ export const ComplianceReporting: React.FC<ComplianceReportingProps> = ({ classN
   const fetchReportData = async (startDate: Date, endDate: Date) => {
     setLoading(true);
     try {
-      // In a real implementation, this would be an API call
-      // Mock data for now
-      await new Promise(resolve => setTimeout(resolve, 800));
+      // Format dates for API request
+      const formattedStartDate = startDate.toISOString().split('T')[0];
+      const formattedEndDate = endDate.toISOString().split('T')[0];
       
-      const mockData: ComplianceReportData = {
-        stats: generateMockStats(),
-        recentActivity: generateMockAuditEntries(50, startDate, endDate),
-        period: {
-          startDate,
-          endDate
-        }
-      };
+      // Call the real API endpoint
+      const response = await fetch(
+        `/api/kyc/compliance-report?startDate=${formattedStartDate}&endDate=${formattedEndDate}`
+      );
       
-      setReportData(mockData);
-      setFilteredAuditEntries(mockData.recentActivity);
+      if (!response.ok) {
+        throw new Error(`Error ${response.status}: ${response.statusText}`);
+      }
+      
+      const data = await response.json();
+      
+      if (!data.success) {
+        throw new Error(data.error || 'Failed to fetch report data');
+      }
+      
+      setReportData(data.data);
+      setFilteredAuditEntries(data.data.recentActivity);
     } catch (error) {
       console.error('Error fetching report data:', error);
+      toast({
+        title: "Error Loading Data",
+        description: "There was a problem loading the compliance report. Please try again.",
+        variant: "destructive",
+      });
     } finally {
       setLoading(false);
     }

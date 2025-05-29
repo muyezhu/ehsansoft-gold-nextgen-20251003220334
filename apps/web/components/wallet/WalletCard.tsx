@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useAuth } from '@/hooks/useAuth';
+import { useAuth0 } from '@/lib/hooks/useAuth0';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { formatCurrency, formatGoldWeight } from '@/lib/utils';
@@ -57,18 +57,14 @@ export const currencyConfig = {
   }
 };
 
-const fetchWallets = async (token?: string): Promise<WalletResponse> => {
-  if (!token) {
-    throw new Error('Authentication required');
+const fetchWallets = async (): Promise<WalletResponse> => {
+  try {
+    const response = await api.get('/wallet');
+    return response.data;
+  } catch (error) {
+    console.error('Error fetching wallets:', error);
+    throw error;
   }
-
-  const response = await api.get('/wallet', {
-    headers: {
-      Authorization: `Bearer ${token}`
-    }
-  });
-  
-  return response.data;
 };
 
 interface WalletCardProps {
@@ -77,13 +73,13 @@ interface WalletCardProps {
 }
 
 export function WalletCard({ currency, className = '' }: WalletCardProps) {
-  const { token } = useAuth();
+  const { isAuthenticated } = useAuth0();
   const queryClient = useQueryClient();
   
   const { data, error, isLoading } = useQuery({
-    queryKey: ['wallets', token],
-    queryFn: () => fetchWallets(token),
-    enabled: !!token,
+    queryKey: ['wallets'],
+    queryFn: fetchWallets,
+    enabled: isAuthenticated,
     refetchInterval: 60000, // Refetch every minute
     staleTime: 30000,       // Consider data stale after 30s
   });

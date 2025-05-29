@@ -82,7 +82,49 @@ const DashboardSkeleton = () => (
   </div>
 );
 
-// Dynamically import chart components with proper typing
+// Loading placeholder for wallet charts
+const WalletChartSkeleton = () => (
+  <div className="space-y-6">
+    <div className="flex justify-between items-center">
+      <Skeleton className="h-6 w-36" />
+      <div className="flex space-x-2">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <Skeleton key={i} className="h-8 w-10 rounded-md" />
+        ))}
+      </div>
+    </div>
+    <Skeleton className="w-full h-[300px] rounded-md" />
+  </div>
+);
+
+// Loading placeholder for analytics widget
+const AnalyticsWidgetSkeleton = () => (
+  <div className="space-y-6">
+    <div className="flex justify-between items-center">
+      <Skeleton className="h-6 w-36" />
+      <Skeleton className="h-8 w-24 rounded-md" />
+    </div>
+    <div className="flex space-x-2 mb-4">
+      <Skeleton className="h-8 w-32 rounded-md" />
+      <Skeleton className="h-8 w-32 rounded-md" />
+    </div>
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-4">
+      {Array.from({ length: 3 }).map((_, i) => (
+        <div key={i} className="p-3 rounded-md border">
+          <div className="flex items-center justify-between mb-2">
+            <Skeleton className="h-4 w-20" />
+            <Skeleton className="h-4 w-4 rounded-full" />
+          </div>
+          <Skeleton className="h-6 w-16 mb-1" />
+          <Skeleton className="h-4 w-12" />
+        </div>
+      ))}
+    </div>
+    <Skeleton className="w-full h-[250px] rounded-md" />
+  </div>
+);
+
+// Dynamically import PriceChart component
 export const DynamicPriceChart = dynamic(
   () => import('@/components/charts/PriceChart').then(mod => mod.PriceChart),
   { 
@@ -148,11 +190,53 @@ export const QRCodeGenerator = dynamic(
   }
 );
 
-// Dynamically import the entire AdminAnalyticsDashboard component
+// Dynamically import the AdminAnalyticsDashboard component
 export const DynamicAdminAnalyticsDashboard = dynamic(
-  () => import('@/components/admin/AdminAnalyticsDashboard'),
+  () => import('@/components/admin/AdminAnalyticsDashboard').then(mod => {
+    // Handle both default and named exports
+    return mod.default || mod;
+  }),
   {
     ssr: false,
     loading: () => <DashboardSkeleton />
+  }
+);
+
+// Dynamically import AdminDashboard with recharts
+export const DynamicAdminDashboard = dynamic(
+  () => import('@/components/dashboard/AdminDashboard').then(mod => {
+    // Handle default export
+    return mod.default;
+  }),
+  {
+    ssr: false,
+    loading: () => <DashboardSkeleton />
+  }
+);
+
+// Dynamically import AnalyticsWidget with recharts
+export const DynamicAnalyticsWidget = dynamic(
+  () => import('@/components/admin/widgets/AnalyticsWidget').then(mod => mod.AnalyticsWidget),
+  {
+    ssr: false,
+    loading: () => <AnalyticsWidgetSkeleton />
+  }
+);
+
+// Create a component to wrap the ChartSection component
+export const DynamicGoldWalletChart = dynamic(
+  () => import('@/app/customer/wallet/gold/ChartSection').then(mod => mod.default),
+  {
+    ssr: false,
+    loading: () => <WalletChartSkeleton />
+  }
+);
+
+// Dynamically import MarketTrendsWidget with recharts
+export const DynamicMarketTrendsWidget = dynamic(
+  () => import('@/components/dashboard/widgets/MarketTrendsWidget').then(mod => mod.MarketTrendsWidget),
+  {
+    ssr: false,
+    loading: () => <ChartSkeleton />
   }
 ); 

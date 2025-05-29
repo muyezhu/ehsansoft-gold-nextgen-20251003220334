@@ -5,11 +5,14 @@
  * It provides consistent functions for authentication, authorization, and user management.
  */
 
-import { NextRequest } from "next/server";
+import type { NextRequest } from 'next/server';
 import { cookies } from "next/headers";
 import { Auth0Client } from "@auth0/nextjs-auth0/server";
 import { Auth0ProviderOptions } from "@auth0/auth0-react";
 import * as jose from "jose";
+import { getSession } from '@auth0/nextjs-auth0';
+import { auth0 } from '../auth0-client';
+import type { Session, User } from '@auth0/nextjs-auth0';
 
 // Initialize Auth0 client for server components
 const auth0Client = new Auth0Client({
@@ -57,23 +60,84 @@ export const auth0Config: Auth0ProviderOptions = {
 };
 
 /**
- * Get the user session from Auth0
- * Memoizes the result to avoid multiple lookups in a single request
+ * Get the current user session using Auth0 SDK
+ * Centralizing all auth requests through this utility
  */
-export async function getSession(req?: NextRequest) {
+export async function getAuthSession(req?: NextRequest): Promise<Session | null> {
   try {
-    // For server-side requests with NextRequest
-    if (req) {
-      const session = await auth0Client.getSession(req);
-      return session;
-    }
-    
-    // For server components/actions using cookies API
-    const session = await auth0Client.getSession();
-    return session;
+    return await auth0.getSession(req);
   } catch (error) {
-    console.error("Error getting Auth0 session:", error);
+    console.error('Error getting session:', error);
     return null;
+  }
+}
+
+/**
+ * Check if a user is authenticated
+ */
+export async function isAuthenticated(req?: NextRequest): Promise<boolean> {
+  const session = await getAuthSession(req);
+  return !!session?.user;
+}
+
+/**
+ * Check if a user has admin role
+ */
+export async function isAdmin(req?: NextRequest): Promise<boolean> {
+  const session = await getAuthSession(req);
+  
+  if (!session?.user) return false;
+  
+  // Check for Auth0 namespaced claims (secure approach)
+  const namespace = process.env.NEXT_PUBLIC_AUTH0_NAMESPACE || 'https://melligold.com';
+  
+  if (session.user[`${namespace}/roles`] && 
+      Array.isArray(session.user[`${namespace}/roles`]) && 
+      session.user[`${namespace}/roles`].includes('admin')) {
+    return true;
+  }
+  
+  // Check for permissions that imply admin access
+  if (session.user[`${namespace}/permissions`] && Array.isArray(session.user[`${namespace}/permissions`])) {
+    const adminPermissions = ['manage:users', 'read:admin-panel', 'manage:settings'];
+    return adminPermissions.some(p => session.user[`${namespace}/permissions`].includes(p));
+  }
+  
+  // Check regular roles claim (fallback)
+  if (session.user.roles && Array.isArray(session.user.roles) && session.user.roles.includes('admin')) {
+    return true;
+  }
+  
+  return false;
+}
+
+/**
+ * Get the current user ID
+ */
+export async function getUserId(req?: NextRequest): Promise<string | null> {
+  const session = await getAuthSession(req);
+  return session?.user?.sub || null;
+}
+
+/**
+ * Validate that a user is authenticated, throwing an error if not
+ */
+export async function validateAuthentication(req?: NextRequest): Promise<void> {
+  const authenticated = await isAuthenticated(req);
+  
+  if (!authenticated) {
+    throw new Error('Unauthorized: Authentication required');
+  }
+}
+
+/**
+ * Validate that a user has admin role, throwing an error if not
+ */
+export async function validateAdmin(req?: NextRequest): Promise<void> {
+  const hasAdminRole = await isAdmin(req);
+  
+  if (!hasAdminRole) {
+    throw new Error('Forbidden: Admin privileges required');
   }
 }
 
@@ -184,13 +248,6 @@ export function hasRole(user: User | any | null | undefined, role: UserRole): bo
   // If user is from Auth0 directly
   const roles = getUserRoles(user);
   return roles.includes(role);
-}
-
-/**
- * Check if a user has admin role
- */
-export function isAdmin(user: User | any | null | undefined): boolean {
-  return hasRole(user, UserRole.ADMIN);
 }
 
 /**

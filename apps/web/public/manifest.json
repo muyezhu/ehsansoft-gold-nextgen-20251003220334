@@ -1,91 +1,61 @@
 {
-  "name": "MelliGold NextGen",
+  "name": "MelliGold",
   "short_name": "MelliGold",
-  "description": "The next generation gold trading and investment platform",
+  "description": "Secure gold trading platform",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#FFFFFF",
-  "theme_color": "#E69D00",
-  "orientation": "portrait-primary",
+  "background_color": "#F8F7F4",
+  "theme_color": "#CEAE69",
+  "orientation": "portrait",
   "dir": "auto",
   "lang": "fa-IR",
-  "categories": ["finance", "business", "investment"],
+  "categories": ["finance", "business", "utilities"],
   "icons": [
-    {
-      "src": "/icons/icon-72x72.png",
-      "sizes": "72x72",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-96x96.png",
-      "sizes": "96x96",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-128x128.png",
-      "sizes": "128x128",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-144x144.png",
-      "sizes": "144x144",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-152x152.png",
-      "sizes": "152x152",
-      "type": "image/png",
-      "purpose": "any"
-    },
     {
       "src": "/icons/icon-192x192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any"
+      "purpose": "any maskable"
     },
     {
       "src": "/icons/icon-384x384.png",
       "sizes": "384x384",
-      "type": "image/png",
-      "purpose": "any"
+      "type": "image/png"
     },
     {
       "src": "/icons/icon-512x512.png",
       "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/mobile.png",
+      "sizes": "640x1136",
       "type": "image/png",
-      "purpose": "any"
+      "form_factor": "narrow"
     },
     {
-      "src": "/icons/maskable-icon.png",
-      "sizes": "512x512",
+      "src": "/screenshots/desktop.png",
+      "sizes": "1280x800",
       "type": "image/png",
-      "purpose": "maskable"
+      "form_factor": "wide"
     }
   ],
   "shortcuts": [
     {
-      "name": "Gold Wallet",
+      "name": "Gold Trading",
+      "short_name": "Trading",
+      "description": "Buy and sell gold",
+      "url": "/trading",
+      "icons": [{ "src": "/icons/trading.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Wallet",
+      "short_name": "Wallet",
+      "description": "View your wallet",
       "url": "/wallet/gold",
-      "description": "View your gold wallet balance and transactions"
-    },
-    {
-      "name": "IRT Wallet",
-      "url": "/wallet/irt",
-      "description": "View your IRT wallet balance and transactions"
-    },
-    {
-      "name": "Buy Gold",
-      "url": "/trading/buy",
-      "description": "Purchase gold with IRT"
-    },
-    {
-      "name": "Sell Gold",
-      "url": "/trading/sell",
-      "description": "Sell gold for IRT"
+      "icons": [{ "src": "/icons/wallet.png", "sizes": "192x192" }]
     }
   ],
   "related_applications": [],

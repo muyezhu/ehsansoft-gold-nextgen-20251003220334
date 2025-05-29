@@ -33,18 +33,26 @@ export interface PriceSourceStatus {
 export type TimeInterval = '1m' | '5m' | '15m' | '1h' | '4h' | '1d' | '1w';
 
 /**
- * Service for fetching price data
+ * Service for fetching price data from the API
  */
 export class PriceService extends BaseApiService {
+  private static MAX_RETRY_ATTEMPTS = 3;
+  private static RETRY_DELAY_MS = 1000;
+
   /**
    * Get current gold price
    */
   static async getCurrentPrice(): Promise<PriceData> {
-    return this.get<PriceData>('/api/v1/prices/current');
+    try {
+      return await this.get<PriceData>('/api/v1/prices/current');
+    } catch (error) {
+      console.error('Error fetching current price:', error);
+      throw new Error('Failed to fetch current gold price');
+    }
   }
 
   /**
-   * Get historical price data
+   * Get historical price data with retry logic
    * @param interval Time interval between data points
    * @param startTime Start timestamp (default: 24h ago)
    * @param endTime End timestamp (default: now)
@@ -54,26 +62,99 @@ export class PriceService extends BaseApiService {
     startTime?: number,
     endTime?: number
   ): Promise<PriceHistory> {
-    const queryParams: Record<string, string> = {
-      interval,
-    };
+    let attempt = 0;
+    
+    while (attempt < this.MAX_RETRY_ATTEMPTS) {
+      try {
+        const queryParams: Record<string, string> = {
+          interval,
+        };
 
-    if (startTime) {
-      queryParams.start_time = startTime.toString();
+        if (startTime) {
+          queryParams.start_time = startTime.toString();
+        }
+
+        if (endTime) {
+          queryParams.end_time = endTime.toString();
+        }
+
+        const result = await this.get<PriceHistory>('/api/v1/prices/history', queryParams);
+        
+        // Validate the response
+        if (!result || !result.data || result.data.length === 0) {
+          console.warn('Price history response contained no data points');
+          throw new Error('No price data points returned');
+        }
+        
+        return result;
+      } catch (error) {
+        attempt++;
+        console.error(`Error fetching price history (attempt ${attempt}/${this.MAX_RETRY_ATTEMPTS}):`, error);
+        
+        if (attempt >= this.MAX_RETRY_ATTEMPTS) {
+          throw new Error('Failed to fetch price history after multiple attempts');
+        }
+        
+        // Wait before retrying
+        await new Promise(resolve => setTimeout(resolve, this.RETRY_DELAY_MS));
+      }
     }
-
-    if (endTime) {
-      queryParams.end_time = endTime.toString();
-    }
-
-    return this.get<PriceHistory>('/api/v1/prices/history', queryParams);
+    
+    // This should never happen due to the throw above, but TypeScript needs it
+    throw new Error('Failed to fetch price history');
   }
 
   /**
    * Get price sources status
    */
   static async getPriceSources(): Promise<PriceSourceStatus[]> {
-    return this.get<PriceSourceStatus[]>('/api/v1/prices/sources');
+    try {
+      return await this.get<PriceSourceStatus[]>('/api/v1/prices/sources');
+    } catch (error) {
+      console.error('Error fetching price sources:', error);
+      throw new Error('Failed to fetch price sources');
+    }
+  }
+
+  /**
+   * Subscribe to real-time price updates via WebSocket
+   * @param onPriceUpdate Callback function for price updates
+   * @param onError Callback function for errors
+   * @returns Cleanup function to unsubscribe
+   */
+  static subscribeToRealTimePrices(
+    onPriceUpdate: (price: PriceData) => void,
+    onError?: (error: Error) => void
+  ): () => void {
+    // Create WebSocket connection
+    const ws = new WebSocket(`${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/api/v1/ws/prices`);
+    
+    // Connection opened
+    ws.addEventListener('open', () => {
+      console.log('Connected to price WebSocket');
+    });
+    
+    // Listen for messages
+    ws.addEventListener('message', (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        onPriceUpdate(data);
+      } catch (error) {
+        console.error('Error parsing price WebSocket message:', error);
+        if (onError) onError(new Error('Invalid price data received'));
+      }
+    });
+    
+    // Listen for errors
+    ws.addEventListener('error', (event) => {
+      console.error('Price WebSocket error:', event);
+      if (onError) onError(new Error('WebSocket connection error'));
+    });
+    
+    // Return cleanup function
+    return () => {
+      ws.close();
+    };
   }
 
   /**
@@ -119,31 +200,5 @@ export class PriceService extends BaseApiService {
   static gramToOz(pricePerGram: number): number {
     // 1 troy ounce = 31.1034768 grams
     return pricePerGram * 31.1034768;
-  }
-
-  /**
-   * Get a set of sample data for testing
-   * @param count Number of data points
-   * @param interval Time interval in seconds
-   */
-  static getSampleData(count: number = 24, interval: number = 3600): PricePoint[] {
-    const now = Math.floor(Date.now() / 1000);
-    const basePrice = 1950;
-    const result: PricePoint[] = [];
-
-    for (let i = 0; i < count; i++) {
-      const timestamp = now - (count - i - 1) * interval;
-      const randomChange = (Math.random() - 0.5) * 10;
-      const price = basePrice + randomChange + i * 0.5;
-      const volume = 100000 + Math.random() * 50000;
-
-      result.push({
-        timestamp,
-        price,
-        volume,
-      });
-    }
-
-    return result;
   }
 } 

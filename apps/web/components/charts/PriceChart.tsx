@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   AreaChart,
   Area,
@@ -14,7 +14,9 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { PriceService, PriceHistory, PricePoint, TimeInterval } from '@/lib/services/price';
+import { PriceService, PriceHistory, PricePoint, TimeInterval, PriceData } from '@/lib/services/price';
+import { AlertCircle } from 'lucide-react';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 interface TimeframeOption {
   label: string;
@@ -54,6 +56,10 @@ export function PriceChart({
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [lastPrice, setLastPrice] = useState<number | undefined>(initialPrice);
+  const [realtimeEnabled, setRealtimeEnabled] = useState<boolean>(true);
+  
+  // Refs
+  const wsCleanupRef = useRef<(() => void) | null>(null);
   
   // Calculate time range based on selected timeframe
   const timeRange = useMemo(() => {
@@ -81,6 +87,85 @@ export function PriceChart({
     return priceChange >= 0 ? 'rgba(16, 185, 129, 1)' : 'rgba(239, 68, 68, 1)';
   }, [priceChange]);
   
+  // Set up WebSocket connection for real-time price updates
+  useEffect(() => {
+    if (!realtimeEnabled) return;
+    
+    // Don't use real-time updates for timeframes larger than 1 day
+    if (selectedTimeframe.duration > 24 * 60 * 60) return;
+    
+    // Cleanup previous connection if exists
+    if (wsCleanupRef.current) {
+      wsCleanupRef.current();
+      wsCleanupRef.current = null;
+    }
+    
+    // Subscribe to real-time price updates
+    const cleanup = PriceService.subscribeToRealTimePrices(
+      (priceData: PriceData) => {
+        // Update last price
+        setLastPrice(priceData.buy_price);
+        
+        // Add new price point to history if we have history data
+        if (priceHistory.length > 0) {
+          const newPoint: PricePoint = {
+            timestamp: Math.floor(Date.now() / 1000),
+            price: priceData.buy_price,
+            volume: 0, // Volume not available in real-time updates
+          };
+          
+          setPriceHistory(prevHistory => {
+            // Remove old points to maintain the same number of points
+            const updatedHistory = [...prevHistory];
+            
+            // Check if the last timestamp is close to the current one
+            const lastPoint = updatedHistory[updatedHistory.length - 1];
+            const timeThreshold = getTimeThresholdForInterval(selectedTimeframe.value);
+            
+            if (newPoint.timestamp - lastPoint.timestamp < timeThreshold) {
+              // Update the last point instead of adding a new one
+              updatedHistory[updatedHistory.length - 1] = newPoint;
+            } else {
+              // Add new point and remove the oldest one
+              updatedHistory.push(newPoint);
+              updatedHistory.shift();
+            }
+            
+            return updatedHistory;
+          });
+        }
+      },
+      (error: Error) => {
+        console.error('WebSocket error:', error);
+        // Don't set error state here, as it would replace the chart with an error message
+        // Just log the error and continue showing the static chart
+      }
+    );
+    
+    wsCleanupRef.current = cleanup;
+    
+    // Cleanup on unmount or when timeframe changes
+    return () => {
+      if (cleanup) {
+        cleanup();
+      }
+    };
+  }, [realtimeEnabled, selectedTimeframe, priceHistory]);
+  
+  // Helper function to get time threshold based on interval
+  const getTimeThresholdForInterval = (interval: TimeInterval): number => {
+    switch (interval) {
+      case '1m': return 60;
+      case '5m': return 5 * 60;
+      case '15m': return 15 * 60;
+      case '1h': return 60 * 60;
+      case '4h': return 4 * 60 * 60;
+      case '1d': return 24 * 60 * 60;
+      case '1w': return 7 * 24 * 60 * 60;
+      default: return 60;
+    }
+  };
+  
   // Load price history data
   useEffect(() => {
     const fetchPriceHistory = async () => {
@@ -97,42 +182,33 @@ export function PriceChart({
           endTime
         );
         
-        if (history && history.data) {
+        if (history && history.data && history.data.length > 0) {
           setPriceHistory(history.data);
           
           // Update last price if available
-          if (history.data.length > 0) {
-            setLastPrice(history.data[history.data.length - 1].price);
-          }
+          const lastDataPoint = history.data[history.data.length - 1];
+          setLastPrice(lastDataPoint.price);
         } else {
-          // If API fails, use sample data for demonstration
-          const sampleData = PriceService.getSampleData(
-            Math.floor(selectedTimeframe.duration / 3600),
-            3600
-          );
-          setPriceHistory(sampleData);
-          
-          // Update last price if available
-          if (sampleData.length > 0) {
-            setLastPrice(sampleData[sampleData.length - 1].price);
-          }
+          setError('No price data available for the selected timeframe');
         }
       } catch (err) {
         console.error('Error fetching price history:', err);
-        setError('Failed to load price history data');
-        
-        // Use sample data as fallback
-        const sampleData = PriceService.getSampleData(
-          Math.floor(selectedTimeframe.duration / 3600),
-          3600
-        );
-        setPriceHistory(sampleData);
+        setError('Failed to load price history data. Please try again later.');
       } finally {
         setLoading(false);
       }
     };
     
     fetchPriceHistory();
+    
+    // Disable real-time updates when changing timeframe
+    if (wsCleanupRef.current) {
+      wsCleanupRef.current();
+      wsCleanupRef.current = null;
+    }
+    
+    // Re-enable real-time updates after loading history
+    setRealtimeEnabled(true);
   }, [timeRange, selectedTimeframe]);
   
   // Format X-axis timestamp
@@ -196,28 +272,38 @@ export function PriceChart({
     );
   }
   
+  // Render error state
+  if (error) {
+    return (
+      <div className={`${className} w-full`}>
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertTitle>Error</AlertTitle>
+          <AlertDescription>
+            {error}
+          </AlertDescription>
+        </Alert>
+      </div>
+    );
+  }
+  
   return (
     <div className={`${className} w-full`}>
+      {/* Controls */}
       {showControls && (
         <div className="flex justify-between items-center mb-4">
-          <div className="flex items-center space-x-2">
-            <span className="text-2xl font-bold">
-              {lastPrice ? PriceService.formatPrice(lastPrice, currency) : '-'}
-            </span>
-            <span 
-              className={`text-sm font-medium ${
-                priceChange >= 0 ? 'text-green-600' : 'text-red-600'
-              }`}
-            >
-              {priceChange >= 0 ? '+' : ''}
-              {priceChange.toFixed(2)} ({priceChangePercent.toFixed(2)}%)
-            </span>
+          <div className="flex flex-col">
+            <div className="text-2xl font-bold">
+              {lastPrice ? PriceService.formatPrice(lastPrice, currency) : 'N/A'}
+            </div>
+            <div className={`text-sm ${priceChange >= 0 ? 'text-green-500' : 'text-red-500'}`}>
+              {priceChange >= 0 ? '+' : ''}{priceChange.toFixed(2)} ({priceChangePercent.toFixed(2)}%)
+            </div>
           </div>
-          
           <div className="flex space-x-1">
             {TIMEFRAMES.map((timeframe) => (
               <Button
-                key={timeframe.value}
+                key={timeframe.label}
                 variant={selectedTimeframe.value === timeframe.value ? 'default' : 'outline'}
                 size="sm"
                 onClick={() => setSelectedTimeframe(timeframe)}
@@ -228,58 +314,74 @@ export function PriceChart({
           </div>
         </div>
       )}
-      
-      <div style={{ width: '100%', height }}>
-        <ResponsiveContainer>
+
+      {/* Chart */}
+      <div className={`w-full h-[${height}px]`}>
+        <ResponsiveContainer width="100%" height="100%">
           <AreaChart
             data={priceHistory}
-            margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
+            margin={{
+              top: 10,
+              right: 0,
+              left: 0,
+              bottom: 0,
+            }}
           >
+            <CartesianGrid strokeDasharray="3 3" vertical={false} />
+            <XAxis
+              dataKey="timestamp"
+              tickFormatter={formatXAxis}
+              tick={{ fontSize: 12 }}
+              minTickGap={40}
+              tickLine={false}
+              axisLine={false}
+            />
+            <YAxis
+              domain={['auto', 'auto']}
+              tick={{ fontSize: 12 }}
+              tickFormatter={(value) => value.toFixed(0)}
+              width={60}
+              tickLine={false}
+              axisLine={false}
+            />
+            <Tooltip content={<CustomTooltip />} />
             <defs>
-              <linearGradient id="colorPrice" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id="priceGradient" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor={chartColor} stopOpacity={0.8} />
                 <stop offset="95%" stopColor={chartColor} stopOpacity={0} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-            <XAxis 
-              dataKey="timestamp" 
-              tickFormatter={formatXAxis} 
-              tick={{ fontSize: 12 }}
-              stroke="#9ca3af"
-            />
-            <YAxis 
-              domain={['auto', 'auto']}
-              tickFormatter={(value) => value.toFixed(0)}
-              width={50}
-              tick={{ fontSize: 12 }}
-              stroke="#9ca3af"
-            />
-            <Tooltip content={<CustomTooltip />} />
             <Area
               type="monotone"
               dataKey="price"
               stroke={chartColor}
               fillOpacity={1}
-              fill="url(#colorPrice)"
-              activeDot={{ r: 6 }}
+              fill="url(#priceGradient)"
+              isAnimationActive={false}
             />
-            {lastPrice && (
+            {priceHistory.length > 0 && (
               <ReferenceLine
-                y={lastPrice}
-                stroke={chartColor}
+                y={priceHistory[0].price}
+                stroke="gray"
                 strokeDasharray="3 3"
+                opacity={0.5}
               />
             )}
           </AreaChart>
         </ResponsiveContainer>
       </div>
       
-      {error && (
-        <div className="mt-2 text-sm text-red-600">
-          {error}
-        </div>
-      )}
+      {/* Real-time updates toggle */}
+      <div className="mt-2 flex justify-end">
+        <Button 
+          variant="ghost" 
+          size="sm"
+          onClick={() => setRealtimeEnabled(!realtimeEnabled)}
+          className={`text-xs ${realtimeEnabled ? 'text-green-600' : 'text-gray-400'}`}
+        >
+          {realtimeEnabled ? '🟢 Live Updates' : '⚪ Live Updates Paused'}
+        </Button>
+      </div>
     </div>
   );
 } 

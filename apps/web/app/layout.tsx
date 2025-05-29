@@ -5,9 +5,15 @@ import { Providers } from './providers';
 import { AuthButtons } from '@/components/ui/AuthButtons';
 import { Toaster } from "@/components/ui/toaster";
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { LanguageSwitcher } from '@/components/layout/LanguageSwitcher';
 import { LiveAnnouncer } from '@/components/a11y/live-announcer';
-import { SkipToContent } from '@/components/a11y/skip-to-content';
+import { KeyboardNavigation } from '@/components/a11y/keyboard-navigation';
 import { verifySecrets } from '@/lib/utils/secrets-check';
+import { locales, isRtlLocale, AppLocale } from '@/i18n/config';
+import { getLocaleFromPath } from '@/i18n/config';
+import { usePageMonitoring, ErrorBoundary } from '@/hooks/useMonitoring';
+import { DevMonitorWrapper } from '@/components/ui/dev-monitor';
+import { SkipToContent } from '@/components/a11y/skip-to-content';
 
 // Verify that no default secrets are being used in production
 if (typeof window !== 'undefined') {
@@ -29,65 +35,123 @@ const poppins = Poppins({
   variable: '--font-poppins',
 });
 
-// Define security headers for CSP reporting
-export const generateMetadata = (): Metadata => {
-  // Basic security headers for static metadata
-  return {
-    title: {
-      default: "MelliGold | Secure Gold Trading Platform",
-      template: "%s | MelliGold",
+// Import Vazirmatn font for Farsi/Arabic script
+import localFont from 'next/font/local';
+
+// Load Vazirmatn font with variable settings
+const vazirmatn = localFont({
+  src: [
+    {
+      path: '../public/fonts/vazirmatn-regular.woff2',
+      weight: '400',
+      style: 'normal',
     },
-    description: "Buy and sell gold securely on MelliGold platform. Transparent pricing, real-time market updates, and secure transactions.",
-    keywords: ["gold", "trading", "investment", "secure", "finance", "buy gold", "sell gold"],
-    authors: [{ name: "MelliGold Team" }],
-    metadataBase: new URL(
-      process.env.NEXT_PUBLIC_APP_URL || "https://melligold.com"
-    ),
-    openGraph: {
-      type: 'website',
-      locale: 'en_US',
-      url: 'https://melligold.com',
-      title: 'MelliGold | Secure Gold Trading Platform',
-      description: 'Buy and sell gold securely on MelliGold platform. Transparent pricing, real-time market updates, and secure transactions.',
-      siteName: 'MelliGold',
+    {
+      path: '../public/fonts/vazirmatn-bold.woff2',
+      weight: '700',
+      style: 'normal',
     },
-    twitter: {
-      card: 'summary_large_image',
-      title: 'MelliGold | Secure Gold Trading Platform',
-      description: 'Buy and sell gold securely on MelliGold platform. Transparent pricing, real-time market updates, and secure transactions.',
-    },
-    robots: {
-      index: true,
-      follow: true,
-    },
-    // Adding CSP reporting URL if available
-    other: {
-      'report-to': process.env.NEXT_PUBLIC_CSP_REPORT_URL 
-        ? JSON.stringify({ 
-            group: 'csp-endpoint', 
-            endpoints: [{ url: process.env.NEXT_PUBLIC_CSP_REPORT_URL }],
-            max_age: 10886400 
-          })
-        : undefined
-    }
-  };
+  ],
+  display: 'swap',
+  variable: '--font-vazirmatn',
+});
+
+export const metadata: Metadata = {
+  title: {
+    default: 'MelliGold | Secure Gold Trading Platform',
+    template: '%s | MelliGold',
+  },
+  description: 'Buy and sell gold securely with real-time pricing and secure transactions.',
+  manifest: '/manifest.json',
+  icons: {
+    icon: '/favicon.ico',
+    apple: '/apple-icon.png',
+  },
+  // Set up viewport
+  viewport: {
+    width: 'device-width',
+    initialScale: 1,
+    maximumScale: 5,
+  },
+  // Additional metadata
+  keywords: 'gold, trading, investment, secure, melligold',
+  authors: [{ name: 'MelliGold Team' }],
+  category: 'Finance',
+  // Open Graph
+  openGraph: {
+    type: 'website',
+    siteName: 'MelliGold',
+    title: 'MelliGold | Secure Gold Trading Platform',
+    description: 'Buy and sell gold securely with real-time pricing and secure transactions.',
+    images: [
+      {
+        url: '/og-image.jpg',
+        width: 1200,
+        height: 630,
+        alt: 'MelliGold - Secure Gold Trading Platform',
+      },
+    ],
+  },
+  // Twitter Card
+  twitter: {
+    card: 'summary_large_image',
+    title: 'MelliGold | Secure Gold Trading Platform',
+    description: 'Buy and sell gold securely with real-time pricing and secure transactions.',
+    images: ['/twitter-image.jpg'],
+  },
 };
 
-// Export static metadata for backward compatibility
-export const metadata = generateMetadata();
+export function generateStaticParams() {
+  return locales.map((locale) => ({ locale }));
+}
 
-export default function RootLayout({
-  children,
-}: {
+interface RootLayoutProps {
   children: React.ReactNode;
-}) {
+  params: {
+    locale: AppLocale;
+  };
+}
+
+// Fallback UI for when an error occurs
+function ErrorFallback() {
   return (
-    <html lang="en" className={`${inter.variable} ${poppins.variable}`}>
-      <head>
-        <meta name="referrer" content="strict-origin-when-cross-origin" />
-      </head>
-      <body className={inter.className}>
-        <Providers>
+    <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="bg-card p-8 rounded-lg shadow-lg max-w-md w-full">
+        <h2 className="text-xl font-bold text-destructive mb-4">Something went wrong</h2>
+        <p className="text-muted-foreground mb-6">
+          We're sorry, but there was an error loading this page. Our team has been notified.
+        </p>
+        <div className="flex space-x-4">
+          <a 
+            href="/"
+            className="flex-1 py-2 px-4 bg-primary text-primary-foreground rounded-md text-center hover:bg-primary/90 transition-colors"
+          >
+            Go to homepage
+          </a>
+          <button 
+            onClick={() => window.location.reload()}
+            className="flex-1 py-2 px-4 bg-secondary text-secondary-foreground rounded-md text-center hover:bg-secondary/90 transition-colors"
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RootLayoutContent({ children, locale, isRtl }: { 
+  children: React.ReactNode;
+  locale: string;
+  isRtl: boolean;
+}) {
+  // Initialize page monitoring
+  usePageMonitoring();
+  
+  return (
+    <DevMonitorWrapper>
+      <Providers>
+        <KeyboardNavigation>
           <LiveAnnouncer>
             <SkipToContent contentId="main-content" />
             <header className="bg-card shadow-sm border-b border-border">
@@ -121,6 +185,7 @@ export default function RootLayout({
                     </button>
 
                     <ThemeToggle />
+                    <LanguageSwitcher />
 
                     <div className="relative">
                       <AuthButtons />
@@ -129,9 +194,9 @@ export default function RootLayout({
                 </div>
               </div>
             </header>
-            <main id="main-content" tabIndex={-1} className="py-10">
+            <main id="main-content" tabIndex={-1} className="min-h-screen">
               <div className="max-w-7xl mx-auto sm:px-6 lg:px-8">
-              {children}
+                {children}
               </div>
             </main>
             <footer className="bg-card border-t border-border">
@@ -158,8 +223,42 @@ export default function RootLayout({
               </div>
             </footer>
           </LiveAnnouncer>
-        </Providers>
-        <Toaster />
+        </KeyboardNavigation>
+      </Providers>
+      <Toaster />
+    </DevMonitorWrapper>
+  );
+}
+
+export default function RootLayout({ children, params }: RootLayoutProps) {
+  // Get the locale from the params
+  const locale = params.locale || 'en';
+  
+  // Check if the locale is RTL
+  const isRtl = isRtlLocale(locale);
+  
+  return (
+    <html 
+      lang={locale} 
+      dir={isRtl ? 'rtl' : 'ltr'} 
+      className={`${inter.variable} ${poppins.variable} ${vazirmatn.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        <meta name="referrer" content="strict-origin-when-cross-origin" />
+        {/* Preconnect to key domains */}
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        
+        {/* Preload critical assets */}
+        <link rel="preload" href="/images/logo.svg" as="image" type="image/svg+xml" />
+      </head>
+      <body className={`min-h-screen bg-background font-sans ${isRtl ? 'font-vazirmatn' : 'font-inter'}`}>
+        <ErrorBoundary fallback={<ErrorFallback />}>
+          <RootLayoutContent locale={locale} isRtl={isRtl}>
+            {children}
+          </RootLayoutContent>
+        </ErrorBoundary>
       </body>
     </html>
   );

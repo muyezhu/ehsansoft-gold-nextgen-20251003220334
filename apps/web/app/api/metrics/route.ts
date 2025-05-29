@@ -1,114 +1,103 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { collectDefaultMetrics, Registry, Counter, Histogram, Gauge } from 'prom-client';
-import { getServerSession } from 'next-auth';
+import { getFormattedMetrics, metrics } from '@/lib/monitoring/metrics';
+import { withMonitoring } from '@/middleware/monitoring';
 
-// Create a Registry instance to register metrics in
-const register = new Registry();
-
-// Enable default metrics collection
-collectDefaultMetrics({ register, prefix: 'nextjs_' });
-
-// Define custom metrics
-const httpRequestCounter = new Counter({
-  name: 'nextjs_http_requests_total',
-  help: 'Total number of HTTP requests',
-  labelNames: ['method', 'route', 'status_code'],
-  registers: [register],
-});
-
-const httpRequestDuration = new Histogram({
-  name: 'nextjs_http_request_duration_seconds',
-  help: 'Duration of HTTP requests in seconds',
-  labelNames: ['method', 'route', 'status_code'],
-  buckets: [0.01, 0.05, 0.1, 0.5, 1, 2, 5],
-  registers: [register],
-});
-
-const pageViewCounter = new Counter({
-  name: 'nextjs_page_views_total',
-  help: 'Total number of page views',
-  labelNames: ['page'],
-  registers: [register],
-});
-
-const activeUsers = new Gauge({
-  name: 'nextjs_active_users',
-  help: 'Number of currently active users',
-  registers: [register],
-});
-
-// Track active sessions (simplified)
-let sessionCount = 0;
-
-// Add a client session
-export async function trackSession(add: boolean = true) {
-  if (add) {
-    sessionCount++;
-  } else {
-    sessionCount = Math.max(0, sessionCount - 1);
-  }
-  activeUsers.set(sessionCount);
-}
-
-// Record a page view
-export function recordPageView(page: string) {
-  pageViewCounter.inc({ page });
-}
-
-// Record an HTTP request
-export function recordHttpRequest(method: string, route: string, statusCode: number, duration: number) {
-  httpRequestCounter.inc({ method, route, status_code: statusCode.toString() });
-  httpRequestDuration.observe({ method, route, status_code: statusCode.toString() }, duration);
-}
-
-// Metrics endpoint handler
-export async function GET(request: NextRequest) {
-  // Only allow access from internal networks or with proper authentication
-  const isInternal = request.headers.get('x-forwarded-for')?.startsWith('10.') || 
-                      request.headers.get('x-forwarded-for')?.startsWith('172.16.') ||
-                      request.headers.get('x-forwarded-for')?.startsWith('192.168.');
+/**
+ * API route that exposes application metrics in Prometheus format
+ * This endpoint is meant to be scraped by Prometheus for monitoring.
+ */
+async function handler(req: NextRequest) {
+  // In production, you may want to add authentication here
+  const isProduction = process.env.NODE_ENV === 'production';
   
-  const isAuthorized = await checkAuthorization(request);
-  
-  if (!isInternal && !isAuthorized) {
-    return new NextResponse('Unauthorized', { status: 401 });
+  if (isProduction) {
+    const authHeader = req.headers.get('authorization');
+    
+    if (!authHeader) {
+      return new NextResponse('Unauthorized', {
+        status: 401,
+        headers: {
+          'WWW-Authenticate': 'Basic realm="Metrics Access"'
+        }
+      });
+    }
+    
+    try {
+      // Basic auth check for production
+      const encoded = authHeader.split(' ')[1];
+      const decoded = Buffer.from(encoded, 'base64').toString();
+      const [username, password] = decoded.split(':');
+      
+      const validUsername = process.env.METRICS_USERNAME;
+      const validPassword = process.env.METRICS_PASSWORD;
+      
+      if (username !== validUsername || password !== validPassword) {
+        return new NextResponse('Unauthorized', { 
+          status: 401,
+          headers: {
+            'WWW-Authenticate': 'Basic realm="Metrics Access"'
+          }
+        });
+      }
+    } catch (e) {
+      return new NextResponse('Unauthorized', { 
+        status: 401,
+        headers: {
+          'WWW-Authenticate': 'Basic realm="Metrics Access"'
+        }
+      });
+    }
   }
   
-  // Update active users metric
-  activeUsers.set(sessionCount);
+  // Track this metrics request
+  metrics.recordApiRequest('/api/metrics', 'GET', 200);
   
-  // Return metrics in Prometheus text format
-  const metrics = await register.metrics();
-  return new NextResponse(metrics, {
+  // Get the metrics in Prometheus format
+  const metricsOutput = getFormattedMetrics();
+  
+  // Add build info
+  const buildInfo = `
+# HELP nextjs_build_info Information about the Next.js application build
+# TYPE nextjs_build_info gauge
+nextjs_build_info{version="${process.env.NEXT_PUBLIC_APP_VERSION || 'unknown'}", node_env="${process.env.NODE_ENV}", git_commit="${process.env.NEXT_PUBLIC_GIT_COMMIT || 'unknown'}"} 1
+`;
+
+  // Add runtime info
+  const uptimeSeconds = Math.floor(process.uptime());
+  const memoryUsage = process.memoryUsage();
+  const runtimeInfo = `
+# HELP nodejs_uptime_seconds The uptime of the Node.js process in seconds
+# TYPE nodejs_uptime_seconds gauge
+nodejs_uptime_seconds ${uptimeSeconds}
+
+# HELP nodejs_heap_size_used_bytes The heap memory used by the Node.js process in bytes
+# TYPE nodejs_heap_size_used_bytes gauge
+nodejs_heap_size_used_bytes ${memoryUsage.heapUsed}
+
+# HELP nodejs_heap_size_total_bytes The total heap memory available to the Node.js process in bytes
+# TYPE nodejs_heap_size_total_bytes gauge
+nodejs_heap_size_total_bytes ${memoryUsage.heapTotal}
+
+# HELP nodejs_external_memory_bytes The memory used by C++ objects bound to JavaScript objects managed by V8
+# TYPE nodejs_external_memory_bytes gauge
+nodejs_external_memory_bytes ${memoryUsage.external}
+
+# HELP nodejs_rss_bytes The resident set size memory used by the Node.js process in bytes
+# TYPE nodejs_rss_bytes gauge
+nodejs_rss_bytes ${memoryUsage.rss}
+`;
+
+  // Return the metrics with the correct content type for Prometheus
+  return new NextResponse(buildInfo + runtimeInfo + metricsOutput, {
     headers: {
-      'Content-Type': register.contentType,
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store, max-age=0',
     },
   });
 }
 
-// Helper to check if the request is authorized
-async function checkAuthorization(request: NextRequest): Promise<boolean> {
-  // Check for basic auth
-  const authHeader = request.headers.get('authorization');
-  if (authHeader?.startsWith('Basic ')) {
-    const base64Credentials = authHeader.split(' ')[1];
-    const credentials = Buffer.from(base64Credentials, 'base64').toString('ascii');
-    const [username, password] = credentials.split(':');
-    
-    // Check against environment variables
-    if (
-      username === process.env.METRICS_USERNAME &&
-      password === process.env.METRICS_PASSWORD
-    ) {
-      return true;
-    }
-  }
-  
-  // Check if the user is an admin
-  const session = await getServerSession();
-  if (session?.user && (session.user as any).isAdmin) {
-    return true;
-  }
-  
-  return false;
-}
+// Export the handler with monitoring middleware
+export const GET = withMonitoring(handler);
+
+// Only allow GET requests to this endpoint
+export const dynamic = 'force-dynamic';
