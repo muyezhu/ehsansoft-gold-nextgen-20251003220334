@@ -7,6 +7,13 @@ import { Toaster } from "@/components/ui/toaster";
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LiveAnnouncer } from '@/components/a11y/live-announcer';
 import { SkipToContent } from '@/components/a11y/skip-to-content';
+import { verifySecrets } from '@/lib/utils/secrets-check';
+
+// Verify that no default secrets are being used in production
+if (typeof window !== 'undefined') {
+  // Client-side secrets check
+  verifySecrets();
+}
 
 // Font optimization
 const inter = Inter({
@@ -22,35 +29,52 @@ const poppins = Poppins({
   variable: '--font-poppins',
 });
 
-export const metadata: Metadata = {
-  title: {
-    default: "MelliGold | Secure Gold Trading Platform",
-    template: "%s | MelliGold",
-  },
-  description: "Buy and sell gold securely on MelliGold platform. Transparent pricing, real-time market updates, and secure transactions.",
-  keywords: ["gold", "trading", "investment", "secure", "finance", "buy gold", "sell gold"],
-  authors: [{ name: "MelliGold Team" }],
-  metadataBase: new URL(
-    process.env.NEXT_PUBLIC_APP_URL || "https://melligold.com"
-  ),
-  openGraph: {
-    type: 'website',
-    locale: 'en_US',
-    url: 'https://melligold.com',
-    title: 'MelliGold | Secure Gold Trading Platform',
-    description: 'Buy and sell gold securely on MelliGold platform. Transparent pricing, real-time market updates, and secure transactions.',
-    siteName: 'MelliGold',
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'MelliGold | Secure Gold Trading Platform',
-    description: 'Buy and sell gold securely on MelliGold platform. Transparent pricing, real-time market updates, and secure transactions.',
-  },
-  robots: {
-    index: true,
-    follow: true,
-  },
+// Define security headers for CSP reporting
+export const generateMetadata = (): Metadata => {
+  // Basic security headers for static metadata
+  return {
+    title: {
+      default: "MelliGold | Secure Gold Trading Platform",
+      template: "%s | MelliGold",
+    },
+    description: "Buy and sell gold securely on MelliGold platform. Transparent pricing, real-time market updates, and secure transactions.",
+    keywords: ["gold", "trading", "investment", "secure", "finance", "buy gold", "sell gold"],
+    authors: [{ name: "MelliGold Team" }],
+    metadataBase: new URL(
+      process.env.NEXT_PUBLIC_APP_URL || "https://melligold.com"
+    ),
+    openGraph: {
+      type: 'website',
+      locale: 'en_US',
+      url: 'https://melligold.com',
+      title: 'MelliGold | Secure Gold Trading Platform',
+      description: 'Buy and sell gold securely on MelliGold platform. Transparent pricing, real-time market updates, and secure transactions.',
+      siteName: 'MelliGold',
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: 'MelliGold | Secure Gold Trading Platform',
+      description: 'Buy and sell gold securely on MelliGold platform. Transparent pricing, real-time market updates, and secure transactions.',
+    },
+    robots: {
+      index: true,
+      follow: true,
+    },
+    // Adding CSP reporting URL if available
+    other: {
+      'report-to': process.env.NEXT_PUBLIC_CSP_REPORT_URL 
+        ? JSON.stringify({ 
+            group: 'csp-endpoint', 
+            endpoints: [{ url: process.env.NEXT_PUBLIC_CSP_REPORT_URL }],
+            max_age: 10886400 
+          })
+        : undefined
+    }
+  };
 };
+
+// Export static metadata for backward compatibility
+export const metadata = generateMetadata();
 
 export default function RootLayout({
   children,
@@ -59,6 +83,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className={`${inter.variable} ${poppins.variable}`}>
+      <head>
+        <meta name="referrer" content="strict-origin-when-cross-origin" />
+      </head>
       <body className={inter.className}>
         <Providers>
           <LiveAnnouncer>

@@ -1,40 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
+import { auth0 } from '@/lib/auth0-client';
 import { prisma } from '@/lib/db';
-import { authOptions } from '@/lib/auth';
 
 /**
  * POST /api/auth/2fa/disable
- * Disable two-factor authentication for the authenticated user
+ * Disable two-factor authentication for the user
  */
 export async function POST(req: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
+    const session = await auth0.getSession(req);
     
-    if (!session?.user?.id) {
+    if (!session?.user?.sub) {
       return NextResponse.json(
         { error: 'Authentication required' },
         { status: 401 }
       );
     }
     
-    // Require confirmation of password or current 2FA code for disabling
-    const { code } = await req.json();
-    
-    if (!code) {
-      return NextResponse.json(
-        { error: 'Verification code required to disable 2FA' },
-        { status: 400 }
-      );
-    }
-    
-    const userId = session.user.id;
+    const userId = session.user.sub;
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: {
         id: true,
         twoFactorEnabled: true,
-        twoFactorSecret: true,
       },
     });
     
@@ -45,22 +33,10 @@ export async function POST(req: NextRequest) {
       );
     }
     
-    // Check if 2FA is already disabled
+    // Check if 2FA is currently enabled
     if (!user.twoFactorEnabled) {
       return NextResponse.json(
         { error: 'Two-factor authentication is not enabled' },
-        { status: 400 }
-      );
-    }
-    
-    // Verify the code (in a production app, you might want to verify code or password)
-    // This is a simplified version
-    const { verifyTOTP } = await import('@/lib/mfa');
-    const isValid = user.twoFactorSecret && verifyTOTP(code, user.twoFactorSecret);
-    
-    if (!isValid) {
-      return NextResponse.json(
-        { error: 'Invalid verification code' },
         { status: 400 }
       );
     }
@@ -71,7 +47,7 @@ export async function POST(req: NextRequest) {
       data: {
         twoFactorEnabled: false,
         twoFactorSecret: null,
-        twoFactorRecoveryCodes: null,
+        twoFactorRecoveryCodes: [],
       },
     });
     

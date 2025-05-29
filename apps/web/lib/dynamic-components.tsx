@@ -1,5 +1,6 @@
 'use client';
 
+import React from 'react';
 import dynamic from 'next/dynamic';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -46,8 +47,43 @@ const MapSkeleton = () => (
   </div>
 );
 
+// Loading placeholder for QR code
+const QRCodeSkeleton = () => (
+  <div className="w-full max-w-[200px] h-[200px] rounded-md border bg-muted/30 flex items-center justify-center mx-auto">
+    <div className="text-center">
+      <Skeleton className="w-20 h-20 rounded-md mx-auto mb-2" />
+      <Skeleton className="w-24 h-4 mx-auto" />
+    </div>
+  </div>
+);
+
+// Loading placeholder for dashboard
+const DashboardSkeleton = () => (
+  <div className="space-y-6">
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      {Array.from({ length: 4 }).map((_, i) => (
+        <div key={i} className="p-6 border rounded-lg">
+          <Skeleton className="h-4 w-24 mb-2" />
+          <Skeleton className="h-8 w-32 mb-1" />
+          <Skeleton className="h-4 w-16" />
+        </div>
+      ))}
+    </div>
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="border rounded-lg p-4">
+        <Skeleton className="h-6 w-36 mb-4" />
+        <Skeleton className="w-full h-[300px]" />
+      </div>
+      <div className="border rounded-lg p-4">
+        <Skeleton className="h-6 w-36 mb-4" />
+        <Skeleton className="w-full h-[300px]" />
+      </div>
+    </div>
+  </div>
+);
+
 // Dynamically import chart components with proper typing
-export const DynamicPriceChart: any = dynamic(
+export const DynamicPriceChart = dynamic(
   () => import('@/components/charts/PriceChart').then(mod => mod.PriceChart),
   { 
     ssr: false,
@@ -55,7 +91,7 @@ export const DynamicPriceChart: any = dynamic(
   }
 );
 
-export const DynamicLineChart: any = dynamic(
+export const DynamicLineChart = dynamic(
   () => import('@/components/ui/line-chart').then(mod => mod.LineChart),
   { 
     ssr: false,
@@ -64,7 +100,7 @@ export const DynamicLineChart: any = dynamic(
 );
 
 // Dynamically import rich text editors
-export const DynamicRichTextEditor: any = dynamic(
+export const DynamicRichTextEditor = dynamic(
   () => import('@/components/admin/RichTextEditor').then(mod => mod.RichTextEditor),
   { 
     ssr: false,
@@ -72,7 +108,7 @@ export const DynamicRichTextEditor: any = dynamic(
   }
 );
 
-export const DynamicTipTapEditor: any = dynamic(
+export const DynamicTipTapEditor = dynamic(
   () => import('@/components/editor/TipTapEditor').then(mod => mod.TipTapEditor),
   { 
     ssr: false,
@@ -81,7 +117,7 @@ export const DynamicTipTapEditor: any = dynamic(
 );
 
 // Dynamically import map components
-export const DynamicMapboxPicker: any = dynamic(
+export const DynamicMapboxPicker = dynamic(
   () => import('@/components/ui/mapbox-picker').then(mod => mod.MapboxPicker),
   { 
     ssr: false,
@@ -89,10 +125,34 @@ export const DynamicMapboxPicker: any = dynamic(
   }
 );
 
-export const DynamicMapAddressPicker: any = dynamic(
+export const DynamicMapAddressPicker = dynamic(
   () => import('@/components/ui/map-address-picker').then(mod => mod.default),
   { 
     ssr: false,
     loading: () => <MapSkeleton />
+  }
+);
+
+// Create a wrapper component for QRCode that we can dynamically import
+interface QRCodeGeneratorProps {
+  value: string;
+  size?: number;
+  onGenerated?: (dataUrl: string) => void;
+}
+
+export const QRCodeGenerator = dynamic(
+  () => import('./dynamic-qrcode').then(mod => mod.QRCodeGenerator),
+  {
+    ssr: false,
+    loading: () => <QRCodeSkeleton />
+  }
+);
+
+// Dynamically import the entire AdminAnalyticsDashboard component
+export const DynamicAdminAnalyticsDashboard = dynamic(
+  () => import('@/components/admin/AdminAnalyticsDashboard'),
+  {
+    ssr: false,
+    loading: () => <DashboardSkeleton />
   }
 ); 

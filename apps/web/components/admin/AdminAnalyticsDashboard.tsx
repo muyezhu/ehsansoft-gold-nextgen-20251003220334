@@ -1,23 +1,6 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import {
-  LineChart,
-  Line,
-  AreaChart,
-  Area,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell
-} from 'recharts';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -33,10 +16,38 @@ import {
   BarChart2, 
   PieChart as PieChartIcon,
   Activity,
-  RefreshCw
+  RefreshCw,
+  FileSpreadsheet,
+  FilePdf
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  LineChartDynamic,
+  AreaChartDynamic,
+  BarChartDynamic,
+  PieChartDynamic,
+  Line,
+  Area,
+  Bar,
+  Pie,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+  Cell
+} from '@/lib/dynamic-components';
+import { DateRange } from 'react-day-picker';
+import { UserActivityMetrics } from './UserActivityMetrics';
+import { AnalyticsDateRangePicker } from './AnalyticsDateRangePicker';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 // Types for our data
 interface MetricData {
@@ -49,7 +60,7 @@ interface MetricData {
 interface ChartData {
   date: string;
   value: number;
-  [key: string]: any;
+  [key: string]: string | number;
 }
 
 interface AnalyticsDashboardProps {
@@ -124,8 +135,10 @@ const COLORS = ['#FFBB28', '#A0A0A0', '#00C49F'];
 
 export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) {
   const [timeframe, setTimeframe] = useState('week');
+  const [dateRange, setDateRange] = useState<DateRange | undefined>();
   const [selectedMetric, setSelectedMetric] = useState('trading');
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   
   // Mock data that would come from API in a real implementation
   const [tradingData, setTradingData] = useState<ChartData[]>([]);
@@ -140,8 +153,57 @@ export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) 
     { label: 'New Users', value: 0, change: 0, trend: 'neutral' },
   ]);
   
+  // Handle timeframe change
+  const handleTimeframeChange = (value: string) => {
+    setTimeframe(value);
+    // Reset date range if not custom
+    if (value !== 'custom') {
+      setDateRange(undefined);
+    }
+  };
+  
+  // Handle date range change
+  const handleDateRangeChange = (range: DateRange | undefined) => {
+    setDateRange(range);
+    if (range?.from && range?.to) {
+      setTimeframe('custom');
+      fetchDataForDateRange(range.from, range.to);
+    }
+  };
+  
+  // Fetch data for custom date range
+  const fetchDataForDateRange = (startDate: Date, endDate: Date) => {
+    setIsLoading(true);
+    
+    // Calculate days between dates
+    const diffTime = Math.abs(endDate.getTime() - startDate.getTime());
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    
+    // Generate mock data
+    setTimeout(() => {
+      const newTradingData = generateMockTimeSeriesData(diffDays, 1500000, 0.05);
+      const newUserData = generateMockTimeSeriesData(diffDays, 5000, 0.02);
+      const newRevenueData = generateMockTimeSeriesData(diffDays, 75000, 0.03);
+      const newKycData = generateMockTimeSeriesData(diffDays, 500, 0.1);
+      
+      setTradingData(newTradingData);
+      setUserData(newUserData);
+      setRevenueData(newRevenueData);
+      setKycData(newKycData);
+      
+      updateSummaryMetrics(newTradingData, newUserData, newRevenueData);
+      
+      setIsLoading(false);
+    }, 1000);
+  };
+  
   // Generate mock data on component mount and timeframe change
   useEffect(() => {
+    if (timeframe === 'custom' && dateRange?.from && dateRange?.to) {
+      // Custom date range is already being handled
+      return;
+    }
+    
     setIsLoading(true);
     
     // Simulate API call delay
@@ -168,60 +230,106 @@ export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) 
       setRevenueData(newRevenueData);
       setKycData(newKycData);
       
-      // Calculate summary metrics
-      const lastTradingValue = newTradingData[newTradingData.length - 1].value;
-      const prevTradingValue = newTradingData[0].value;
-      const tradingChange = calculatePercentChange(lastTradingValue, prevTradingValue);
-      
-      const lastUserValue = newUserData[newUserData.length - 1].value;
-      const prevUserValue = newUserData[0].value;
-      const userChange = calculatePercentChange(lastUserValue, prevUserValue);
-      
-      const lastRevenueValue = newRevenueData[newRevenueData.length - 1].value;
-      const prevRevenueValue = newRevenueData[0].value;
-      const revenueChange = calculatePercentChange(lastRevenueValue, prevRevenueValue);
-      
-      const newUserCount = Math.round(newUserData.reduce((sum, item) => sum + (item.value * 0.1), 0));
-      const newUserTrend = newUserCount > 100 ? 'up' : 'down';
-      
-      setSummaryMetrics([
-        { 
-          label: 'Trading Volume', 
-          value: lastTradingValue, 
-          change: tradingChange, 
-          trend: tradingChange > 0 ? 'up' : tradingChange < 0 ? 'down' : 'neutral' 
-        },
-        { 
-          label: 'Active Users', 
-          value: lastUserValue, 
-          change: userChange, 
-          trend: userChange > 0 ? 'up' : userChange < 0 ? 'down' : 'neutral' 
-        },
-        { 
-          label: 'Revenue', 
-          value: lastRevenueValue, 
-          change: revenueChange, 
-          trend: revenueChange > 0 ? 'up' : revenueChange < 0 ? 'down' : 'neutral' 
-        },
-        { 
-          label: 'New Users', 
-          value: newUserCount, 
-          change: 5.2, // Mock percentage change
-          trend: newUserTrend 
-        },
-      ]);
+      updateSummaryMetrics(newTradingData, newUserData, newRevenueData);
       
       setIsLoading(false);
     }, 1000);
   }, [timeframe]);
   
+  // Update summary metrics based on data
+  const updateSummaryMetrics = (
+    tradingData: ChartData[], 
+    userData: ChartData[], 
+    revenueData: ChartData[]
+  ) => {
+    const lastTradingValue = tradingData[tradingData.length - 1].value;
+    const prevTradingValue = tradingData[0].value;
+    const tradingChange = calculatePercentChange(lastTradingValue, prevTradingValue);
+    
+    const lastUserValue = userData[userData.length - 1].value;
+    const prevUserValue = userData[0].value;
+    const userChange = calculatePercentChange(lastUserValue, prevUserValue);
+    
+    const lastRevenueValue = revenueData[revenueData.length - 1].value;
+    const prevRevenueValue = revenueData[0].value;
+    const revenueChange = calculatePercentChange(lastRevenueValue, prevRevenueValue);
+    
+    const newUserCount = Math.round(userData.reduce((sum, item) => sum + (item.value * 0.1), 0));
+    const newUserTrend = newUserCount > 100 ? 'up' : 'down';
+    
+    setSummaryMetrics([
+      { 
+        label: 'Trading Volume', 
+        value: lastTradingValue, 
+        change: tradingChange, 
+        trend: tradingChange > 0 ? 'up' : tradingChange < 0 ? 'down' : 'neutral' 
+      },
+      { 
+        label: 'Active Users', 
+        value: lastUserValue, 
+        change: userChange, 
+        trend: userChange > 0 ? 'up' : userChange < 0 ? 'down' : 'neutral' 
+      },
+      { 
+        label: 'Revenue', 
+        value: lastRevenueValue, 
+        change: revenueChange, 
+        trend: revenueChange > 0 ? 'up' : revenueChange < 0 ? 'down' : 'neutral' 
+      },
+      { 
+        label: 'New Users', 
+        value: newUserCount, 
+        change: 5.2, // Mock percentage change
+        trend: newUserTrend 
+      },
+    ]);
+  };
+  
+  // Function to handle refreshing data
+  const handleRefreshData = () => {
+    setIsRefreshing(true);
+    
+    // Simulate API call
+    setTimeout(() => {
+      if (timeframe === 'custom' && dateRange?.from && dateRange?.to) {
+        fetchDataForDateRange(dateRange.from, dateRange.to);
+      } else {
+        // Generate different data based on timeframe
+        let days = 7;
+        switch (timeframe) {
+          case 'today': days = 1; break;
+          case 'yesterday': days = 2; break;
+          case 'week': days = 7; break;
+          case 'month': days = 30; break;
+          case 'quarter': days = 90; break;
+          case 'year': days = 365; break;
+        }
+        
+        // Generate mock data
+        const newTradingData = generateMockTimeSeriesData(days, 1500000, 0.05);
+        const newUserData = generateMockTimeSeriesData(days, 5000, 0.02);
+        const newRevenueData = generateMockTimeSeriesData(days, 75000, 0.03);
+        const newKycData = generateMockTimeSeriesData(days, 500, 0.1);
+        
+        setTradingData(newTradingData);
+        setUserData(newUserData);
+        setRevenueData(newRevenueData);
+        setKycData(newKycData);
+        
+        updateSummaryMetrics(newTradingData, newUserData, newRevenueData);
+      }
+      
+      setIsRefreshing(false);
+    }, 1000);
+  };
+  
   // Function to handle exporting data
-  const handleExportData = () => {
-    // In a real implementation, this would generate CSV or Excel data
-    console.log('Exporting analytics data...');
+  const handleExportData = (format: 'csv' | 'excel' | 'pdf') => {
+    // In a real implementation, this would generate the file in the specified format
+    console.log(`Exporting analytics data as ${format}...`);
     
     // Mock implementation - in a real app, this would generate and download a file
-    alert('Analytics data export started. The file will be downloaded shortly.');
+    alert(`Analytics data export as ${format} started. The file will be downloaded shortly.`);
   };
   
   // Get current chart data based on selected metric
@@ -245,27 +353,45 @@ export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) 
           </p>
         </div>
         
-        <div className="flex items-center gap-2">
-          <Select
-            value={timeframe}
-            onValueChange={setTimeframe}
-          >
-            <SelectTrigger className="w-[180px]">
-              <SelectValue placeholder="Select timeframe" />
-            </SelectTrigger>
-            <SelectContent>
-              {timeframeOptions.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          <AnalyticsDateRangePicker
+            timeframe={timeframe}
+            onTimeframeChange={handleTimeframeChange}
+            dateRange={dateRange}
+            onDateRangeChange={handleDateRangeChange}
+          />
           
-          <Button variant="outline" onClick={handleExportData}>
-            <Download className="h-4 w-4 mr-2" />
-            Export
+          <Button 
+            variant="outline" 
+            onClick={handleRefreshData}
+            disabled={isRefreshing}
+          >
+            <RefreshCw className={`h-4 w-4 mr-2 ${isRefreshing ? 'animate-spin' : ''}`} />
+            Refresh
           </Button>
+          
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline">
+                <Download className="h-4 w-4 mr-2" />
+                Export
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => handleExportData('csv')}>
+                <FileSpreadsheet className="h-4 w-4 mr-2" />
+                Export as CSV
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => handleExportData('excel')}>
+                <FileSpreadsheet className="h-4 w-4 mr-2" />
+                Export as Excel
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => handleExportData('pdf')}>
+                <FilePdf className="h-4 w-4 mr-2" />
+                Export as PDF
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
       
@@ -302,7 +428,7 @@ export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) 
                   }>
                     {metric.change > 0 ? '+' : ''}{metric.change.toFixed(1)}%
                   </span>
-                  <span className="ml-1 text-muted-foreground">vs. previous {timeframe}</span>
+                  <span className="ml-1 text-muted-foreground">vs. previous period</span>
                 </div>
               </div>
             )}
@@ -354,13 +480,13 @@ export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) 
               <div className="w-full aspect-[4/3] sm:aspect-[16/9]">
                 <ResponsiveContainer width="100%" height="100%">
                   {selectedMetric === 'users' || selectedMetric === 'kyc' ? (
-                    <BarChart data={currentChartData}>
+                    <BarChartDynamic data={currentChartData}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} />
                       <XAxis dataKey="date" />
                       <YAxis />
                       <Tooltip
-                        formatter={(value) => [
-                          selectedMetric === 'revenue' ? formatCurrency(value as number) : formatNumber(value as number),
+                        formatter={(value: number) => [
+                          selectedMetric === 'revenue' ? formatCurrency(value) : formatNumber(value),
                           selectedMetric === 'trading' ? 'Trading Volume' :
                           selectedMetric === 'users' ? 'Active Users' :
                           selectedMetric === 'revenue' ? 'Revenue' :
@@ -377,9 +503,9 @@ export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) 
                         }
                         radius={[4, 4, 0, 0]}
                       />
-                    </BarChart>
+                    </BarChartDynamic>
                   ) : (
-                    <AreaChart data={currentChartData}>
+                    <AreaChartDynamic data={currentChartData}>
                       <defs>
                         <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
                           <stop
@@ -406,8 +532,8 @@ export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) 
                       <XAxis dataKey="date" />
                       <YAxis />
                       <Tooltip
-                        formatter={(value) => [
-                          selectedMetric === 'revenue' ? formatCurrency(value as number) : formatNumber(value as number),
+                        formatter={(value: number) => [
+                          selectedMetric === 'revenue' ? formatCurrency(value) : formatNumber(value),
                           selectedMetric === 'trading' ? 'Trading Volume' :
                           selectedMetric === 'revenue' ? 'Revenue' :
                           'Value'
@@ -424,7 +550,7 @@ export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) 
                         fillOpacity={1}
                         fill="url(#colorValue)"
                       />
-                    </AreaChart>
+                    </AreaChartDynamic>
                   )}
                 </ResponsiveContainer>
               </div>
@@ -448,7 +574,7 @@ export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) 
             ) : (
               <div className="w-full aspect-square max-w-xs mx-auto">
                 <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
+                  <PieChartDynamic>
                     <Pie
                       data={assetAllocationData}
                       cx="50%"
@@ -465,9 +591,9 @@ export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) 
                       ))}
                     </Pie>
                     <Tooltip
-                      formatter={(value) => [`${value}%`, 'Allocation']}
+                      formatter={(value: number) => [`${value}%`, 'Allocation']}
                     />
-                  </PieChart>
+                  </PieChartDynamic>
                 </ResponsiveContainer>
               </div>
             )}
@@ -490,84 +616,52 @@ export function AdminAnalyticsDashboard({ className }: AnalyticsDashboardProps) 
         </Card>
       </div>
       
-      {/* Additional Metrics */}
-      <div className="grid gap-4 grid-cols-1 md:grid-cols-2">
-        {/* User Growth */}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle>User Growth</CardTitle>
-            <CardDescription>
-              New user registrations over time
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {isLoading ? (
-              <div className="w-full aspect-[3/2]">
-                <Skeleton className="w-full h-full" />
-              </div>
-            ) : (
-              <div className="w-full aspect-[3/2]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={userData.map(d => ({ ...d, newUsers: Math.round(d.value * 0.1) }))}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="date" />
-                    <YAxis />
-                    <Tooltip
-                      formatter={(value) => [formatNumber(value as number), 'New Users']}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="newUsers"
-                      stroke="#ff7300"
-                      activeDot={{ r: 8 }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-        
-        {/* Transaction Success Rate */}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle>Transaction Success Rate</CardTitle>
-            <CardDescription>
-              Percentage of successful transactions
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {isLoading ? (
-              <div className="w-full aspect-[3/2]">
-                <Skeleton className="w-full h-full" />
-              </div>
-            ) : (
-              <div className="w-full aspect-[3/2]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={tradingData.map(d => ({
-                      ...d,
-                      successRate: 92 + (Math.random() * 6)
-                    }))}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="date" />
-                    <YAxis domain={[90, 100]} />
-                    <Tooltip
-                      formatter={(value) => [`${value.toFixed(2)}%`, 'Success Rate']}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="successRate"
-                      stroke="#4CAF50"
-                      activeDot={{ r: 8 }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+      {/* User Activity Metrics */}
+      <UserActivityMetrics timeframe={timeframe} />
+      
+      {/* Transaction Success Rate */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle>Transaction Success Rate</CardTitle>
+          <CardDescription>
+            Percentage of successful transactions over time
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {isLoading ? (
+            <div className="w-full aspect-[3/2]">
+              <Skeleton className="w-full h-full" />
+            </div>
+          ) : (
+            <div className="w-full aspect-[3/2]">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChartDynamic
+                  data={tradingData.map(d => ({
+                    ...d,
+                    successRate: 92 + (Math.random() * 6)
+                  }))}
+                >
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="date" />
+                  <YAxis domain={[90, 100]} />
+                  <Tooltip
+                    formatter={(value: number) => [`${value.toFixed(2)}%`, 'Success Rate']}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="successRate"
+                    stroke="#4CAF50"
+                    activeDot={{ r: 8 }}
+                  />
+                </LineChartDynamic>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+      
+      <div className="text-xs text-muted-foreground text-center pt-4 border-t">
+        Data refreshed on {new Date().toLocaleString()}. Analytics are based on system activity.
       </div>
     </div>
   );

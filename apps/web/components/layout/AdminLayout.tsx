@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth0 } from '../../hooks/useAuth0';
-import { AuthGuard } from '../auth/AuthGuard';
+import { AdminGuard } from '../admin/AdminGuard';
 import UserMenu from './UserMenu';
 import {
   LayoutDashboard,
@@ -97,7 +97,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
   };
 
   return (
-    <AuthGuard requireAdmin>
+    <AdminGuard requiredPermissions={['admin:access']}>
       <div className="flex h-screen bg-gray-100">
         {/* Mobile sidebar backdrop */}
         {sidebarOpen && (
@@ -223,6 +223,6 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
           </main>
         </div>
       </div>
-    </AuthGuard>
+    </AdminGuard>
   );
 } 

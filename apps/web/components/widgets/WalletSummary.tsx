@@ -4,30 +4,43 @@ import React from 'react';
 import { WidgetConfig } from '@/lib/dashboard/dashboard-context';
 import { CircularProgressbar, buildStyles } from 'react-circular-progressbar';
 import 'react-circular-progressbar/dist/styles.css';
-import { ArrowUpRight, ArrowDownRight, Wallet } from 'lucide-react';
+import { ArrowUpRight, ArrowDownRight, Wallet, Loader2 } from 'lucide-react';
+import { useWalletBalance } from '@/hooks/useWallet';
 
 interface WalletSummaryWidgetProps {
   widget: WidgetConfig;
 }
 
 export function WalletSummaryWidget({ widget }: WalletSummaryWidgetProps) {
-  // This would typically come from an API
-  const walletData = {
-    totalBalanceUSD: 12450.75,
-    goldBalance: {
-      amount: 5.25, // in grams
-      valueUSD: 8750.50,
-      percentChange24h: 1.8
-    },
-    cashBalance: {
-      amount: 3700.25,
-      percentChange24h: -0.5
-    }
-  };
+  const { data: walletBalance, isLoading, error } = useWalletBalance();
 
-  const totalBalance = walletData.totalBalanceUSD;
-  const goldPercentage = (walletData.goldBalance.valueUSD / totalBalance) * 100;
-  const cashPercentage = (walletData.cashBalance.amount / totalBalance) * 100;
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center h-full min-h-[200px]">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (error || !walletBalance) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full min-h-[200px] p-4 text-center">
+        <p className="text-sm text-muted-foreground">Unable to load wallet data</p>
+        <p className="text-xs text-muted-foreground mt-1">Please try again later</p>
+      </div>
+    );
+  }
+
+  // Calculate values based on real data
+  const goldValueInFiat = walletBalance.goldBalance * walletBalance.currentGoldPrice;
+  const totalBalance = goldValueInFiat + walletBalance.fiatBalance;
+  const goldPercentage = totalBalance > 0 ? (goldValueInFiat / totalBalance) * 100 : 0;
+  const cashPercentage = totalBalance > 0 ? (walletBalance.fiatBalance / totalBalance) * 100 : 0;
+
+  // For the 24h change, we'd typically need historical data
+  // Using static values for now, but this should be replaced with real historical data
+  const goldPercentChange24h = 1.2;
+  const cashPercentChange24h = -0.3;
 
   return (
     <div className="space-y-3">
@@ -61,36 +74,36 @@ export function WalletSummaryWidget({ widget }: WalletSummaryWidgetProps) {
           <div className="flex justify-between items-center">
             <div className="text-xs text-amber-500">Gold</div>
             <div className="flex items-center text-xs">
-              {walletData.goldBalance.percentChange24h >= 0 ? (
+              {goldPercentChange24h >= 0 ? (
                 <ArrowUpRight className="h-3 w-3 text-green-500" />
               ) : (
                 <ArrowDownRight className="h-3 w-3 text-red-500" />
               )}
-              <span className={walletData.goldBalance.percentChange24h >= 0 ? 'text-green-500' : 'text-red-500'}>
-                {Math.abs(walletData.goldBalance.percentChange24h)}%
+              <span className={goldPercentChange24h >= 0 ? 'text-green-500' : 'text-red-500'}>
+                {Math.abs(goldPercentChange24h)}%
               </span>
             </div>
           </div>
-          <div className="text-sm font-bold">{walletData.goldBalance.amount.toFixed(2)}g</div>
-          <div className="text-xs">${walletData.goldBalance.valueUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+          <div className="text-sm font-bold">{walletBalance.goldBalance.toFixed(4)}g</div>
+          <div className="text-xs">${goldValueInFiat.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
         </div>
 
         <div className="bg-blue-500/10 p-2 rounded-md">
           <div className="flex justify-between items-center">
             <div className="text-xs text-blue-500">Cash</div>
             <div className="flex items-center text-xs">
-              {walletData.cashBalance.percentChange24h >= 0 ? (
+              {cashPercentChange24h >= 0 ? (
                 <ArrowUpRight className="h-3 w-3 text-green-500" />
               ) : (
                 <ArrowDownRight className="h-3 w-3 text-red-500" />
               )}
-              <span className={walletData.cashBalance.percentChange24h >= 0 ? 'text-green-500' : 'text-red-500'}>
-                {Math.abs(walletData.cashBalance.percentChange24h)}%
+              <span className={cashPercentChange24h >= 0 ? 'text-green-500' : 'text-red-500'}>
+                {Math.abs(cashPercentChange24h)}%
               </span>
             </div>
           </div>
-          <div className="text-sm font-bold">${walletData.cashBalance.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-          <div className="text-xs">{(walletData.cashBalance.amount / totalBalance * 100).toFixed(0)}% of portfolio</div>
+          <div className="text-sm font-bold">${walletBalance.fiatBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+          <div className="text-xs">{cashPercentage.toFixed(0)}% of portfolio</div>
         </div>
       </div>
     </div>

@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
-import Image from 'next/image';
+import { QRCodeGenerator } from '@/lib/dynamic-components';
 
 interface TwoFactorVerificationFormProps {
   qrCodeUrl: string;
@@ -76,14 +76,13 @@ export function TwoFactorVerificationForm({ qrCodeUrl, onComplete, onBack }: Two
       <CardContent>
         <div className="space-y-6">
           <div className="flex justify-center">
-            {qrCodeUrl.startsWith('data:image') ? (
-              <Image
-                src={qrCodeUrl}
-                alt="QR Code for authenticator app"
-                width={200}
-                height={200}
-                className="border rounded-md"
-              />
+            {qrCodeUrl ? (
+              <div className="border rounded-md p-2 bg-white dark:bg-gray-800">
+                <QRCodeGenerator
+                  value={qrCodeUrl}
+                  size={200}
+                />
+              </div>
             ) : (
               <div className="border rounded-md p-4 bg-muted">
                 <p className="text-sm text-center">QR code not available</p>

@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import Image from 'next/image';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,6 +8,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Copy, Check, Eye, EyeOff, QrCode, Smartphone } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
+import { QRCodeGenerator } from '@/lib/dynamic-components';
 
 export interface AuthenticatorQRCodeProps {
   secretKey: string;
@@ -69,12 +69,9 @@ export function AuthenticatorQRCode({
             <div className="flex justify-center mb-2">
               <div className="border rounded-md p-2 bg-white dark:bg-gray-800">
                 {qrCodeUrl ? (
-                  <Image
-                    src={qrCodeUrl}
-                    alt="QR Code for authenticator app"
-                    width={200}
-                    height={200}
-                    className="mx-auto"
+                  <QRCodeGenerator
+                    value={qrCodeUrl}
+                    size={200}
                   />
                 ) : (
                   <div className="w-[200px] h-[200px] flex items-center justify-center bg-gray-100 dark:bg-gray-700">

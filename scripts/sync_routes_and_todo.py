@@ -10,7 +10,7 @@ from collections import defaultdict
 
 ROOT  = Path(__file__).resolve().parents[1]
 OUT   = ROOT / "output"
-WEB   = ROOT / "apps/web/src/app"
+WEB   = ROOT / "apps/web/app"
 API   = ROOT / "apps/api/app/routers"
 TODO  = ROOT / "docs/todo-tasks.md"
 
@@ -41,7 +41,7 @@ def ensure_page(slug:str):
             if "{re.sub" in content:
                 print(f"  Fixing broken component in {clean_slug_path}")
                 fixed_content = textwrap.dedent(f'''
-                    import {{ Card }} from "@/packages/ui/src/card";
+                    import {{ Card }} from "@/components/ui/card";
 
                     export default function {component_name}() {{
                       return (
@@ -57,7 +57,7 @@ def ensure_page(slug:str):
             print(f"  Error checking file {f}: {e}")
     elif not f.exists():
         content = textwrap.dedent(f'''
-            import {{ Card }} from "@/packages/ui/src/card";
+            import {{ Card }} from "@/components/ui/card";
 
             export default function {component_name}() {{
               return (
@@ -248,47 +248,22 @@ def create_todo_file(all_pages: list):
     
     content.append("### Implementation")
     content.append("- [ ] Flesh out stub pages with real content and forms")
-    content.append("- [ ] Integrate openapi-typescript generated client")
-    content.append("- [ ] Create responsive mobile views for all pages")
-    content.append("- [ ] Implement dark/light mode")
+    content.append("- [ ] Test all user flows for usability and accessibility")
+    content.append("- [ ] Optimize load time and runtime performance")
+    content.append("- [ ] Complete internationalization (Persian/English)")
     content.append("")
     
-    # Quality Section
-    content.append("## 🧪 Quality Assurance\n")
+    content.append("## 🛡️ Security & Compliance\n")
     
-    content.append("### Testing")
-    content.append("- [ ] Add Vitest unit tests for utils/components")
-    content.append("- [ ] Add Playwright E2E for critical flows")
-    content.append("- [ ] Implement API integration tests")
-    content.append("- [ ] Create performance testing suite")
-    content.append("")
+    content.append("- [ ] Complete SHAST/Sekurak secure coding review")
+    content.append("- [ ] Apply missing Content-Security-Policy headers")
+    content.append("- [ ] Implement rate limiting for auth and sensitive operations")
+    content.append("- [ ] Create audit logging system for all sensitive actions")
+    content.append("- [ ] Deploy WAF rules for SQL injection protection")
     
-    content.append("### DevOps")
-    content.append("- [ ] Set up CI/CD pipeline for automated testing")
-    content.append("- [ ] Enable Turborepo remote cache service")
-    content.append("- [ ] Configure monitoring and error tracking")
-    content.append("- [ ] Implement staged deployment process")
-    content.append("")
-    
-    # Accessibility Section
-    content.append("## ♿ Accessibility & Compliance\n")
-    
-    content.append("### Accessibility")
-    content.append("- [ ] Follow Radix UI a11y guidance for every interactive component")
-    content.append("- [ ] Implement keyboard navigation throughout the application")
-    content.append("- [ ] Ensure proper contrast ratios and text scaling")
-    content.append("- [ ] Add screen reader support for critical flows")
-    content.append("")
-    
-    content.append("### Compliance")
-    content.append("- [ ] Implement GDPR compliance features")
-    content.append("- [ ] Create privacy policy and terms of service pages")
-    content.append("- [ ] Ensure KYC/AML compliance in user flows")
-    content.append("- [ ] Set up security audit process")
-    
-    # Write the file
-    TODO.write_text("\n".join(content), encoding='utf-8')
-    print(f"Created organized TODO file at {TODO}")
+    # Write to file
+    TODO.write_text('\n'.join(content), encoding='utf-8')
+    print(f"TODO file updated at {TODO}")
 
 def append_todo(slug:str):
     """Add a page to the TODO list using the old method.
@@ -314,31 +289,38 @@ def append_todo(slug:str):
             f.write(box + "\n")
 
 def fix_existing_components():
-    """Find and fix all components with template string errors."""
+    """Fix any existing broken components that use the template string directly."""
     fixed_count = 0
-    for tsx_file in WEB.glob('**/page.tsx'):
+    # Path is relative to the script location (should be in project root)
+    for f in WEB.glob('**/page.tsx'):
         try:
-            content = tsx_file.read_text(encoding='utf-8', errors='ignore')
+            content = f.read_text(encoding='utf-8', errors='ignore')
             if "{re.sub" in content:
-                slug = str(tsx_file.parent).replace(str(WEB), '').replace('\\', '/')
+                # Extract the slug from the path
+                slug = str(f.parent).replace(str(WEB), '').replace('\\', '/')
                 component_name = to_camel_case(slug)
-                print(f"  Fixing broken component in {slug}")
+                
+                # Create fixed content
                 fixed_content = textwrap.dedent(f'''
-                    import {{ Card }} from "@/packages/ui/src/card";
+                    import {{ Card }} from "@/components/ui/card";
 
                     export default function {component_name}() {{
                       return (
                         <Card className="prose mx-auto my-16 p-10 text-center">
                           <h1 className="text-3xl font-bold mb-4">Coming Soon</h1>
-                          <p>This page (<code>{slug}</code>) is scaffolded automatically.</p>
+                          <p>This page (<code>/{slug}</code>) is scaffolded automatically.</p>
                         </Card>
                       );
                     }}
                 ''')
-                tsx_file.write_text(fixed_content.lstrip(), encoding='utf-8')
+                
+                # Write fixed content
+                f.write_text(fixed_content.lstrip(), encoding='utf-8')
                 fixed_count += 1
+                print(f"  Fixed broken component in {slug}")
         except Exception as e:
-            print(f"  Error fixing file {tsx_file}: {e}")
+            print(f"  Error checking file {f}: {e}")
+    
     return fixed_count
 
 def cleanup_duplicate_tab_dirs():
@@ -381,6 +363,6 @@ def main():
     create_todo_file(all_pages)
     
     print('✅ Sync complete.')
-
-if __name__ == '__main__':
+    
+if __name__ == "__main__":
     main() 

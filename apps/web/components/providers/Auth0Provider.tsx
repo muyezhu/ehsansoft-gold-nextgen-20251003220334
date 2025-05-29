@@ -51,7 +51,10 @@ export default function Auth0ProviderWrapper({ children }: Auth0ProviderWrapperP
       }}
       onRedirectCallback={onRedirectCallback}
       useRefreshTokens={true}
-      cacheLocation="localstorage"
+      // Use cookies instead of localStorage for better security against XSS attacks
+      cacheLocation="memory"
+      cookieDomain={typeof window !== 'undefined' ? window.location.hostname : undefined}
+      useCookiesForTransactions={true}
     >
       {children}
     </Auth0Provider>

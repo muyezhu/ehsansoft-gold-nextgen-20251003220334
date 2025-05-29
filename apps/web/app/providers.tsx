@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode } from 'react';
+import { ReactNode, useEffect } from 'react';
 import { ThemeProvider } from '@/lib/theme/theme-provider';
 import { WebSocketProvider } from '@/lib/contexts/websocket';
 import { NotificationProvider } from '@/components/Notification';
@@ -12,6 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { useState } from "react";
 import { AuthProvider } from "@/components/providers/AuthProvider";
+import { initializeAuth0Client } from '@/lib/auth/auth0Client';
 
 // Create a client
 const supabase = createClient(
@@ -25,6 +26,14 @@ interface ProvidersProps {
 
 export function Providers({ children }: ProvidersProps) {
   const [queryClient] = useState(() => new QueryClient());
+
+  // Initialize Auth0 client on app load
+  useEffect(() => {
+    // Initialize the Auth0 client for use in services
+    initializeAuth0Client().catch(error => {
+      console.error('Failed to initialize Auth0 client:', error);
+    });
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

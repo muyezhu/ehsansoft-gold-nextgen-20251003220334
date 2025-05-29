@@ -30,4 +30,5 @@ export function formatWeight(weight: number, locale = 'fa-IR'): string {
   }).format(weight) + ' گرم';
 }
 
-export { cn } from './cn'; 
+export { cn } from './cn';
+export * from './format'; // Export all format utilities 

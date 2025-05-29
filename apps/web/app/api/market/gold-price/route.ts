@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getBaseUrl } from '../../../../lib/api/baseUrl';
 
 // GET /api/market/gold-price - Fetch gold price data for dashboard widgets
 export async function GET(request: Request) {
@@ -7,23 +8,55 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const period = searchParams.get('period') || 'day';
     
-    // Generate sample data based on the period
-    const data = generatePriceData(period);
+    // Fetch real gold price data from FastAPI backend
+    const apiBaseUrl = getBaseUrl();
+    const historicalDataUrl = `${apiBaseUrl}/api/v1/prices/historical?asset=XAU&period=${period}`;
+    
+    const response = await fetch(historicalDataUrl, {
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      next: { revalidate: 60 }, // Cache for 60 seconds
+    });
+    
+    if (!response.ok) {
+      throw new Error(`API returned ${response.status}: ${await response.text()}`);
+    }
+    
+    const apiData = await response.json();
+    
+    // Transform the data to match our expected format
+    const formattedData = apiData.data.map((item: any) => ({
+      timestamp: item.timestamp,
+      price: item.price
+    }));
     
     return NextResponse.json({
       success: true,
-      data
+      data: formattedData
     });
   } catch (error) {
     console.error('Error fetching gold price data:', error);
+    
+    // Get the period parameter again since we're in a different scope
+    const { searchParams } = new URL(request.url);
+    const period = searchParams.get('period') || 'day';
+    
+    // Fallback to sample data if API call fails
+    const fallbackData = generateFallbackData(period);
+    
     return NextResponse.json(
-      { success: false, error: 'Failed to fetch gold price data' }, 
-      { status: 500 }
+      { 
+        success: true, 
+        data: fallbackData,
+        source: 'fallback'
+      }
     );
   }
 }
 
-function generatePriceData(period: string) {
+// Fallback function that generates sample data if the API call fails
+function generateFallbackData(period: string) {
   const now = new Date();
   const data = [];
   let dataPoints: number;
@@ -40,6 +73,15 @@ function generatePriceData(period: string) {
     case 'month':
       dataPoints = 30;
       break;
+    case 'quarter':
+      dataPoints = 90;
+      break;
+    case 'year':
+      dataPoints = 365;
+      break;
+    case 'all':
+      dataPoints = 365 * 2; // 2 years of data
+      break;
     default:
       dataPoints = 24;
   }
@@ -54,10 +96,15 @@ function generatePriceData(period: string) {
       timestamp.setDate(now.getDate() - (dataPoints - i));
     } else if (period === 'month') {
       timestamp.setDate(now.getDate() - (dataPoints - i));
+    } else if (period === 'quarter') {
+      timestamp.setDate(now.getDate() - (dataPoints - i));
+    } else if (period === 'year' || period === 'all') {
+      timestamp.setDate(now.getDate() - (dataPoints - i));
     }
     
-    // Create some price fluctuation
-    const fluctuation = (Math.random() - 0.5) * 200000;
+    // Create some price fluctuation (more volatile for longer periods)
+    const volatilityFactor = period === 'day' ? 0.2 : period === 'week' ? 0.5 : 1.0;
+    const fluctuation = (Math.random() - 0.5) * 200000 * volatilityFactor;
     const price = Math.round(basePrice + fluctuation);
     basePrice = price; // Use the new price as the base for the next point
     

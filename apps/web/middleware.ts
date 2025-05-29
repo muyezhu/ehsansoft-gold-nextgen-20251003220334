@@ -1,32 +1,73 @@
 import { NextRequest, NextResponse } from 'next/server';
-import type { NextRequest } from 'next/server';
 import { auth0 } from './lib/auth0-client';
 import { generateRequestId } from './lib/utils/requestId';
-import { locales, Locale } from './i18n/config';
-import Negotiator from 'negotiator';
+import { locales, type AppLocale } from './i18n/config';
+import { rateLimit } from './middleware/rateLimit';
+
+// Type for supported locales
+type Locale = string;
 
 // Check if a user is verified
 function isVerified(user: any): boolean {
   return user && user.email_verified === true;
 }
 
-// Check if user has admin role
+// Check if user has admin role - enhanced with multiple checks
 function isAdmin(user: any): boolean {
-  // Check if user has admin role from Auth0
-  if (user && user.user_metadata && user.user_metadata.role === 'admin') {
+  if (!user) return false;
+  
+  // Track all admin indicators to log which one matched
+  const adminIndicators: string[] = [];
+  
+  // Check if user has admin role from Auth0 user_metadata
+  if (user.user_metadata && user.user_metadata.role === 'admin') {
+    adminIndicators.push('user_metadata.role');
     return true;
   }
   
-  // If using Auth0 namespaced claims
+  // Check for Auth0 namespaced claims (more secure, recommended approach)
   const namespace = process.env.NEXT_PUBLIC_AUTH0_NAMESPACE || 'https://melligold.com';
-  if (user && user[`${namespace}/roles`] && user[`${namespace}/roles`].includes('admin')) {
+  if (user[`${namespace}/roles`] && Array.isArray(user[`${namespace}/roles`]) && 
+      user[`${namespace}/roles`].includes('admin')) {
+    adminIndicators.push(`${namespace}/roles`);
     return true;
   }
   
-  // If using regular roles claim
-  if (user && user.roles && user.roles.includes('admin')) {
+  // Check for permissions that imply admin access
+  if (user[`${namespace}/permissions`] && Array.isArray(user[`${namespace}/permissions`])) {
+    const adminPermissions = ['manage:users', 'read:admin-panel', 'manage:settings'];
+    const hasAdminPermission = adminPermissions.some(p => user[`${namespace}/permissions`].includes(p));
+    
+    if (hasAdminPermission) {
+      adminIndicators.push(`${namespace}/permissions`);
+      return true;
+    }
+  }
+  
+  // Check regular roles claim (fallback)
+  if (user.roles && Array.isArray(user.roles) && user.roles.includes('admin')) {
+    adminIndicators.push('roles');
     return true;
   }
+  
+  // Check app_metadata (Auth0 convention for server-controlled metadata)
+  if (user.app_metadata && user.app_metadata.is_admin === true) {
+    adminIndicators.push('app_metadata.is_admin');
+    return true;
+  }
+  
+  // Log the check result for debugging
+  console.debug('Admin check failed for user', { 
+    userId: user.sub || user.id,
+    email: user.email,
+    checkedProperties: [
+      'user_metadata.role', 
+      `${namespace}/roles`,
+      `${namespace}/permissions`,
+      'roles',
+      'app_metadata.is_admin'
+    ]
+  });
   
   return false;
 }
@@ -36,30 +77,42 @@ function isAdmin(user: any): boolean {
  * @param request Next.js request
  * @returns Preferred locale
  */
-function getLocale(request: NextRequest): Locale {
-  // Negotiator expects plain object so we need to transform headers
-  const negotiatorHeaders: Record<string, string> = {};
-  request.headers.forEach((value, key) => (negotiatorHeaders[key] = value));
-
-  // Use negotiator and intl-locale-matcher to get best locale
-  let languages = new Negotiator({ headers: negotiatorHeaders }).languages();
-  const defaultLocale: Locale = 'en'; // Default locale if no match
+function getLocale(request: NextRequest): AppLocale {
+  // For header parsing - using simple approach instead of Negotiator
+  const acceptLanguage = request.headers.get('accept-language') || '';
+  const parsedLanguages = acceptLanguage
+    .split(',')
+    .map(lang => lang.split(';')[0].trim());
 
   // Get locale from cookie
   const localeCookie = request.cookies.get('NEXT_LOCALE');
-  if (localeCookie?.value && locales.includes(localeCookie.value as Locale)) {
-    return localeCookie.value as Locale;
+  if (localeCookie?.value && locales.includes(localeCookie.value as AppLocale)) {
+    return localeCookie.value as AppLocale;
   }
 
   // If no locale found or invalid, try to match from Accept-Language header
-  return (languages.find(lang => 
-    locales.includes(lang as Locale)) as Locale) || defaultLocale;
+  const defaultLocale: AppLocale = 'en';
+  
+  // Find the first language in the Accept-Language header that matches our supported locales
+  const matchedLocale = parsedLanguages.find(lang => 
+    locales.includes(lang as AppLocale));
+  
+  return (matchedLocale as AppLocale) || defaultLocale;
 }
 
 export async function middleware(request: NextRequest) {
   try {
     // Generate a request ID for tracing
     const requestId = generateRequestId();
+    
+    // Check rate limits for API routes before any other processing
+    if (request.nextUrl.pathname.startsWith('/api/')) {
+      const rateLimitResponse = await rateLimit(request);
+      if (rateLimitResponse) {
+        // If rate limited, return the response with appropriate headers
+        return rateLimitResponse;
+      }
+    }
     
     // Use Auth0 middleware for authentication
     const response = await auth0.middleware(request);
@@ -71,12 +124,38 @@ export async function middleware(request: NextRequest) {
     // Get the current path
     const path = request.nextUrl.pathname;
     
-    // Check if the route requires admin access
+    // Enhanced admin route protection
     if (path.startsWith('/admin') || path.startsWith('/api/admin')) {
-      // If no user or not an admin, redirect to unauthorized page
-      if (!user || !isAdmin(user)) {
+      // Check for presence of user first
+      if (!user) {
+        console.warn(`Unauthenticated admin access attempt: ${path}`, { 
+          requestId,
+          ip: request.ip || request.headers.get('x-forwarded-for') || 'unknown'
+        });
+        return NextResponse.redirect(new URL('/api/auth/login?returnTo=/admin', request.url));
+      }
+      
+      // Check if user has admin role
+      if (!isAdmin(user)) {
+        // Log detailed information about the unauthorized attempt
+        console.warn(`Unauthorized admin access attempt: ${path}`, { 
+          userId: user.sub || user.id,
+          email: user.email,
+          roles: user.roles || [],
+          requestId,
+          ip: request.ip || request.headers.get('x-forwarded-for') || 'unknown'
+        });
+        
+        // Redirect to unauthorized page
         return NextResponse.redirect(new URL('/unauthorized', request.url));
       }
+      
+      // Log successful admin access for audit purposes
+      console.info(`Admin access: ${path}`, {
+        userId: user.sub || user.id,
+        email: user.email,
+        requestId
+      });
     }
   
     // List of routes that require verified email
@@ -85,6 +164,9 @@ export async function middleware(request: NextRequest) {
       '/funds/deposit',
       '/funds/withdraw',
       '/automatic-buysell',
+      '/api/wallet/withdraw',
+      '/api/orders/create',
+      '/api/trading',
     ];
     
     // Check if the current path requires verification
@@ -92,6 +174,11 @@ export async function middleware(request: NextRequest) {
 
     // If accessing a route that requires verification but user is not verified, redirect to verification page
     if (requiresVerification && user && !isVerified(user)) {
+      console.warn(`Unverified user attempting to access: ${path}`, { 
+        userId: user.sub || user.id, 
+        email: user.email,
+        requestId
+      });
       return NextResponse.redirect(new URL('/account/verify-email', request.url));
     }
     
@@ -103,17 +190,16 @@ export async function middleware(request: NextRequest) {
       newResponse.headers.set('X-Request-ID', requestId);
       
       // Add user ID if available, for audit logging
-      if (user && user.id) {
-        newResponse.headers.set('X-User-ID', user.id);
+      if (user && (user.sub || user.id)) {
+        newResponse.headers.set('X-User-ID', user.sub || user.id);
       }
       
       return newResponse;
     }
     
-    // Skip middleware for api routes, public files, static assets, etc.
+    // Skip middleware for public files, static assets, etc.
     if (
       path.startsWith('/_next') ||
-      path.startsWith('/api') ||
       path.startsWith('/static') ||
       path.includes('.') ||
       path.startsWith('/favicon.ico')
@@ -144,7 +230,7 @@ export async function middleware(request: NextRequest) {
       )
     );
   } catch (error) {
-    console.error('Auth0 middleware error:', error);
+    console.error('Middleware error:', error);
     // Return a redirect to login page or a generic error response
     return NextResponse.redirect(new URL('/api/auth/login', request.url));
   }

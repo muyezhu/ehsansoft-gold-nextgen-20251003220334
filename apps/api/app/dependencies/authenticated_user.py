@@ -6,17 +6,20 @@ authorization that can be injected into FastAPI route functions.
 """
 from typing import Optional, Annotated, Union
 from datetime import datetime, timedelta
+import logging
 
 from fastapi import Depends, HTTPException, status, Request, Header
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from jose import jwt, JWTError
 from sqlmodel import Session
 
 from app.core.database import db_session
 from app.core.config import settings
 from app.models.user import User
 from app.models.two_factor import TwoFactorAuth
-from app.services.auth import get_token_data, validate_auth0_token
+from app.services.auth import validate_auth0_token
+
+# Setup logger
+logger = logging.getLogger(__name__)
 
 # Setup HTTPBearer for token extraction
 security = HTTPBearer(auto_error=False)
@@ -28,7 +31,7 @@ async def get_current_user(
     session: Session = Depends(db_session),
 ) -> User:
     """
-    Get the current authenticated user based on JWT token.
+    Get the current authenticated user based on Auth0 JWT token.
     
     Args:
         request: FastAPI request object
@@ -55,77 +58,92 @@ async def get_current_user(
         token = credentials.credentials
     
     try:
-        # Determine token type and validate
-        if token.startswith("eyJ") and "." in token:
-            # Looks like a JWT, check if it's Auth0 or internal
-            if settings.AUTH_PROVIDER == "auth0":
-                # Validate Auth0 token
-                user_data = await validate_auth0_token(token)
-            else:
-                # Validate internal JWT
-                payload = jwt.decode(
-                    token, 
-                    settings.SECRET_KEY, 
-                    algorithms=[settings.JWT_ALGORITHM]
-                )
-                user_data = payload.get("sub")
-                
-            # Handle both email or user_id cases
-            user_identifier = user_data.get("email") if isinstance(user_data, dict) else user_data
-            
-            # Get user from database
-            if "@" in str(user_identifier):
-                # If email
-                user = session.query(User).filter(User.email == user_identifier).first()
-            else:
-                # If user_id
-                user = session.query(User).filter(User.id == user_identifier).first()
-        else:
-            # Not a valid token format
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid authentication credentials",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+        # Validate Auth0 token
+        user_data = await validate_auth0_token(token)
+        
+        # Extract user identifier - could be sub (user_id) or email
+        user_identifier = user_data.get("sub")  # Auth0 uses 'sub' for the user ID
+        email = user_data.get("email")
+        
+        # Get user from database
+        user = None
+        
+        # Try to find user by Auth0 ID first
+        if user_identifier:
+            user = session.query(User).filter(User.auth0_id == user_identifier).first()
+        
+        # If not found by ID, try by email (for users who might have been created before Auth0 integration)
+        if user is None and email:
+            user = session.query(User).filter(User.email == email).first()
         
         if user is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="User not found",
-                headers={"WWW-Authenticate": "Bearer"},
+            # User exists in Auth0 but not in our database, create a new user
+            logger.info(f"Creating new user from Auth0: {user_identifier} / {email}")
+            
+            new_user = User(
+                auth0_id=user_identifier,
+                email=email,
+                name=user_data.get("name", ""),
+                email_verified=user_data.get("email_verified", False),
+                is_active=True
             )
+            
+            session.add(new_user)
+            await session.commit()
+            await session.refresh(new_user)
+            return new_user
         
         return user
     
-    except JWTError:
+    except Exception as error:
+        logger.error(f"Authentication error: {str(error)}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token",
+            detail="Invalid authentication credentials",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
 
-async def get_current_active_user(
-    current_user: Annotated[User, Depends(get_current_user)]
-) -> User:
+async def get_current_active_user(current_user: User = Depends(get_current_user)) -> User:
     """
-    Get the current active user, checking that account is not disabled.
+    Get the current user and verify they are active.
     
     Args:
-        current_user: Authenticated user from get_current_user
+        current_user: The authenticated user
         
     Returns:
-        User: The active authenticated user
+        User: The user if they are active
         
     Raises:
-        HTTPException: If user is inactive
+        HTTPException: If the user is not active
     """
-    if current_user.is_disabled:
+    if not current_user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="User account is disabled",
+            detail="Inactive user"
         )
+    return current_user
+
+
+def admin_required(current_user: User = Depends(get_current_active_user)) -> User:
+    """
+    Verify the current user has admin privileges.
     
+    Args:
+        current_user: The authenticated active user
+        
+    Returns:
+        User: The user if they have admin privileges
+        
+    Raises:
+        HTTPException: If the user doesn't have admin privileges
+    """
+    # Check if user is admin based on Auth0 roles
+    if not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin privileges required"
+        )
     return current_user
 
 

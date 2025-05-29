@@ -47,6 +47,7 @@
     "node": ">=18"
   },
   "dependencies": {
+    "@auth0/auth0-spa-js": "^2.1.3",
     "@auth0/nextjs-auth0": "^4.4.2",
     "@melligold/typescript-config": "workspace:*",
     "@prisma/client": "^6.6.0",

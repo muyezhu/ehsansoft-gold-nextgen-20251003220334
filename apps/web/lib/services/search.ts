@@ -1,4 +1,6 @@
 // Types
+import { getTokenSilently } from '@/lib/auth/auth0Client';
+
 export interface SearchResult {
   type: string;
   id: string;
@@ -28,20 +30,28 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1
 
 // Helper function to get auth token
 async function getAuthToken(): Promise<string | null> {
-  // This is a placeholder that should be replaced with your actual auth implementation
   try {
-    // Check if window is defined (browser environment)
-    if (typeof window !== 'undefined') {
-      // Try to get token from localStorage or sessionStorage
-      const token = localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token');
-      if (token) return token;
+    // Try to get token from Auth0 client utility
+    return await getTokenSilently();
+  } catch (error) {
+    console.error('Error getting auth token:', error);
+    
+    // For development mode
+    if (process.env.NODE_ENV === 'development') {
+      return 'dev_mode_token';
     }
     
     // Return null if no token found
     return null;
-  } catch (error) {
-    console.error('Error getting auth token:', error);
-    return null;
+  }
+}
+
+// Add this to the window interface for TypeScript
+declare global {
+  interface Window {
+    __auth0Client?: {
+      getTokenSilently(): Promise<string>;
+    };
   }
 }
 

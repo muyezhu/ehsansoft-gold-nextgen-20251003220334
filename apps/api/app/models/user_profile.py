@@ -197,13 +197,44 @@ class UserProfile(Base):
         else:
             self._bank_iban = self._encrypt_value(value)
     
+    # Encryption/decryption methods
     def _encrypt_value(self, value: str) -> str:
-        """Encrypt a value using pgcrypto."""
-        return text("encrypt_pii(:data, :key)").bindparams(data=value, key=ENCRYPTION_KEY)
+        """
+        Encrypt a value using PostgreSQL's pgp_sym_encrypt function.
+        
+        This method is meant to be used internally by the hybrid properties.
+        The actual encryption happens at the database level using pgcrypto.
+        
+        Args:
+            value: The string value to encrypt
+            
+        Returns:
+            str: SQL expression that will encrypt the value when executed
+        """
+        if not value:
+            return None
+            
+        # In SQLAlchemy, this creates an SQL expression: pgp_sym_encrypt(value, key)
+        # The actual encryption happens in the database
+        return text(f"pgp_sym_encrypt('{value}', '{ENCRYPTION_KEY}')").execution_options(literal_binds=True)
     
-    def _decrypt_value(self, value: str) -> str:
-        """Decrypt a value using pgcrypto."""
-        return text("decrypt_pii(:data, :key)").bindparams(data=value, key=ENCRYPTION_KEY)
+    def _decrypt_value(self, encrypted_value: str) -> str:
+        """
+        Decrypt a value using PostgreSQL's pgp_sym_decrypt function.
+        
+        This method assumes the value was encrypted using pgp_sym_encrypt.
+        
+        Args:
+            encrypted_value: The encrypted string value
+            
+        Returns:
+            str: The decrypted value
+        """
+        if not encrypted_value:
+            return None
+            
+        # Create SQL expression to decrypt the value using pgp_sym_decrypt
+        return text(f"pgp_sym_decrypt({encrypted_value}::bytea, '{ENCRYPTION_KEY}')").execution_options(literal_binds=True)
     
     def __repr__(self):
         """Return string representation of UserProfile."""

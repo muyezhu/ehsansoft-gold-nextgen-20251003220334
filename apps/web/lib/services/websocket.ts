@@ -61,9 +61,18 @@ export interface ConnectionMessage extends BaseMessage {
   channel: string;
 }
 
+// Ping message
+export interface PingMessage extends BaseMessage {
+  type: 'ping';
+  id: string;
+  timestamp: number;
+}
+
 // Pong message
 export interface PongMessage extends BaseMessage {
   type: 'pong';
+  id: string; // Echo of ping id
+  timestamp: number;
 }
 
 export type WebSocketMessage = 
@@ -72,6 +81,7 @@ export type WebSocketMessage =
   | OrderMessage 
   | SystemMessage
   | ConnectionMessage
+  | PingMessage
   | PongMessage;
 
 // WebSocket endpoints
@@ -87,6 +97,7 @@ export interface WebSocketOptions {
   onMessage?: (message: WebSocketMessage) => void;
   onStateChange?: (state: ConnectionState) => void;
   pingInterval?: number; // Milliseconds
+  pongTimeout?: number; // Milliseconds
   reconnect?: boolean;
   reconnectInterval?: number; // Milliseconds
   maxReconnectAttempts?: number;
@@ -98,15 +109,21 @@ export class WebSocketClient {
   private token?: string;
   private state: ConnectionState = ConnectionState.CLOSED;
   private pingIntervalId?: number;
+  private pongTimeoutId?: number;
+  private healthCheckIntervalId?: number;
   private reconnectTimeoutId?: number;
   private reconnectAttempts: number = 0;
   private options: Required<WebSocketOptions>;
+  private lastPingId?: string;
+  private lastPingSent: number = 0;
+  private lastPongReceived: number = 0;
 
   // Default options
   private static defaultOptions: Required<WebSocketOptions> = {
     onMessage: () => {},
     onStateChange: () => {},
     pingInterval: 15000, // 15 seconds
+    pongTimeout: 10000, // 10 seconds
     reconnect: true,
     reconnectInterval: 5000, // 5 seconds
     maxReconnectAttempts: 5
@@ -201,7 +218,8 @@ export class WebSocketClient {
   private handleOpen(): void {
     this.updateState(ConnectionState.OPEN);
     this.reconnectAttempts = 0;
-    this.startPingInterval();
+    this.lastPongReceived = Date.now(); // Initialize with current time
+    this.startHeartbeat();
   }
 
   /**
@@ -209,11 +227,46 @@ export class WebSocketClient {
    */
   private handleMessage(event: MessageEvent): void {
     try {
-      const data = JSON.parse(event.data) as WebSocketMessage;
+      let data: WebSocketMessage;
+      
+      // Handle string messages for backward compatibility
+      if (typeof event.data === 'string' && event.data === 'pong') {
+        data = {
+          type: 'pong',
+          id: this.lastPingId || 'unknown',
+          timestamp: Date.now()
+        };
+      } else {
+        data = JSON.parse(event.data) as WebSocketMessage;
+      }
+      
+      // Handle pong messages
+      if (data.type === 'pong') {
+        this.handlePong(data as PongMessage);
+      }
+      
+      // Pass message to handler
       this.options.onMessage(data);
     } catch (error) {
       console.error('Failed to parse WebSocket message:', error);
     }
+  }
+
+  /**
+   * Handle pong response
+   */
+  private handlePong(pong: PongMessage): void {
+    // Clear pong timeout
+    if (this.pongTimeoutId) {
+      clearTimeout(this.pongTimeoutId);
+      this.pongTimeoutId = undefined;
+    }
+    
+    // Update last pong timestamp
+    this.lastPongReceived = Date.now();
+    
+    // Log for debugging
+    console.debug(`WebSocket pong received. Latency: ${this.lastPongReceived - this.lastPingSent}ms`);
   }
 
   /**
@@ -231,12 +284,19 @@ export class WebSocketClient {
     this.updateState(ConnectionState.CLOSED);
     this.clearTimers();
 
+    console.debug(`WebSocket closed. Code: ${event.code}, Reason: ${event.reason || 'No reason provided'}`);
+
     // Attempt to reconnect if enabled
     if (this.options.reconnect && this.reconnectAttempts < this.options.maxReconnectAttempts) {
       this.reconnectAttempts++;
+      const backoffTime = this.options.reconnectInterval * Math.pow(1.5, this.reconnectAttempts - 1);
+      console.debug(`Attempting to reconnect in ${backoffTime}ms (attempt ${this.reconnectAttempts}/${this.options.maxReconnectAttempts})`);
+      
       this.reconnectTimeoutId = window.setTimeout(() => {
         this.connect();
-      }, this.options.reconnectInterval);
+      }, backoffTime);
+    } else if (this.reconnectAttempts >= this.options.maxReconnectAttempts) {
+      console.warn(`Maximum reconnection attempts (${this.options.maxReconnectAttempts}) reached. Giving up.`);
     }
   }
 
@@ -249,13 +309,97 @@ export class WebSocketClient {
   }
 
   /**
+   * Start the heartbeat mechanism to keep the connection alive and detect disconnects
+   */
+  private startHeartbeat(): void {
+    this.clearTimers();
+    
+    // Start ping interval
+    this.startPingInterval();
+    
+    // Start health check interval
+    this.healthCheckIntervalId = window.setInterval(() => {
+      this.checkConnectionHealth();
+    }, this.options.pingInterval);
+  }
+
+  /**
    * Start the ping interval to keep the connection alive
    */
   private startPingInterval(): void {
-    this.clearTimers();
     this.pingIntervalId = window.setInterval(() => {
-      this.send('ping');
+      this.sendPing();
     }, this.options.pingInterval);
+  }
+
+  /**
+   * Send a ping message and set up pong timeout
+   */
+  private sendPing(): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    
+    // Generate ping ID
+    this.lastPingId = Math.random().toString(36).substring(2, 15);
+    this.lastPingSent = Date.now();
+    
+    // Send ping message
+    const pingMessage: PingMessage = {
+      type: 'ping',
+      id: this.lastPingId,
+      timestamp: this.lastPingSent
+    };
+    
+    this.send(pingMessage);
+    console.debug(`WebSocket ping sent. ID: ${this.lastPingId}`);
+    
+    // Set pong timeout
+    this.pongTimeoutId = window.setTimeout(() => {
+      console.warn('WebSocket pong timeout - no response received');
+      this.handlePongTimeout();
+    }, this.options.pongTimeout);
+  }
+
+  /**
+   * Handle pong timeout - no response received
+   */
+  private handlePongTimeout(): void {
+    console.warn(`No pong response received within ${this.options.pongTimeout}ms`);
+    
+    // If connection is still open, force close and reconnect
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      console.debug('Closing zombie connection and reconnecting...');
+      this.disconnect();
+      
+      if (this.options.reconnect) {
+        this.reconnectAttempts = 0; // Reset attempts since this is an explicit reconnect
+        this.connect();
+      }
+    }
+  }
+
+  /**
+   * Check connection health based on last pong timestamp
+   */
+  private checkConnectionHealth(): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    
+    const now = Date.now();
+    const timeSinceLastPong = now - this.lastPongReceived;
+    
+    // If no pong received for 2.5x ping interval, connection might be dead
+    if (timeSinceLastPong > this.options.pingInterval * 2.5) {
+      console.warn(`No WebSocket activity for ${timeSinceLastPong}ms, connection may be dead`);
+      this.disconnect();
+      
+      if (this.options.reconnect) {
+        this.reconnectAttempts = 0; // Reset attempts for health check reconnect
+        this.connect();
+      }
+    }
   }
 
   /**
@@ -265,6 +409,16 @@ export class WebSocketClient {
     if (this.pingIntervalId) {
       clearInterval(this.pingIntervalId);
       this.pingIntervalId = undefined;
+    }
+    
+    if (this.pongTimeoutId) {
+      clearTimeout(this.pongTimeoutId);
+      this.pongTimeoutId = undefined;
+    }
+    
+    if (this.healthCheckIntervalId) {
+      clearInterval(this.healthCheckIntervalId);
+      this.healthCheckIntervalId = undefined;
     }
     
     if (this.reconnectTimeoutId) {

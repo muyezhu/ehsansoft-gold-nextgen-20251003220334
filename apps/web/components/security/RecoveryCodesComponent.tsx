@@ -4,9 +4,8 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Copy, Download, AlertTriangle } from 'lucide-react';
-import { toast } from '@/components/ui/use-toast';
-import { saveAs } from 'file-saver';
+import { Copy, Check, Save, ArrowRight, AlertTriangle } from 'lucide-react';
+import { useToast } from '@/components/ui/use-toast';
 
 interface RecoveryCodesComponentProps {
   recoveryCodes: string[];
@@ -14,90 +13,123 @@ interface RecoveryCodesComponentProps {
 }
 
 export function RecoveryCodesComponent({ recoveryCodes, onFinish }: RecoveryCodesComponentProps) {
+  const { toast } = useToast();
   const [copied, setCopied] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(recoveryCodes.join('\n'))
-      .then(() => {
-        setCopied(true);
-        toast({
-          title: 'Recovery codes copied',
-          description: 'Recovery codes have been copied to your clipboard',
-        });
-        setTimeout(() => setCopied(false), 3000);
-      })
-      .catch((err) => {
-        console.error('Failed to copy recovery codes:', err);
-        toast({
-          title: 'Failed to copy',
-          description: 'Please try copying manually',
-          variant: 'destructive',
-        });
+  // Handle copying of recovery codes
+  const handleCopyClick = async () => {
+    try {
+      await navigator.clipboard.writeText(recoveryCodes.join('\n'));
+      setCopied(true);
+      toast({
+        title: 'Copied!',
+        description: 'Recovery codes copied to clipboard',
       });
+      
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      toast({
+        title: 'Failed to copy',
+        description: 'Please copy the codes manually',
+        variant: 'destructive',
+      });
+    }
   };
 
-  const handleDownload = () => {
-    const blob = new Blob([recoveryCodes.join('\n')], { type: 'text/plain;charset=utf-8' });
-    saveAs(blob, 'melligold-2fa-recovery-codes.txt');
-    
-    toast({
-      title: 'Recovery codes downloaded',
-      description: 'Keep these codes in a safe place',
-    });
+  // Handle downloading recovery codes as a text file
+  const handleDownloadClick = () => {
+    try {
+      const content = recoveryCodes.join('\n');
+      const blob = new Blob([content], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'melligold-recovery-codes.txt';
+      document.body.appendChild(a);
+      a.click();
+      
+      // Clean up
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      
+      toast({
+        title: 'Downloaded',
+        description: 'Recovery codes saved to your device',
+      });
+      
+      setAcknowledged(true);
+    } catch (err) {
+      toast({
+        title: 'Download failed',
+        description: 'Please copy the codes manually',
+        variant: 'destructive',
+      });
+    }
   };
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Recovery Codes</CardTitle>
+        <CardTitle>Save Your Recovery Codes</CardTitle>
         <CardDescription>
-          Save these recovery codes in a secure location. Each code can only be used once.
+          If you lose access to your authenticator app, you can use these codes to sign in.
+          Each code can only be used once.
         </CardDescription>
       </CardHeader>
-      <CardContent>
-        <div className="space-y-6">
-          <Alert variant="warning">
-            <AlertTriangle className="h-4 w-4" />
-            <AlertDescription>
-              These codes will only be shown once. If you lose access to your authenticator app, you can use one of these codes to sign in.
-            </AlertDescription>
-          </Alert>
-          
-          <div className="bg-muted p-4 rounded-md">
-            <div className="grid grid-cols-2 gap-2">
-              {recoveryCodes.map((code, index) => (
-                <div key={index} className="font-mono text-sm p-2 border border-border rounded bg-background">
-                  {code}
-                </div>
-              ))}
+      <CardContent className="space-y-6">
+        <Alert className="bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-900/20 dark:border-amber-800 dark:text-amber-200">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertDescription className="font-medium">
+            Important: Save these recovery codes in a secure location. They will not be shown again!
+          </AlertDescription>
+        </Alert>
+
+        <div className="p-4 bg-muted rounded-md font-mono text-sm">
+          {recoveryCodes.map((code, index) => (
+            <div key={index} className="my-1">
+              {code}
             </div>
-          </div>
-          
-          <div className="flex space-x-2">
-            <Button
-              variant="outline" 
-              size="sm"
-              onClick={handleCopy}
-              className="flex-1"
-            >
-              <Copy className="mr-2 h-4 w-4" />
-              {copied ? 'Copied!' : 'Copy Codes'}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleDownload}
-              className="flex-1"
-            >
-              <Download className="mr-2 h-4 w-4" />
-              Download
-            </Button>
-          </div>
+          ))}
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-3">
+          <Button 
+            variant="outline" 
+            className="flex-1"
+            onClick={handleCopyClick}
+          >
+            {copied ? (
+              <>
+                <Check className="mr-2 h-4 w-4" />
+                Copied
+              </>
+            ) : (
+              <>
+                <Copy className="mr-2 h-4 w-4" />
+                Copy Codes
+              </>
+            )}
+          </Button>
+          <Button 
+            variant="outline" 
+            className="flex-1"
+            onClick={handleDownloadClick}
+          >
+            <Save className="mr-2 h-4 w-4" />
+            Download Codes
+          </Button>
         </div>
       </CardContent>
       <CardFooter>
-        <Button onClick={onFinish} className="w-full">
+        <Button 
+          onClick={onFinish}
+          className="w-full"
+          disabled={!acknowledged && !copied}
+        >
           I've Saved My Recovery Codes
+          <ArrowRight className="ml-2 h-4 w-4" />
         </Button>
       </CardFooter>
     </Card>

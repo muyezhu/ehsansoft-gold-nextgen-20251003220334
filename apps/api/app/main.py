@@ -128,21 +128,39 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Add rate limiting middleware
+from app.core.rate_limiter import RateLimitMiddleware
+app.add_middleware(RateLimitMiddleware)
+
 # Define routers to include
 v1_router = FastAPI(openapi_url=None)
 admin_router = FastAPI(openapi_url=None)
 metrics_router = FastAPI(openapi_url=None)
 
+# Add dependencies to admin router to ensure all admin endpoints require admin privileges
+from app.core.admin_protection import admin_required
+admin_router.dependencies = [Depends(admin_required)]
+
 # Register routers
 # Authentication
 v1_router.include_router(authentication_router)
 v1_router.include_router(auth_router)
+from app.routers.email_verification import router as email_verification_router
+v1_router.include_router(email_verification_router)
 
 # User & Profile
 v1_router.include_router(users_router)
 include_profile_routers(v1_router)
 
-# Financial Operations
+# Financial Operations - require email verification for these endpoints
+from app.core.email_verification import require_verified_email
+from app.core.rate_limiter import sensitive_rate_limit
+
+# Apply email verification and rate limiting to financial endpoints
+orders_router.dependencies = [Depends(require_verified_email), Depends(sensitive_rate_limit())]
+withdraw_router.dependencies = [Depends(require_verified_email), Depends(sensitive_rate_limit())]
+balance_history_router.dependencies = [Depends(require_verified_email)]
+
 v1_router.include_router(orders_router)
 v1_router.include_router(withdraw_router)
 v1_router.include_router(balance_history_router)
@@ -204,11 +222,6 @@ if settings.TRUSTED_HOSTS:
 
 # Admin auth middleware
 app.add_middleware(AdminAuthMiddleware)
-
-# Rate limiting middleware
-if settings.ENABLE_RATE_LIMIT:
-    app.add_middleware(RateLimitMiddleware)
-    app.middleware("http")(add_rate_limit_headers)
 
 # Two-factor authentication middleware
 if settings.ENABLE_TWO_FACTOR:

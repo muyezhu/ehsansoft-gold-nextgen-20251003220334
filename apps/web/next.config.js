@@ -1,4 +1,8 @@
 /** @type {import('next').NextConfig} */
+const withBundleAnalyzer = require('@next/bundle-analyzer')({
+  enabled: process.env.ANALYZE === 'true',
+  openAnalyzer: process.env.OPEN_ANALYZER === 'true',
+});
 
 // Configure webpack to optimize memory usage
 const nextConfig = {
@@ -73,11 +77,13 @@ const nextConfig = {
   async headers() {
     return [
       {
+        // Apply these headers to all routes
         source: '/(.*)',
         headers: [
+          // Security headers
           {
-            key: 'X-DNS-Prefetch-Control',
-            value: 'on',
+            key: 'Strict-Transport-Security',
+            value: 'max-age=63072000; includeSubDomains; preload',
           },
           {
             key: 'X-XSS-Protection',
@@ -87,10 +93,51 @@ const nextConfig = {
             key: 'X-Content-Type-Options',
             value: 'nosniff',
           },
+          {
+            key: 'X-Frame-Options',
+            value: 'DENY',
+          },
+          {
+            key: 'Referrer-Policy',
+            value: 'strict-origin-when-cross-origin',
+          },
+          {
+            key: 'X-DNS-Prefetch-Control',
+            value: 'on',
+          },
+          {
+            key: 'Permissions-Policy',
+            value: 'camera=(), microphone=(), geolocation=(self), interest-cohort=()',
+          },
+          {
+            key: 'Content-Security-Policy',
+            value: "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline' https://*.auth0.com; connect-src 'self' https://*.auth0.com https://*.melligold.ir wss://*.melligold.ir; img-src 'self' data: https://*.melligold.ir https://*.auth0.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'self' https://*.auth0.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests",
+          },
         ],
       },
       {
+        // Apply cache headers to static assets
         source: '/static/(.*)',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=31536000, immutable',
+          },
+        ],
+      },
+      {
+        // Set proper cache headers for images
+        source: '/images/(.*)',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=86400, stale-while-revalidate=31536000',
+          },
+        ],
+      },
+      {
+        // Cache Next.js static assets for better performance
+        source: '/_next/static/(.*)',
         headers: [
           {
             key: 'Cache-Control',
@@ -103,4 +150,4 @@ const nextConfig = {
   // PWA configuration will be added later with a proper PWA plugin
 };
 
-module.exports = nextConfig;
+module.exports = withBundleAnalyzer(nextConfig);

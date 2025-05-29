@@ -11,7 +11,8 @@ import {
   formatDistanceToNow,
   cn,
   formatMoney,
-  formatWeight
+  formatWeight,
+  getNestedValue
 } from './utils';
 
 describe('formatNumber', () => {
@@ -75,14 +76,32 @@ describe('calculateGoldValue', () => {
 });
 
 describe('calculateGoldWeight', () => {
-  it('calculates gold weight correctly', () => {
-    expect(calculateGoldWeight(10000, 5000)).toBe(2);
-    expect(calculateGoldWeight(3000, 1500)).toBe(2);
+  it('correctly calculates gold weight based on value and price', () => {
+    expect(calculateGoldWeight(1000000, 100000)).toBe(10);
+    expect(calculateGoldWeight(500000, 100000)).toBe(5);
+    expect(calculateGoldWeight(250000, 50000)).toBe(5);
   });
 
-  it('returns 0 for invalid inputs', () => {
-    expect(calculateGoldWeight(0, 5000)).toBe(0);
-    expect(calculateGoldWeight(10000, 0)).toBe(0);
+  it('handles decimal results', () => {
+    expect(calculateGoldWeight(150000, 100000)).toBe(1.5);
+    expect(calculateGoldWeight(100000, 30000)).toBeCloseTo(3.33333, 5);
+  });
+
+  it('returns 0 for edge cases', () => {
+    expect(calculateGoldWeight(0, 100000)).toBe(0);
+    expect(calculateGoldWeight(100000, 0)).toBe(0);
+    expect(calculateGoldWeight(0, 0)).toBe(0);
+  });
+
+  it('handles invalid inputs', () => {
+    // @ts-ignore - Testing with invalid inputs
+    expect(calculateGoldWeight(null, 100000)).toBe(0);
+    // @ts-ignore - Testing with invalid inputs
+    expect(calculateGoldWeight(100000, null)).toBe(0);
+    // @ts-ignore - Testing with invalid inputs
+    expect(calculateGoldWeight(undefined, 100000)).toBe(0);
+    // @ts-ignore - Testing with invalid inputs
+    expect(calculateGoldWeight('invalid', 100000)).toBe(0);
   });
 });
 
@@ -93,8 +112,21 @@ describe('validateIranianCardNumber', () => {
   });
 
   it('rejects invalid card numbers', () => {
-    expect(validateIranianCardNumber('603799112345')).toBe(false);
-    expect(validateIranianCardNumber('abcdefghijklmnop')).toBe(false);
+    expect(validateIranianCardNumber('603799112345')).toBe(false); // Too short
+    expect(validateIranianCardNumber('60379911234567890')).toBe(false); // Too long
+    expect(validateIranianCardNumber('abcdefghijklmnop')).toBe(false); // Non-numeric
+    expect(validateIranianCardNumber('')).toBe(false); // Empty string
+  });
+
+  it('handles edge cases and invalid inputs', () => {
+    // @ts-ignore - Testing with invalid inputs
+    expect(validateIranianCardNumber(null)).toBe(false);
+    // @ts-ignore - Testing with invalid inputs
+    expect(validateIranianCardNumber(undefined)).toBe(false);
+    // @ts-ignore - Testing with invalid inputs
+    expect(validateIranianCardNumber(603799112345)).toBe(false); // Number instead of string
+    expect(validateIranianCardNumber('6037-9911-2345-678')).toBe(false); // Incorrect format
+    expect(validateIranianCardNumber('6037/9911/2345/6789')).toBe(false); // Wrong separator
   });
 });
 
@@ -104,9 +136,26 @@ describe('validateIranianSheba', () => {
     expect(validateIranianSheba('123456789012345678901234')).toBe(true);
   });
 
+  it('handles various input formats', () => {
+    expect(validateIranianSheba('IR 1234 5678 9012 3456 7890 1234')).toBe(true); // With spaces
+    expect(validateIranianSheba('ir123456789012345678901234')).toBe(true); // Lowercase IR
+  });
+
   it('rejects invalid sheba numbers', () => {
-    expect(validateIranianSheba('IR12345')).toBe(false);
-    expect(validateIranianSheba('IR12345abc12345678901234')).toBe(false);
+    expect(validateIranianSheba('IR12345')).toBe(false); // Too short
+    expect(validateIranianSheba('IR12345abc12345678901234')).toBe(false); // Contains non-numeric characters
+    expect(validateIranianSheba('IR123456789012345678901234567')).toBe(false); // Too long
+    expect(validateIranianSheba('')).toBe(false); // Empty string
+  });
+
+  it('handles edge cases and invalid inputs', () => {
+    // @ts-ignore - Testing with invalid inputs
+    expect(validateIranianSheba(null)).toBe(false);
+    // @ts-ignore - Testing with invalid inputs
+    expect(validateIranianSheba(undefined)).toBe(false);
+    // @ts-ignore - Testing with invalid inputs
+    expect(validateIranianSheba(123456789012345678901234)).toBe(false); // Number instead of string
+    expect(validateIranianSheba('IR_123456789012345678901234')).toBe(false); // Invalid separator
   });
 });
 
@@ -201,5 +250,65 @@ describe('formatWeight', () => {
 
   it('handles zero', () => {
     expect(formatWeight(0)).toBe('0 گرم');
+  });
+});
+
+describe('getNestedValue', () => {
+  it('retrieves nested object properties correctly', () => {
+    const obj = {
+      user: {
+        profile: {
+          name: 'John Doe',
+          contact: {
+            email: 'john@example.com',
+            phone: '123456789'
+          }
+        }
+      }
+    };
+
+    expect(getNestedValue(obj, 'user.profile.name')).toBe('John Doe');
+    expect(getNestedValue(obj, 'user.profile.contact.email')).toBe('john@example.com');
+    expect(getNestedValue(obj, 'user.profile.contact.phone')).toBe('123456789');
+  });
+
+  it('returns default value for non-existent paths', () => {
+    const obj = {
+      user: {
+        profile: {
+          name: 'John Doe'
+        }
+      }
+    };
+
+    expect(getNestedValue(obj, 'user.settings', 'default')).toBe('default');
+    expect(getNestedValue(obj, 'user.profile.age', 30)).toBe(30);
+    expect(getNestedValue(obj, 'company.name', 'Unknown')).toBe('Unknown');
+  });
+
+  it('handles arrays in paths', () => {
+    const obj = {
+      users: [
+        { id: 1, name: 'John' },
+        { id: 2, name: 'Jane' }
+      ],
+      settings: {
+        permissions: ['read', 'write', 'delete']
+      }
+    };
+
+    expect(getNestedValue(obj, 'users.0.name')).toBe('John');
+    expect(getNestedValue(obj, 'users.1.name')).toBe('Jane');
+    expect(getNestedValue(obj, 'settings.permissions.2')).toBe('delete');
+  });
+
+  it('handles null and undefined objects', () => {
+    expect(getNestedValue(null, 'user.name', 'default')).toBe('default');
+    expect(getNestedValue(undefined, 'user.name', 'default')).toBe('default');
+  });
+
+  it('handles empty paths', () => {
+    const obj = { name: 'John' };
+    expect(getNestedValue(obj, '', 'default')).toBe('default');
   });
 }); 

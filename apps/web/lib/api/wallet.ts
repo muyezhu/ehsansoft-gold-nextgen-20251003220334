@@ -4,12 +4,14 @@
  */
 
 import { fetchWithAuth } from '../utils/fetch';
+import { getBaseUrl } from './baseUrl';
 
 export interface WalletBalance {
   id: string;
   userId: string;
   goldBalance: number;
   fiatBalance: number;
+  currentGoldPrice: number;
   updatedAt: string;
   createdAt: string;
 }
@@ -33,20 +35,46 @@ export interface TransactionsResponse {
   pageSize: number;
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
+// Get the API base URL from the environment or use a default
+const API_BASE = '/api';
+const BACKEND_API_BASE = getBaseUrl();
 
 /**
  * Get wallet balance for the authenticated user
  */
 export async function getWalletBalance(): Promise<WalletBalance> {
-  const response = await fetchWithAuth(`${API_BASE}/wallet`);
-  
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.message || 'Failed to fetch wallet balance');
+  try {
+    // First try to get from Next.js API (which uses Supabase)
+    const response = await fetchWithAuth(`${API_BASE}/wallet`);
+    
+    if (!response.ok) {
+      throw new Error('Next.js API failed');
+    }
+    
+    return response.json();
+  } catch (error) {
+    console.error('Error fetching from Next.js API, trying FastAPI backend:', error);
+    
+    // Fallback to FastAPI backend
+    const backendResponse = await fetchWithAuth(`${BACKEND_API_BASE}/api/v1/wallets/balance`);
+    
+    if (!backendResponse.ok) {
+      const errorData = await backendResponse.json().catch(() => ({}));
+      throw new Error(errorData.message || 'Failed to fetch wallet balance');
+    }
+    
+    // Transform backend response to match our expected format
+    const backendData = await backendResponse.json();
+    return {
+      id: backendData.wallet_id || String(backendData.id),
+      userId: backendData.user_id,
+      goldBalance: backendData.gold_balance,
+      fiatBalance: backendData.fiat_balance,
+      currentGoldPrice: backendData.current_gold_price,
+      updatedAt: backendData.updated_at,
+      createdAt: backendData.created_at
+    };
   }
-  
-  return response.json();
 }
 
 /**
@@ -58,16 +86,50 @@ export async function getTransactionHistory(
   page = 1, 
   pageSize = 10
 ): Promise<TransactionsResponse> {
-  const response = await fetchWithAuth(
-    `${API_BASE}/wallet/transactions?page=${page}&pageSize=${pageSize}`
-  );
-  
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.message || 'Failed to fetch transaction history');
+  try {
+    // First try Next.js API route
+    const response = await fetchWithAuth(
+      `${API_BASE}/wallet/transactions?page=${page}&pageSize=${pageSize}`
+    );
+    
+    if (!response.ok) {
+      throw new Error('Next.js API failed');
+    }
+    
+    return response.json();
+  } catch (error) {
+    console.error('Error fetching from Next.js API, trying FastAPI backend:', error);
+    
+    // Fallback to FastAPI backend
+    const backendResponse = await fetchWithAuth(
+      `${BACKEND_API_BASE}/api/v1/wallets/transactions?page=${page}&limit=${pageSize}`
+    );
+    
+    if (!backendResponse.ok) {
+      const errorData = await backendResponse.json().catch(() => ({}));
+      throw new Error(errorData.message || 'Failed to fetch transaction history');
+    }
+    
+    // Transform backend response to match our expected format
+    const backendData = await backendResponse.json();
+    
+    return {
+      transactions: backendData.items.map((item: any) => ({
+        id: String(item.id),
+        walletId: String(item.wallet_id),
+        type: item.type,
+        amount: item.amount,
+        currency: item.currency,
+        status: item.status,
+        reference: item.reference,
+        createdAt: item.created_at,
+        updatedAt: item.updated_at
+      })),
+      totalCount: backendData.total,
+      page: backendData.page,
+      pageSize: backendData.limit
+    };
   }
-  
-  return response.json();
 }
 
 /**
@@ -79,20 +141,36 @@ export async function depositFunds(
   amount: number, 
   currency: 'GOLD' | 'FIAT'
 ): Promise<Transaction> {
-  const response = await fetchWithAuth(`${API_BASE}/wallet/deposit`, {
+  const response = await fetchWithAuth(`${BACKEND_API_BASE}/api/v1/wallets/deposit`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ amount, currency }),
+    body: JSON.stringify({ 
+      amount, 
+      currency: currency === 'FIAT' ? 'IRT' : 'XAU' // Convert to backend currency format
+    }),
   });
   
   if (!response.ok) {
-    const error = await response.json();
+    const error = await response.json().catch(() => ({}));
     throw new Error(error.message || 'Failed to deposit funds');
   }
   
-  return response.json();
+  const data = await response.json();
+  
+  // Transform backend response to match our expected format
+  return {
+    id: String(data.id),
+    walletId: String(data.wallet_id),
+    type: 'DEPOSIT',
+    amount: data.amount,
+    currency: data.currency === 'IRT' ? 'FIAT' : 'GOLD',
+    status: data.status,
+    reference: data.reference,
+    createdAt: data.created_at,
+    updatedAt: data.updated_at
+  };
 }
 
 /**
@@ -106,22 +184,35 @@ export async function withdrawFunds(
   currency: 'GOLD' | 'FIAT',
   address?: string
 ): Promise<Transaction> {
-  const response = await fetchWithAuth(`${API_BASE}/withdraw`, {
+  const response = await fetchWithAuth(`${BACKEND_API_BASE}/api/v1/wallets/withdraw`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ 
       amount, 
-      currency,
-      address
+      currency: currency === 'FIAT' ? 'IRT' : 'XAU', // Convert to backend currency format
+      destination_account: address
     }),
   });
   
   if (!response.ok) {
-    const error = await response.json();
+    const error = await response.json().catch(() => ({}));
     throw new Error(error.message || 'Failed to withdraw funds');
   }
   
-  return response.json();
+  const data = await response.json();
+  
+  // Transform backend response to match our expected format
+  return {
+    id: String(data.id),
+    walletId: String(data.wallet_id),
+    type: 'WITHDRAWAL',
+    amount: data.amount,
+    currency: data.currency === 'IRT' ? 'FIAT' : 'GOLD',
+    status: data.status,
+    reference: data.reference,
+    createdAt: data.created_at,
+    updatedAt: data.updated_at
+  };
 } 

@@ -26,7 +26,7 @@ interface GoldPriceChartProps {
   onTimeFrameChange?: (timeFrame: '1D' | '1W' | '1M' | '3M' | '1Y' | 'ALL') => void;
 }
 
-// Mock data if none is provided
+// This is kept only for fallback if API fails completely
 const mockGoldData: GoldPricePoint[] = [
   { date: '2023-01-01', price: 2850000 },
   { date: '2023-02-01', price: 2950000 },
@@ -42,21 +42,116 @@ const mockGoldData: GoldPricePoint[] = [
 
 const timeFrameOptions = ['1D', '1W', '1M', '3M', '1Y', 'ALL'] as const;
 
+// Map UI timeframes to API period parameters
+const timeFrameToApiPeriod = {
+  '1D': 'day',
+  '1W': 'week',
+  '1M': 'month',
+  '3M': 'quarter',
+  '1Y': 'year',
+  'ALL': 'all'
+};
+
 export default function GoldPriceChart({
   data,
-  loading = false,
-  error = null,
+  loading: externalLoading = false,
+  error: externalError = null,
   height = 300,
   timeFrame = '1M',
   onTimeFrameChange,
 }: GoldPriceChartProps) {
   const [chartData, setChartData] = useState<GoldPricePoint[]>([]);
   const [activeTimeFrame, setActiveTimeFrame] = useState<'1D' | '1W' | '1M' | '3M' | '1Y' | 'ALL'>(timeFrame);
+  const [internalLoading, setInternalLoading] = useState(false);
+  const [internalError, setInternalError] = useState<string | null>(null);
+  const [dataSource, setDataSource] = useState<'api' | 'props' | 'fallback'>('api');
 
-  // Set chart data, using mock data if none provided
+  // Combined loading and error states (from props or internal)
+  const isLoading = externalLoading || internalLoading;
+  const error = externalError || internalError;
+
+  // Fetch data from API when timeFrame changes
   useEffect(() => {
-    setChartData(data || mockGoldData);
-  }, [data]);
+    // If external data is provided, use it instead of fetching
+    if (data) {
+      setChartData(data);
+      setDataSource('props');
+      return;
+    }
+
+    async function fetchGoldPriceData() {
+      setInternalLoading(true);
+      setInternalError(null);
+
+      try {
+        // Convert timeFrame to API period parameter
+        const period = timeFrameToApiPeriod[activeTimeFrame] || 'month';
+        
+        // Fetch data from the API
+        const response = await fetch(`/api/market/gold-price?period=${period}`);
+        
+        if (!response.ok) {
+          throw new Error(`Failed to fetch gold price data: ${response.status}`);
+        }
+        
+        const result = await response.json();
+        
+        if (!result.success) {
+          throw new Error(result.error || 'Failed to fetch gold price data');
+        }
+        
+        // Transform API data to match our component's format
+        const formattedData = result.data.map((item: any) => {
+          const date = new Date(item.timestamp);
+          
+          // Format the date based on timeFrame
+          let formattedDate;
+          if (activeTimeFrame === '1D') {
+            formattedDate = new Intl.DateTimeFormat('fa-IR', { 
+              hour: '2-digit', 
+              minute: '2-digit' 
+            }).format(date);
+          } else if (activeTimeFrame === '1W') {
+            formattedDate = new Intl.DateTimeFormat('fa-IR', { 
+              weekday: 'short' 
+            }).format(date);
+          } else {
+            formattedDate = new Intl.DateTimeFormat('fa-IR', { 
+              year: 'numeric',
+              month: 'short',
+              day: 'numeric'
+            }).format(date);
+          }
+          
+          return {
+            date: formattedDate,
+            price: item.price
+          };
+        });
+        
+        if (formattedData.length > 0) {
+          setChartData(formattedData);
+          setDataSource('api');
+        } else {
+          throw new Error('No data returned from API');
+        }
+      } catch (err) {
+        console.error('Error fetching gold price data:', err);
+        setInternalError(err instanceof Error ? err.message : 'Failed to fetch gold price data');
+        
+        // Only use mockGoldData as last resort if we have no data yet
+        if (chartData.length === 0) {
+          console.warn('Using mock gold data as fallback');
+          setChartData(mockGoldData);
+          setDataSource('fallback');
+        }
+      } finally {
+        setInternalLoading(false);
+      }
+    }
+
+    fetchGoldPriceData();
+  }, [data, activeTimeFrame, chartData.length]);
 
   // Handle time frame change
   const handleTimeFrameChange = (newTimeFrame: '1D' | '1W' | '1M' | '3M' | '1Y' | 'ALL') => {
@@ -79,7 +174,7 @@ export default function GoldPriceChart({
     return `${value.toLocaleString()} Toman`;
   };
 
-  if (loading) {
+  if (isLoading) {
     return (
       <div className="flex justify-center items-center h-64 w-full bg-gray-50 rounded-lg">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gold-500"></div>
@@ -87,7 +182,7 @@ export default function GoldPriceChart({
     );
   }
 
-  if (error) {
+  if (error && chartData.length === 0) {
     return (
       <div className="flex justify-center items-center h-64 w-full bg-red-50 rounded-lg">
         <p className="text-red-500">{error}</p>
@@ -115,6 +210,12 @@ export default function GoldPriceChart({
           ))}
         </div>
       </div>
+      
+      {dataSource === 'fallback' && (
+        <div className="mb-2 text-xs text-amber-600 bg-amber-50 p-1 rounded">
+          Showing sample data. Unable to load real-time data.
+        </div>
+      )}
       
       <ResponsiveContainer width="100%" height={height}>
         <LineChart

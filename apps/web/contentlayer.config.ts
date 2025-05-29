@@ -51,9 +51,73 @@ export const FAQ = defineDocumentType(() => ({
   },
 }));
 
+export const AcademyArticle = defineDocumentType(() => ({
+  name: 'AcademyArticle',
+  filePathPattern: 'academy/**/*.mdx',
+  contentType: 'mdx',
+  fields: {
+    title: {
+      type: 'string',
+      required: true,
+    },
+    excerpt: {
+      type: 'string',
+      required: true,
+    },
+    coverImage: {
+      type: 'string',
+      required: true,
+    },
+    category: {
+      type: 'string',
+      required: true,
+    },
+    tags: {
+      type: 'list',
+      of: { type: 'string' },
+      required: true,
+    },
+    readTime: {
+      type: 'number',
+      required: true,
+    },
+    publishedAt: {
+      type: 'date',
+      required: true,
+    },
+    popular: {
+      type: 'boolean',
+      default: false,
+    },
+    author: {
+      type: 'json',
+      required: true,
+    },
+    published: {
+      type: 'boolean',
+      default: true,
+    },
+    relatedArticles: {
+      type: 'list',
+      of: { type: 'string' },
+      required: false,
+    },
+  },
+  computedFields: {
+    slug: {
+      type: 'string',
+      resolve: (doc) => doc._raw.flattenedPath.replace(/^academy\//, ''),
+    },
+    url: {
+      type: 'string',
+      resolve: (doc) => `/academy/${doc._raw.flattenedPath.replace(/^academy\//, '')}`,
+    },
+  },
+}));
+
 export default makeSource({
   contentDirPath: 'content',
-  documentTypes: [FAQ],
+  documentTypes: [FAQ, AcademyArticle],
   mdx: {
     remarkPlugins: [remarkGfm],
     rehypePlugins: [

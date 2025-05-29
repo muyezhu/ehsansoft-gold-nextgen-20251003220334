@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { z } from "zod";
+import { verifyCode } from "@/lib/auth/auth0Passwordless";
 
 const verifyOtpSchema = z.object({
   phone_number: z.string().min(10).max(20),
@@ -31,33 +32,23 @@ export async function POST(request: NextRequest) {
 
     const { phone_number, code } = validationResult.data;
 
-    // Call backend API
-    const apiUrl = `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/phone-verification/verify-otp`;
-    const response = await fetch(apiUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${session.accessToken}`,
-      },
-      body: JSON.stringify({ phone_number, code }),
-    });
+    // Use Auth0 passwordless SMS verification instead of backend API
+    const result = await verifyCode(phone_number, code);
 
-    const data = await response.json();
-
-    if (!response.ok) {
+    if (!result.success) {
       return NextResponse.json(
         { 
           success: false, 
-          message: data.message || "Invalid verification code" 
+          message: result.message || "Invalid verification code" 
         },
-        { status: response.status }
+        { status: 400 }
       );
     }
 
     return NextResponse.json({
       success: true,
       message: "Phone number verified successfully",
-      verified_at: data.verified_at
+      verified_at: result.verifiedAt || new Date().toISOString()
     });
   } catch (error) {
     console.error("Error verifying OTP:", error);

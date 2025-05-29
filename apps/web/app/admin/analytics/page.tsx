@@ -1,23 +1,15 @@
-import { redirect } from 'next/navigation';
-import { getSession } from '@/lib/auth';
-import AdminAnalyticsDashboard from '@/components/admin/AdminAnalyticsDashboard';
+import { DynamicAdminAnalyticsDashboard } from '@/lib/dynamic-components';
 
 export const metadata = {
   title: 'Admin Analytics | Melligold',
   description: 'Analytics dashboard for platform administrators',
 };
 
-export default async function AdminAnalyticsPage() {
-  const session = await getSession();
-  
-  // Check if user is authenticated and is an admin
-  if (!session || session.user.role !== 'ADMIN') {
-    redirect('/login?callbackUrl=/admin/analytics');
-  }
-  
+export default function AdminAnalyticsPage() {
   return (
-    <main className="p-6">
-      <AdminAnalyticsDashboard />
-    </main>
+    <div className="container mx-auto py-6">
+      <h1 className="text-2xl font-bold mb-6">Analytics Dashboard</h1>
+      <DynamicAdminAnalyticsDashboard />
+    </div>
   );
 } 

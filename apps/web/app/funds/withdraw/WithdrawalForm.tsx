@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { Loader2, AlertCircle } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import * as z from "zod";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,32 +14,12 @@ import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, For
 import { useUserWallets } from "@/hooks/useUserWallets";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import PhoneVerificationModal from "@/components/security/PhoneVerificationModal";
-
-// Define the form schema with validation
-const withdrawalSchema = z.object({
-  amount: z
-    .string()
-    .min(1, "Amount is required")
-    .refine((val) => !isNaN(parseFloat(val)), {
-      message: "Amount must be a valid number",
-    })
-    .refine((val) => parseFloat(val) > 0, {
-      message: "Amount must be greater than zero",
-    }),
-  accountNumber: z
-    .string()
-    .min(16, "Account number must be at least 16 digits")
-    .max(26, "Account number must be at most 26 digits")
-    .regex(/^\d+$/, "Account number can only contain digits"),
-  accountName: z
-    .string()
-    .min(3, "Account name must be at least 3 characters")
-    .max(100, "Account name must be at most 100 characters"),
-  description: z.string().optional(),
-});
-
-// Define high-risk threshold (in IRT)
-const HIGH_RISK_THRESHOLD = 2000000000; // 2 billion IRT
+import { 
+  isHighRiskAmount, 
+  withdrawalSchema, 
+  type WithdrawalFormValues, 
+  calculateWithdrawalFee 
+} from "@/lib/validation/withdrawal";
 
 export default function WithdrawalForm() {
   const router = useRouter();
@@ -49,14 +28,14 @@ export default function WithdrawalForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [showPhoneVerification, setShowPhoneVerification] = useState(false);
-  const [pendingWithdrawal, setPendingWithdrawal] = useState<z.infer<typeof withdrawalSchema> | null>(null);
+  const [pendingWithdrawal, setPendingWithdrawal] = useState<WithdrawalFormValues | null>(null);
   
   // Get the IRT wallet balance
   const irtWallet = wallets?.find((wallet) => wallet.currency === "IRT");
   const irtBalance = irtWallet?.balance || 0;
 
   // Initialize form
-  const form = useForm<z.infer<typeof withdrawalSchema>>({
+  const form = useForm<WithdrawalFormValues>({
     resolver: zodResolver(withdrawalSchema),
     defaultValues: {
       amount: "",
@@ -66,25 +45,24 @@ export default function WithdrawalForm() {
     },
   });
 
-  // Check if amount exceeds high-risk threshold
-  const isHighRiskAmount = (amount: string) => {
-    const numAmount = parseFloat(amount);
-    return !isNaN(numAmount) && numAmount >= HIGH_RISK_THRESHOLD;
-  };
-
   // Handle form submission
-  const onSubmit = async (data: z.infer<typeof withdrawalSchema>) => {
+  const onSubmit = async (data: WithdrawalFormValues) => {
     setError("");
     
     // Check if amount exceeds balance
     const withdrawalAmount = parseFloat(data.amount);
-    if (withdrawalAmount > irtBalance) {
-      setError("Withdrawal amount exceeds your balance");
+    
+    // Calculate fee
+    const fee = calculateWithdrawalFee(withdrawalAmount);
+    const totalWithdrawalAmount = withdrawalAmount + fee;
+    
+    if (totalWithdrawalAmount > irtBalance) {
+      setError(`Withdrawal amount plus fee (${fee.toLocaleString()} IRT) exceeds your balance`);
       return;
     }
     
     // Check if this is a high-risk transaction requiring phone verification
-    if (isHighRiskAmount(data.amount)) {
+    if (isHighRiskAmount(withdrawalAmount)) {
       // Store the pending withdrawal and show verification
       setPendingWithdrawal(data);
       setShowPhoneVerification(true);
@@ -96,9 +74,12 @@ export default function WithdrawalForm() {
   };
 
   // Process withdrawal after all checks pass
-  const processWithdrawal = async (data: z.infer<typeof withdrawalSchema>) => {
+  const processWithdrawal = async (data: WithdrawalFormValues) => {
     try {
       setIsSubmitting(true);
+      
+      const withdrawalAmount = parseFloat(data.amount);
+      const fee = calculateWithdrawalFee(withdrawalAmount);
       
       // Call withdrawal API
       const response = await fetch("/api/funds/withdraw", {
@@ -107,10 +88,12 @@ export default function WithdrawalForm() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          amount: parseFloat(data.amount),
+          amount: withdrawalAmount,
+          fee: fee,
           account_number: data.accountNumber,
           account_name: data.accountName,
           description: data.description || "",
+          is_high_risk: isHighRiskAmount(withdrawalAmount),
         }),
       });
       
@@ -142,6 +125,11 @@ export default function WithdrawalForm() {
       setPendingWithdrawal(null);
     }
   };
+
+  // Calculate current fee for display
+  const currentAmount = parseFloat(form.watch("amount") || "0");
+  const currentFee = !isNaN(currentAmount) ? calculateWithdrawalFee(currentAmount) : 0;
+  const totalAmount = currentAmount + currentFee;
 
   return (
     <>
@@ -178,6 +166,14 @@ export default function WithdrawalForm() {
                     </FormControl>
                     <FormDescription>
                       Available balance: {irtBalance.toLocaleString()} IRT
+                      {currentAmount > 0 && (
+                        <>
+                          <br />
+                          Fee: {currentFee.toLocaleString()} IRT
+                          <br />
+                          Total: {totalAmount.toLocaleString()} IRT
+                        </>
+                      )}
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
@@ -253,7 +249,6 @@ export default function WithdrawalForm() {
               Cancel
             </Button>
             <Button
-              type="submit"
               onClick={form.handleSubmit(onSubmit)}
               disabled={isSubmitting || isLoadingWallets}
             >
@@ -263,21 +258,25 @@ export default function WithdrawalForm() {
                   Processing...
                 </>
               ) : (
-                "Submit Withdrawal"
+                "Withdraw"
               )}
             </Button>
           </div>
         </CardFooter>
       </Card>
       
-      {/* Phone verification modal for high-risk transactions */}
-      <PhoneVerificationModal
-        isOpen={showPhoneVerification}
-        onClose={() => setShowPhoneVerification(false)}
-        onVerified={handleVerificationSuccess}
-        transactionType="withdrawal"
-        transactionAmount={pendingWithdrawal?.amount ? `${parseInt(pendingWithdrawal.amount).toLocaleString()} IRT` : undefined}
-      />
+      {showPhoneVerification && (
+        <PhoneVerificationModal
+          isOpen={showPhoneVerification}
+          onClose={() => {
+            setShowPhoneVerification(false);
+            setPendingWithdrawal(null);
+          }}
+          onSuccess={handleVerificationSuccess}
+          title="Verify High-Value Withdrawal"
+          description="For security reasons, we need to verify your identity for this high-value withdrawal."
+        />
+      )}
     </>
   );
 } 

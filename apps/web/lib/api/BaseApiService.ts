@@ -1,4 +1,9 @@
 import { createHeadersWithRequestId, getCurrentRequestId } from '@/lib/utils/requestId';
+import { getTokenSilently } from '@/lib/auth/auth0Client';
+
+// Global token cache
+let cachedToken: string | null = null;
+let tokenExpiryTime: number | null = null;
 
 interface ApiResponse<T = any> {
   data: T;
@@ -23,23 +28,36 @@ export class BaseApiService {
   }
   
   /**
-   * Get the authentication token from storage
+   * Get the authentication token from Auth0
    */
-  protected getAuthToken(): string | null {
+  protected async getAuthToken(): Promise<string | null> {
     if (typeof window === 'undefined') return null;
-    return localStorage.getItem('auth_token');
+    
+    try {
+      // Use the new utility function to get the token
+      return await getTokenSilently();
+    } catch (error) {
+      console.error('Failed to get Auth0 token:', error);
+      
+      // For development, return a mock token
+      if (process.env.NODE_ENV === 'development') {
+        return 'dev_mode_token';
+      }
+      
+      return null;
+    }
   }
   
   /**
    * Create default headers for API requests
    */
-  protected createHeaders(additionalHeaders: Record<string, string> = {}): Record<string, string> {
+  protected async createHeaders(additionalHeaders: Record<string, string> = {}): Promise<Record<string, string>> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...createHeadersWithRequestId(additionalHeaders),
     };
     
-    const token = this.getAuthToken();
+    const token = await this.getAuthToken();
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
     }
@@ -100,7 +118,7 @@ export class BaseApiService {
    */
   protected async get<T>(endpoint: string, options: RequestInit = {}): Promise<ApiResponse<T>> {
     const url = `${this.baseUrl}${endpoint}`;
-    const headers = this.createHeaders();
+    const headers = await this.createHeaders();
     
     const response = await fetch(url, {
       method: 'GET',
@@ -116,7 +134,7 @@ export class BaseApiService {
    */
   protected async post<T>(endpoint: string, data: any, options: RequestInit = {}): Promise<ApiResponse<T>> {
     const url = `${this.baseUrl}${endpoint}`;
-    const headers = this.createHeaders();
+    const headers = await this.createHeaders();
     
     const response = await fetch(url, {
       method: 'POST',
@@ -133,7 +151,7 @@ export class BaseApiService {
    */
   protected async put<T>(endpoint: string, data: any, options: RequestInit = {}): Promise<ApiResponse<T>> {
     const url = `${this.baseUrl}${endpoint}`;
-    const headers = this.createHeaders();
+    const headers = await this.createHeaders();
     
     const response = await fetch(url, {
       method: 'PUT',
@@ -150,7 +168,7 @@ export class BaseApiService {
    */
   protected async patch<T>(endpoint: string, data: any, options: RequestInit = {}): Promise<ApiResponse<T>> {
     const url = `${this.baseUrl}${endpoint}`;
-    const headers = this.createHeaders();
+    const headers = await this.createHeaders();
     
     const response = await fetch(url, {
       method: 'PATCH',
@@ -167,7 +185,7 @@ export class BaseApiService {
    */
   protected async delete<T>(endpoint: string, options: RequestInit = {}): Promise<ApiResponse<T>> {
     const url = `${this.baseUrl}${endpoint}`;
-    const headers = this.createHeaders();
+    const headers = await this.createHeaders();
     
     const response = await fetch(url, {
       method: 'DELETE',
