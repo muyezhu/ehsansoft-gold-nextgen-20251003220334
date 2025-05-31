@@ -50,6 +50,10 @@ from app.routers.admin.users import router as admin_users_router
 from app.routers.admin.circuits import router as admin_circuits_router
 from app.routers.admin.feature_flags import router as admin_feature_flags_router
 from app.routers.auth import router as authentication_router
+# Import the new transactions router
+from app.routers.transactions import router as transactions_router
+# Import the new prices router
+from app.routers.prices import router as prices_router
 from app.services.outgoing_webhooks import router as webhooks_router, start_webhook_processor
 from app.database.chart_of_accounts import register_accounts_init
 from app.api.docs import router as docs_router  # Import the documentation router
@@ -164,6 +168,8 @@ balance_history_router.dependencies = [Depends(require_verified_email)]
 v1_router.include_router(orders_router)
 v1_router.include_router(withdraw_router)
 v1_router.include_router(balance_history_router)
+v1_router.include_router(transactions_router) # Include the new transactions router
+v1_router.include_router(prices_router) # Include the new prices router
 
 # Additional Services
 v1_router.include_router(security_router)

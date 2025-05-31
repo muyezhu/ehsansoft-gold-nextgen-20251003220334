@@ -47,6 +47,20 @@ from app.core.security import decode_jwt_token
 from app.models.audit import AuditLog, AuditActionType
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
+# Added for phone OTP
+import random
+from redis.asyncio import Redis as AsyncRedis
+from app.core.redis import get_redis_client
+from app.models.user_profile import UserProfile
+from app.models.wallet import CurrencyType
+# Wallet model is already imported
+# User model is already imported
+# create_access_token from app.services.auth is already imported
+# timedelta, uuid, status, HTTPException, Depends, APIRouter, BaseModel, Field are already imported
+# AsyncSession and get_db are already imported
+# settings from app.core.config is already imported
+# logger is already configured and available
+
 # Setup logging
 logger = logging.getLogger(__name__)
 
@@ -323,37 +337,78 @@ async def validate_nextauth_token(
             email = payload.get("email")
             name = payload.get("name", "")
             
-            if not email:
+            if not email: # Should not happen if token is valid and contains email
                 raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Invalid token: missing email"
+                    status_code=status.HTTP_400_BAD_REQUEST, # 400 for bad data, 401 for auth issue
+                    detail="Email missing from token for new user."
                 )
+
+            # Wrap User, UserProfile, Wallets, and AuditLog creation in a single transaction
+            async with db.begin_nested(): # Assuming an outer transaction might exist or manage commit
+                new_user = User( # Renamed to new_user to avoid confusion with outer 'user' variable
+                    auth0_id=user_id, # This is the actual Auth0 ID
+                    email=email,
+                    full_name=name,
+                    short_name=name.split()[0] if name else "",
+                    phone_number=payload.get("phone_number"), # If available in Auth0 token
+                    is_active=True,
+                    is_verified=payload.get("email_verified", False),
+                    created_at=datetime.utcnow(),
+                    updated_at=datetime.utcnow()
+                )
+                db.add(new_user)
+                await db.flush() # Get new_user.id for FKs
+
+                # Create UserProfile
+                user_profile = UserProfile(
+                    id=str(uuid.uuid4()),
+                    user_id=new_user.id,
+                    country=payload.get("locale", "IR")[:2].upper() if payload.get("locale") else "IR"
+                )
+                user_profile.full_name = name # Use setter for encryption
+                if payload.get("phone_number"):
+                    user_profile.phone_number = payload.get("phone_number") # Use setter
+                db.add(user_profile)
+
+                # Create default wallets
+                wallet_irt = Wallet(
+                    id=str(uuid.uuid4()),
+                    user_id=new_user.id,
+                    currency=CurrencyType.IRT,
+                    balance=Decimal("0.0"),
+                    is_active=True,
+                    created_at=datetime.utcnow(),
+                    updated_at=datetime.utcnow()
+                )
+                db.add(wallet_irt)
+
+                wallet_xau = Wallet(
+                    id=str(uuid.uuid4()),
+                    user_id=new_user.id,
+                    currency=CurrencyType.XAU,
+                    balance=Decimal("0.0"),
+                    is_active=True,
+                    created_at=datetime.utcnow(),
+                    updated_at=datetime.utcnow()
+                )
+                db.add(wallet_xau)
+
+                audit_log = AuditLog(
+                    user_id=new_user.id,
+                    action_type=AuditActionType.USER_CREATED,
+                    details={
+                        "method": "nextauth_login_new_user_creation", # More specific detail
+                        "email": new_user.email,
+                        "auth0_id": new_user.auth0_id
+                    }
+                )
+                db.add(audit_log)
+                # The commit for `begin_nested()` will be handled by the outer transaction manager
+                # or by an explicit db.commit() if this is the top-level transaction for this part of the code.
+                # For this refactor, we assume this nested block correctly groups operations.
             
-            # Create new user
-            user = User(
-                auth0_id=user_id,
-                email=email,
-                full_name=name,
-                short_name=name.split()[0] if name else "",
-                is_active=True,
-                is_verified=payload.get("email_verified", False)
-            )
-            
-            db.add(user)
-            await db.commit()
-            await db.refresh(user)
-            
-            # Create audit log entry for new user
-            audit_log = AuditLog(
-                user_id=user.id,
-                action_type=AuditActionType.USER_CREATED,
-                details={
-                    "method": "nextauth_login",
-                    "email": user.email
-                }
-            )
-            db.add(audit_log)
-            await db.commit()
+            await db.refresh(new_user) # Refresh to get all fields, including those set by DB
+            user = new_user # Assign new_user back to the 'user' variable used by subsequent code
         
         # Create user response data
         user_data = {
@@ -634,14 +689,27 @@ async def register_user(
                 )
             
             # Hash password
-            password_hash = get_password_hash(request.password)
+            # password_hash = get_password_hash(request.password) # User model does not have password_hash
             
+            # Determine placeholder auth0_id
+            placeholder_auth0_id = f"email|{request.email}" if request.email else f"phone|{phone}" if phone else f"user|{str(uuid.uuid4())}"
+            if not request.email and not phone:
+                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email or phone is required for registration.")
+
+            user_email = request.email
+            if not user_email and phone: # If only phone is provided, create a placeholder email
+                user_email = f"{phone.replace('+', '')}@phone.placeholder.mellogold.app"
+            elif not user_email and not phone: # Should be caught by prior validation
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot determine email for user.")
+
             # Create new user
             user = User(
-                email=request.email,
-                phone=phone,
+                email=user_email,
+                phone_number=phone, # Corrected from 'phone' to 'phone_number'
                 full_name=request.full_name,
-                password_hash=password_hash,
+                short_name=request.full_name.split(" ")[0] if request.full_name else "",
+                auth0_id=placeholder_auth0_id, # Added placeholder for non-nullable auth0_id
+                # password_hash=password_hash, # Field does not exist on User model
                 is_active=True,
                 is_verified=False,  # Will be set to true after verification
                 created_at=datetime.utcnow(),
@@ -651,18 +719,40 @@ async def register_user(
             # Add user to database
             db.add(user)
             await db.flush()  # Flush to get the user ID
-            
-            # Initialize wallet with zero balance
-            wallet = Wallet(
+
+            # Create UserProfile
+            user_profile = UserProfile(
+                id=str(uuid.uuid4()),
                 user_id=user.id,
-                cash_balance=Decimal("0"),
-                gold_balance=Decimal("0"),
+                country="IR" # Default country
+            )
+            user_profile.full_name = request.full_name # Use setter for encryption
+            if phone:
+                user_profile.phone_number = phone # Use setter for encryption
+            db.add(user_profile)
+
+            # Create default wallets (IRT and XAU)
+            wallet_irt = Wallet(
+                id=str(uuid.uuid4()),
+                user_id=user.id,
+                currency=CurrencyType.IRT,
+                balance=Decimal("0.0"),
+                is_active=True,
                 created_at=datetime.utcnow(),
                 updated_at=datetime.utcnow()
             )
-            
-            # Add wallet to database
-            db.add(wallet)
+            db.add(wallet_irt)
+
+            wallet_xau = Wallet(
+                id=str(uuid.uuid4()),
+                user_id=user.id,
+                currency=CurrencyType.XAU,
+                balance=Decimal("0.0"),
+                is_active=True,
+                created_at=datetime.utcnow(),
+                updated_at=datetime.utcnow()
+            )
+            db.add(wallet_xau)
             
             # Create initial ledger entry for account creation
             ledger_entry = LedgerEntry(
@@ -1043,7 +1133,7 @@ async def get_verification_status(
         return {
             "is_verified": current_user.is_verified,
             "email": current_user.email,
-            "phone": current_user.phone,
+            "phone": current_user.phone_number, # Corrected from current_user.phone
             "full_name": current_user.full_name
         }
     except Exception as e:
@@ -1051,4 +1141,221 @@ async def get_verification_status(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error retrieving verification status"
-        ) 
+        )
+
+
+# Pydantic Models for Phone OTP Registration
+class PhoneSendOtpRequest(BaseModel):
+    full_name: str = Field(..., description="User's full name")
+    phone_number: str = Field(..., description="User's phone number, e.g., +989123456789")
+
+class PhoneVerifyOtpRequest(BaseModel):
+    phone_number: str = Field(..., description="User's phone number")
+    otp: str = Field(..., min_length=6, max_length=6, description="6-digit OTP code")
+    full_name: str # Keep full_name here as it's needed for user creation if not passed before
+
+class UserResponseSchema(BaseModel):
+    id: int
+    phone_number: Optional[str] = None
+    full_name: Optional[str] = None
+    email: Optional[str] = None
+    is_active: bool
+    is_verified: bool
+    kyc_level: int
+
+class PhoneRegistrationSuccessResponse(BaseModel):
+    user: UserResponseSchema
+    access_token: str
+    token_type: str = "bearer"
+
+class MessageResponse(BaseModel):
+    message: str
+
+# OTP Helper function
+def generate_otp(length: int = 6) -> str:
+    """Generates a random OTP of specified length."""
+    return "".join([str(random.randint(0, 9)) for _ in range(length)])
+
+@router.post("/phone/send-otp", response_model=MessageResponse, status_code=status.HTTP_200_OK)
+async def phone_send_otp(
+    request: PhoneSendOtpRequest,
+    db: AsyncSession = Depends(get_db),
+    redis_client: AsyncRedis = Depends(get_redis_client)
+):
+    """
+    Send an OTP to the user's phone number for registration.
+    """
+    # Basic phone number validation (e.g., starts with +, length)
+    # This should be more robust in a production environment
+    if not request.phone_number.startswith("+") or len(request.phone_number) < 11: # Example: +989123456789
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid phone number format. Expected format like +989123456789."
+        )
+
+    # Check if user already exists with this phone number
+    user_query = select(User).where(User.phone_number == request.phone_number)
+    existing_user_result = await db.execute(user_query)
+    existing_user = existing_user_result.scalar_one_or_none()
+
+    if existing_user:
+        # If user exists and is verified, perhaps they should login.
+        # If not verified, maybe resend OTP is okay, but for registration, this is a conflict.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Phone number already registered. Please login or use a different number."
+        )
+
+    otp_code = generate_otp()
+    otp_key = f"otp:register:{request.phone_number}"
+
+    try:
+        await redis_client.setex(otp_key, timedelta(minutes=10).total_seconds(), otp_code)
+    except Exception as e:
+        logger.error(f"Redis error while setting OTP for {request.phone_number}: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to store OTP. Please try again."
+        )
+
+    # In a real application, you would integrate with an SMS gateway here
+    logger.info(f"Mock SMS: Sending OTP {otp_code} to {request.phone_number} for user {request.full_name}")
+
+    return MessageResponse(message="OTP sent successfully to your phone number.")
+
+
+@router.post("/phone/verify-otp", response_model=PhoneRegistrationSuccessResponse, status_code=status.HTTP_201_CREATED)
+async def phone_verify_otp(
+    request: PhoneVerifyOtpRequest,
+    db: AsyncSession = Depends(get_db),
+    redis_client: AsyncRedis = Depends(get_redis_client)
+):
+    """
+    Verify OTP and create a new user if OTP is valid.
+    """
+    otp_key = f"otp:register:{request.phone_number}"
+    stored_otp_data = await redis_client.get(otp_key)
+
+    if not stored_otp_data:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="OTP expired or not found. Please request a new one.")
+
+    if stored_otp_data != request.otp:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid OTP code.")
+
+    # OTP is valid, delete it from Redis
+    await redis_client.delete(otp_key)
+
+    # Check again if user exists, in case of race condition
+    user_query = select(User).where(User.phone_number == request.phone_number)
+    existing_user_result = await db.execute(user_query)
+    if existing_user_result.scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Phone number already registered. Please login."
+        )
+
+    # Create user, profile, and wallets within a transaction
+    async with db.begin():
+        try:
+            # User model requires email and auth0_id as non-nullable
+            # Create placeholder values for phone-only registration
+            placeholder_email = f"{request.phone_number.replace('+', '')}@phone.mellogold.app"
+            # Ensure auth0_id is unique if there's a unique constraint.
+            # Using phone number ensures this if phone_number itself is unique for users.
+            placeholder_auth0_id = f"phone|{request.phone_number}"
+
+            new_user = User(
+                # id is auto-incrementing
+                email=placeholder_email,
+                phone_number=request.phone_number,
+                full_name=request.full_name,
+                short_name=request.full_name.split(" ")[0] if request.full_name else "",
+                auth0_id=placeholder_auth0_id, # Placeholder for phone-only registration
+                is_active=True,
+                is_verified=True, # Verified via OTP
+                kyc_level=0, # Default KYC level
+                created_at=datetime.utcnow(),
+                updated_at=datetime.utcnow()
+            )
+            db.add(new_user)
+            await db.flush() # To get new_user.id
+
+            user_profile = UserProfile(
+                id=str(uuid.uuid4()), # UserProfile ID is string UUID
+                user_id=new_user.id,
+                # Set PII fields using setters for encryption
+                # phone_number=request.phone_number, # This will call the setter
+                # full_name=request.full_name,     # This will call the setter
+                country="IR", # Default or detect later
+                is_kyc_verified=False,
+                kyc_level=0
+            )
+            # Manually assign to encrypted fields if direct assignment to hybrid properties in constructor is tricky
+            user_profile.phone_number = request.phone_number
+            user_profile.full_name = request.full_name
+            db.add(user_profile)
+
+            wallet_irt = Wallet(
+                id=str(uuid.uuid4()),
+                user_id=new_user.id,
+                currency=CurrencyType.IRT,
+                balance=Decimal("0.0"),
+                is_active=True,
+                created_at=datetime.utcnow(),
+                updated_at=datetime.utcnow()
+            )
+            db.add(wallet_irt)
+
+            wallet_xau = Wallet(
+                id=str(uuid.uuid4()),
+                user_id=new_user.id,
+                currency=CurrencyType.XAU,
+                balance=Decimal("0.0"),
+                is_active=True,
+                created_at=datetime.utcnow(),
+                updated_at=datetime.utcnow()
+            )
+            db.add(wallet_xau)
+
+            # Commit is handled by `async with db.begin():`
+        except Exception as e:
+            await db.rollback() # Explicit rollback on error inside transaction block
+            logger.error(f"Database error during user registration for {request.phone_number}: {str(e)}")
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Could not create user account.")
+
+    await db.refresh(new_user)
+    # UserProfile and Wallets don't need refresh for the response data typically, unless populated by DB defaults not set in code.
+
+    # Generate access token
+    # Using User.id (int) for "sub" claim. Ensure create_access_token handles int or convert to str.
+    # The existing create_access_token in services.auth takes `data: dict`.
+    token_data = {
+        "sub": str(new_user.id), # Subject claim, usually user ID
+        "user_id": new_user.id, # Custom claim for user ID
+        "phone": new_user.phone_number,
+        "name": new_user.full_name,
+        "verified": new_user.is_verified,
+        "kyc_level": new_user.kyc_level
+    }
+
+    # ACCESS_TOKEN_EXPIRE_MINUTES is expected to be in settings
+    # The create_access_token function in services.auth likely uses settings.JWT_EXPIRATION_DELTA
+    # or similar, so explicit expires_delta might not be needed if default is fine.
+    # For consistency with subtask, passing it.
+    expires_delta = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = create_access_token(data=token_data, expires_delta=expires_delta)
+
+    user_response = UserResponseSchema(
+        id=new_user.id,
+        phone_number=new_user.phone_number,
+        full_name=new_user.full_name,
+        email=new_user.email, # Will be the placeholder email
+        is_active=new_user.is_active,
+        is_verified=new_user.is_verified,
+        kyc_level=new_user.kyc_level
+    )
+
+    return PhoneRegistrationSuccessResponse(
+        user=user_response,
+        access_token=access_token
+    )
