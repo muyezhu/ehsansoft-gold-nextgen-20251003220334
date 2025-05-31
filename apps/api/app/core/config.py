@@ -131,6 +131,9 @@ class Settings(BaseSettings):
     ENCRYPTION_KEY: str = ENCRYPTION_KEY
     ENCRYPTION_KEY_ROTATION_DAYS: int = int(os.environ.get("ENCRYPTION_KEY_ROTATION_DAYS", "90"))
 
+    # KYC document upload directory
+    KYC_UPLOAD_DIR: str = "temp_kyc_uploads" # Default local directory
+
     class Config:
         env_file = ".env"
         case_sensitive = True

@@ -65,6 +65,34 @@ export interface HistoricalPricePoint {
   value: number; // Price value
 }
 
+// Interface for Notifications
+export interface Notification {
+  id: string;
+  title: string;
+  message: string;
+  type: 'info' | 'warning' | 'success' | 'error' | string; // Allow other string types too
+  date: string; // ISO date string
+  isRead: boolean;
+  data?: Record<string, any>;
+  priority?: string;
+}
+
+// Interface for KYC Status Response
+export interface KycStatusResponse {
+  status: 'NOT_SUBMITTED' | 'PENDING' | 'VERIFIED' | 'REJECTED' | 'INIT' | 'PROCESSING' | string;
+  rejection_reason?: string | null;
+  last_updated?: string | null; // ISO Date string
+  level_name?: string | null;
+}
+
+// Interface for KYC Submission Response
+export interface KycSubmissionResponse {
+  success: boolean;
+  message?: string;
+  kycStatus?: KycStatusResponse; // Updated status after submission
+}
+
+
 // Define a generic API response structure for errors
 export interface ApiErrorResponse {
   message: string;
@@ -78,19 +106,31 @@ export function useApiClient() {
 
   const authenticatedFetch = useCallback(async <T>(
     url: string,
-    options: RequestInit = {}
+    options: RequestInit = {},
+    isFormData: boolean = false // Flag to indicate if body is FormData
   ): Promise<T> => {
     if (status !== 'authenticated' || !session?.accessToken) {
       throw new Error('Not authenticated');
     }
 
-    const headers = {
+    const headers: HeadersInit = {
       ...options.headers,
       'Authorization': `Bearer ${session.accessToken}`,
-      'Content-Type': 'application/json',
     };
 
-    const response = await fetch(url, { ...options, headers });
+    // Do NOT set Content-Type for FormData, browser does it with boundary
+    if (!isFormData) {
+      headers['Content-Type'] = 'application/json';
+    }
+
+    // If body is not FormData and options.body is an object, stringify it
+    let body = options.body;
+    if (options.body && typeof options.body === 'object' && !isFormData) {
+        body = JSON.stringify(options.body);
+    }
+
+
+    const response = await fetch(url, { ...options, headers, body });
 
     if (!response.ok) {
       let errorData: ApiErrorResponse;
@@ -233,12 +273,78 @@ export function useApiClient() {
 
   const getHistoricalGoldPrices = useCallback(async (timeframe: string): Promise<HistoricalPricePoint[] | null> => {
     try {
-      // Assuming price data might require authentication, same as other endpoints.
-      // If it's a public endpoint, authenticatedFetch will still work if the proxy doesn't enforce auth.
       return await authenticatedFetch<HistoricalPricePoint[]>(`${API_BASE_URL}/prices/gold/historical?timeframe=${timeframe}`);
     } catch (error) {
       console.error(`Error in getHistoricalGoldPrices (timeframe: ${timeframe}):`, error);
       return null;
+    }
+  }, [authenticatedFetch]);
+
+  const getNotifications = useCallback(async (options?: { limit?: number; offset?: number; unreadOnly?: boolean }): Promise<Notification[] | null> => {
+    try {
+      const params = new URLSearchParams();
+      if (options?.limit) params.append('limit', String(options.limit));
+      if (options?.offset) params.append('offset', String(options.offset));
+      if (options?.unreadOnly) params.append('read', 'false'); // Assuming API uses 'read=false' for unread
+
+      const queryString = params.toString();
+      return await authenticatedFetch<Notification[]>(`${API_BASE_URL}/notifications${queryString ? `?${queryString}` : ''}`);
+    } catch (error) {
+      console.error('Error in getNotifications:', error);
+      return null;
+    }
+  }, [authenticatedFetch]);
+
+  const markNotificationAsRead = useCallback(async (notificationId: string): Promise<{ success: boolean } | null> => {
+    try {
+      // Using POST as it changes the state of the notification
+      // Expecting a minimal success response, or specific data if API provides it
+      await authenticatedFetch<any>(`${API_BASE_URL}/notifications/${notificationId}/read`, { method: 'POST' });
+      return { success: true };
+    } catch (error) {
+      console.error(`Error in markNotificationAsRead (id: ${notificationId}):`, error);
+      return null;
+    }
+  }, [authenticatedFetch]);
+
+  const markAllNotificationsAsRead = useCallback(async (): Promise<{ success: boolean } | null> => {
+    try {
+      // Using POST as it changes the state of multiple notifications
+      await authenticatedFetch<any>(`${API_BASE_URL}/notifications/mark-all-read`, { method: 'POST' });
+      return { success: true };
+    } catch (error) {
+      console.error('Error in markAllNotificationsAsRead:', error);
+      return null;
+    }
+  }, [authenticatedFetch]);
+
+  const getKycStatus = useCallback(async (): Promise<KycStatusResponse | null> => {
+    try {
+      return await authenticatedFetch<KycStatusResponse>(`${API_BASE_URL}/kyc/status`);
+    } catch (error) {
+      console.error('Error in getKycStatus:', error);
+      return null;
+    }
+  }, [authenticatedFetch]);
+
+  const submitKycDocuments = useCallback(async (formData: FormData): Promise<KycSubmissionResponse | null> => {
+    try {
+      // Pass true for isFormData to prevent setting Content-Type to application/json
+      return await authenticatedFetch<KycSubmissionResponse>(
+        `${API_BASE_URL}/kyc/submit`,
+        {
+          method: 'POST',
+          body: formData,
+        },
+        true // Indicate that the body is FormData
+      );
+    } catch (error) {
+      console.error('Error in submitKycDocuments:', error);
+      // The error from authenticatedFetch might already be structured, if not, wrap it
+      if (error instanceof Error) {
+        throw error; // Re-throw if already an Error object
+      }
+      throw new Error("KYC document submission failed."); // Generic fallback
     }
   }, [authenticatedFetch]);
 
@@ -247,7 +353,12 @@ export function useApiClient() {
     getWallet,
     getCurrentGoldPrice,
     getTransactions,
-    getHistoricalGoldPrices, // Added new function
+    getHistoricalGoldPrices,
+    getNotifications,
+    markNotificationAsRead,
+    markAllNotificationsAsRead,
+    getKycStatus,
+    submitKycDocuments, // Added
     buyGold,
     sellGold,
     depositCash,

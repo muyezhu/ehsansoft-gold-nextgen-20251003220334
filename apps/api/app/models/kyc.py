@@ -7,20 +7,24 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional, List, Dict, Any
 
-from sqlalchemy import Column, String, DateTime, Boolean, ForeignKey, Text, Enum as SQLEnum
+from sqlalchemy import Column, String, DateTime, Boolean, ForeignKey, Text, Enum as SQLEnum, Integer # Added Integer
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
+from typing import TYPE_CHECKING # Added TYPE_CHECKING
 
 from app.db.base_class import Base
-from app.services.kyc import KYCVerificationStatus, SumSubLevelName
+from app.services.kyc import KYCVerificationStatus, SumSubLevelName # Assuming these enums are correctly importable
+
+if TYPE_CHECKING:
+    from app.models.user import User # For relationship typing
 
 
 class KYCDocument(Base):
     """Model to store KYC document information."""
     __tablename__ = "kyc_documents"
 
-    id = Column(String, primary_key=True, index=True)
-    user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
+    id = Column(String, primary_key=True, index=True) # Keep as String if this ID is from an external system like SumSub doc ID
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True) # Changed to Integer
     type = Column(String, nullable=False)
     status = Column(SQLEnum(KYCVerificationStatus), default=KYCVerificationStatus.PENDING, nullable=False)
     file_url = Column(String, nullable=True)
@@ -62,19 +66,29 @@ class KYCVerification(Base):
     """Model to store KYC verification information."""
     __tablename__ = "kyc_verifications"
 
-    id = Column(String, primary_key=True, index=True)
-    user_id = Column(String, ForeignKey("users.id"), nullable=False, unique=True, index=True)
-    applicant_id = Column(String, nullable=True)
+    id = Column(String, primary_key=True, index=True) # This ID can be external (e.g. SumSub applicant ID or our own UUID string)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, unique=True, index=True) # Changed to Integer
+    applicant_id = Column(String, nullable=True, index=True) # External applicant ID from KYC provider
     status = Column(SQLEnum(KYCVerificationStatus), default=KYCVerificationStatus.NOT_SUBMITTED, nullable=False)
     level_name = Column(SQLEnum(SumSubLevelName), default=SumSubLevelName.BASIC_KYC, nullable=True)
     rejection_reason = Column(Text, nullable=True)
+
+    # Fields for storing document paths
+    document_front_path: Optional[str] = Column(String(1024), nullable=True)
+    document_back_path: Optional[str] = Column(String(1024), nullable=True)
+    selfie_path: Optional[str] = Column(String(1024), nullable=True)
+    # Alternative: submitted_documents: Optional[Dict[str, str]] = Column(JSONB, nullable=True)
+
     metadata = Column(JSONB, nullable=True)
     expires_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     # Relationships
-    user = relationship("User", back_populates="kyc_verification")
+    # Corrected: user_id in KYCDocument is Integer, back_populates should match User model
+    # user: "User" = relationship("User", back_populates="kyc_documents")
+    # This relationship is for KYCDocument. The one below is for KYCVerification.
+    user: "User" = relationship("User", back_populates="kyc_verification") # Correct: Only one relationship needed here
 
     @classmethod
     async def get(cls, db, id: str) -> Optional["KYCVerification"]:

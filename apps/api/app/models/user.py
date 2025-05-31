@@ -14,6 +14,8 @@ if TYPE_CHECKING:
     from app.models.transaction import Transaction
     from app.models.permissions import UserRole
     from app.models.two_factor import TwoFactorAuth
+    from app.models.notification import Notification # Added import
+    from app.models.kyc import KYCVerification # Added KYCVerification import
 
 
 class User(SQLModel, table=True):
@@ -155,6 +157,14 @@ class User(SQLModel, table=True):
                 "uselist": False,
                 "cascade": "all, delete-orphan"
             }
+        )
+        notifications: List["Notification"] = Relationship(
+            back_populates="user",
+            sa_relationship_kwargs={"cascade": "all, delete-orphan"}
+        )
+        kyc_verification: Optional["KYCVerification"] = Relationship(
+            back_populates="user",
+            sa_relationship_kwargs={"uselist": False, "cascade": "all, delete-orphan"}
         )
     
     def __repr__(self):

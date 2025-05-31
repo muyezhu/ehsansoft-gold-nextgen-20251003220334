@@ -30,6 +30,9 @@ class KYCVerificationResponse(BaseModel):
     updated_at: Optional[str] = None
     user_name: Optional[str] = None
     user_email: Optional[str] = None
+    # Corrected types based on models: KYCVerification.id is str, User.id (hence kyc.user_id) is int
+    id: str # Was int, KYCVerification.id is String
+    user_id: int # Was str, User.id is int
 
 class KYCListResponse(BaseModel):
     """Response model for paginated KYC verification list."""
@@ -54,8 +57,8 @@ async def list_kyc_verifications(
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     user_id: Optional[str] = None,
-    current_admin: User = Depends(get_current_admin_user),
-    db: AsyncSession = Depends(get_db)
+    current_admin: User = Depends(get_current_admin_user), # This is from app.auth.deps
+    db: AsyncSession = Depends(get_db) # This is from app.core.db
 ):
     """
     List KYC verifications with optional filtering by status or user ID.
@@ -233,14 +236,131 @@ async def update_kyc_verification(
     user_email = user.email if user else None
     
     return KYCVerificationResponse(
-        id=verification.id,
-        user_id=verification.user_id,
+        id=str(verification.id), # Ensure ID is string
+        user_id=verification.user_id, # This should be int
         applicant_id=verification.applicant_id,
-        status=verification.status.value,
-        level_name=verification.level_name,
+        status=verification.status.value if hasattr(verification.status, 'value') else str(verification.status),
+        level_name=verification.level_name.value if hasattr(verification.level_name, 'value') else str(verification.level_name) if verification.level_name else None,
         rejection_reason=verification.rejection_reason,
         created_at=verification.created_at.isoformat(),
         updated_at=verification.updated_at.isoformat() if verification.updated_at else None,
         user_name=user_name,
         user_email=user_email
-    ) 
+    )
+
+
+# New Pydantic Models for /pending endpoint
+class KycRequestListItemResponse(BaseModel):
+    kyc_id: str  # KYCVerification.id is String
+    user_id: int # User.id is int
+    full_name: Optional[str] = None
+    email: Optional[str] = None
+    status: str
+    submitted_at: datetime
+    level_name: Optional[str] = None
+
+    class Config:
+        orm_mode = True
+        json_encoders = {
+            datetime: lambda dt: dt.replace(tzinfo=timezone.utc).isoformat() if dt else None
+        }
+
+class PendingKycListResponse(BaseModel):
+    pending_requests: List[KycRequestListItemResponse]
+    total_count: int
+    current_page: int
+    page_size: int
+    total_pages: int
+
+# Pydantic Model for Detailed Admin KYC Response
+class AdminKycDetailResponse(BaseModel):
+    kyc_id: str
+    user_id: int
+    user_full_name: Optional[str] = None
+    user_email: Optional[str] = None
+    status: str
+    level_name: Optional[str] = None
+    rejection_reason: Optional[str] = None
+    document_front_path: Optional[str] = None
+    document_back_path: Optional[str] = None
+    selfie_path: Optional[str] = None
+    metadata: Optional[dict] = None # Assuming metadata is Dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        orm_mode = True
+        json_encoders = {
+            datetime: lambda dt: dt.replace(tzinfo=timezone.utc).isoformat() if dt else None
+        }
+
+@router.get("/pending", response_model=PendingKycListResponse)
+async def list_pending_kyc_requests(
+    db: AsyncSession = Depends(get_db), # app.core.db
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(10, ge=1, le=100, description="Items per page"),
+    # current_admin: User = Depends(get_current_admin_user) # Router-level dependency
+):
+    """
+    Retrieve a paginated list of KYC submissions that are in 'PENDING' status.
+    Accessible only by administrators (enforced by router dependency).
+    """
+    from sqlalchemy import select, func, join # Local import for clarity or move to top
+    from app.models.user import User # Ensure User is imported for join
+    from app.models.kyc import KYCVerification, KYCVerificationStatus # Ensure these are imported
+    from datetime import timezone # ensure timezone is imported
+    import math # ensure math is imported
+    from enum import Enum as PythonEnum
+
+
+    base_query = (
+        select(KYCVerification, User.full_name, User.email)
+        .select_from(join(KYCVerification, User, KYCVerification.user_id == User.id))
+        .where(KYCVerification.status == KYCVerificationStatus.PENDING)
+    )
+
+    count_query = (
+        select(func.count(KYCVerification.id))
+        .select_from(join(KYCVerification, User, KYCVerification.user_id == User.id))
+        .where(KYCVerification.status == KYCVerificationStatus.PENDING)
+    )
+
+    total_count_result = await db.execute(count_query)
+    total_count = total_count_result.scalar_one_or(0)
+
+    query_with_pagination = (
+        base_query
+        .order_by(KYCVerification.updated_at.desc()) # Pending items often sorted by submission time
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+
+    results = await db.execute(query_with_pagination)
+    pending_kyc_tuples = results.all()
+
+    response_items: List[KycRequestListItemResponse] = []
+    for kyc_record, user_full_name, user_email in pending_kyc_tuples:
+        status_val = kyc_record.status.value if isinstance(kyc_record.status, PythonEnum) else str(kyc_record.status)
+        level_name_val = None
+        if kyc_record.level_name:
+            level_name_val = kyc_record.level_name.value if isinstance(kyc_record.level_name, PythonEnum) else str(kyc_record.level_name)
+
+        response_items.append(KycRequestListItemResponse(
+            kyc_id=str(kyc_record.id),
+            user_id=kyc_record.user_id,
+            full_name=user_full_name,
+            email=user_email,
+            status=status_val,
+            submitted_at=kyc_record.updated_at,
+            level_name=level_name_val
+        ))
+
+    total_pages = math.ceil(total_count / page_size) if total_count > 0 else 0
+
+    return PendingKycListResponse(
+        pending_requests=response_items,
+        total_count=total_count,
+        current_page=page,
+        page_size=page_size,
+        total_pages=total_pages,
+    )
