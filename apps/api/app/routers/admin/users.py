@@ -157,3 +157,21 @@ async def update_user_status_endpoint(
     return map_user_model_to_detail_schema(user_model)
 
 # Ensure the file ends with a newline
+
+from fastapi import APIRouter
+
+router = APIRouter(
+    prefix="/users",
+    tags=["Admin - Users"],
+)
+
+# Endpoints will be added here in subsequent steps.
+# For example:
+# @router.get("/{user_id}")
+# async def get_user_details(user_id: str):
+#     pass
+#
+# @router.patch("/{user_id}/status")
+# async def update_user_status(user_id: str):
+#     pass
+ main

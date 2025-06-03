@@ -69,7 +69,7 @@ class DataRetentionPolicy(SQLModel, table=True):
         sa_column=Column(String(100)),
         description="Legal basis for this retention policy (e.g., GDPR, regulatory requirement)"
     )
-    metadata: Optional[Dict[str, Any]] = Field(
+    policy_metadata: Optional[Dict[str, Any]] = Field(
         default=None, 
         sa_column=Column(JSON),
         description="Additional configuration for this policy"
@@ -128,7 +128,7 @@ class DataRetentionTracking(SQLModel, table=True):
     approved_by: Optional[str] = Field(default=None)
     approval_date: Optional[datetime] = Field(default=None)
     legal_hold_reason: Optional[str] = Field(default=None, sa_column=Column(Text))
-    metadata: Optional[Dict[str, Any]] = Field(default=None, sa_column=Column(JSON))
+    tracking_metadata: Optional[Dict[str, Any]] = Field(default=None, sa_column=Column(JSON))
 
 
 class DataDeletionLog(SQLModel, table=True):
@@ -156,7 +156,7 @@ class DataDeletionLog(SQLModel, table=True):
     deletion_reason: Optional[str] = Field(default=None, sa_column=Column(Text))
     success: bool = Field(default=True)
     error_message: Optional[str] = Field(default=None, sa_column=Column(Text))
-    metadata: Optional[Dict[str, Any]] = Field(default=None, sa_column=Column(JSON))
+    log_metadata: Optional[Dict[str, Any]] = Field(default=None, sa_column=Column(JSON))
 
 
 # Helper functions
