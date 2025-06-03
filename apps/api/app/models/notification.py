@@ -5,9 +5,12 @@ This module defines models for user notifications and preferences.
 """
 from datetime import datetime
 from enum import Enum
-from typing import Dict, Any, Optional
-from sqlmodel import Field, SQLModel, Column
+from typing import Dict, Any, Optional, TYPE_CHECKING # Added TYPE_CHECKING
+from sqlmodel import Field, SQLModel, Column, Relationship # Added Relationship
 from sqlalchemy import String, Text, Boolean, DateTime, JSON, Integer
+
+if TYPE_CHECKING:
+    from .user import User # Import User for type hinting
 
 
 class NotificationType(str, Enum):
@@ -101,6 +104,14 @@ class Notification(SQLModel, table=True):
         description="When the notification was last updated"
     )
     
+    # Relationship to User model
+    # This assumes user_id is correctly defined as a foreign key implicitly by SQLModel or explicitly if needed
+    # The foreign_key constraint is typically on user_id field itself.
+    # user: Optional["User"] = Relationship(back_populates="notifications")
+    # For SQLModel, if `user_id` Field has `foreign_key="users.id"`, the relationship can be simpler:
+    user: Optional["User"] = Relationship(back_populates="notifications")
+
+
     def __repr__(self):
         """Return string representation of Notification."""
         return f"<Notification {self.id}: {self.type} for user {self.user_id}>"

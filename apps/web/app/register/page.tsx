@@ -46,12 +46,24 @@ export default function RegisterPage() {
         throw new Error("این شماره موبایل قبلاً ثبت شده است. لطفاً وارد شوید");
       }
       
-      // Send OTP via SMS using Supabase Auth
-      const { error } = await supabase.auth.signInWithOtp({
-        phone: formattedPhone,
+      // Send OTP via API
+      const response = await fetch("/api/auth/phone-register-send-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fullName, phone: formattedPhone }),
       });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.message || "خطا در ارسال کد تایید");
+      }
       
-      if (error) throw error;
+      // Send OTP via SMS using Supabase Auth
+      // const { error } = await supabase.auth.signInWithOtp({
+      //   phone: formattedPhone,
+      // });
+
+      // if (error) throw error;
       
       setStep("otp");
     } catch (err: any) {
@@ -70,44 +82,61 @@ export default function RegisterPage() {
     try {
       // Format phone number (ensure it includes country code)
       const formattedPhone = phoneNumber.startsWith('+') ? phoneNumber : `+98${phoneNumber.startsWith('0') ? phoneNumber.substring(1) : phoneNumber}`;
+      const enteredOtp = otp.join('');
+
+      // Verify OTP and complete registration via API
+      const response = await fetch("/api/auth/phone-register-verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: formattedPhone,
+          otp: enteredOtp,
+          fullName,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.message || "خطا در تایید کد و تکمیل ثبت نام");
+      }
       
       // Verify OTP 
-      const { error, data } = await supabase.auth.verifyOtp({
-        phone: formattedPhone,
-        token: otp.join(''),
-        type: 'sms',
-      });
+      // const { error, data } = await supabase.auth.verifyOtp({
+      //   phone: formattedPhone,
+      //   token: otp.join(''),
+      //   type: 'sms',
+      // });
       
-      if (error) throw error;
+      // if (error) throw error;
       
       // Create profile
-      const userId = data.user?.id;
+      // const userId = data.user?.id;
       
-      if (!userId) throw new Error("خطا در ایجاد حساب کاربری");
+      // if (!userId) throw new Error("خطا در ایجاد حساب کاربری");
       
       // Create profile record
-      const { error: profileError } = await supabase
-        .from('profiles')
-        .insert({
-          id: userId,
-          full_name: fullName,
-          phone: formattedPhone,
-          created_at: new Date().toISOString()
-        });
+      // const { error: profileError } = await supabase
+      //   .from('profiles')
+      //   .insert({
+      //     id: userId,
+      //     full_name: fullName,
+      //     phone: formattedPhone,
+      //     created_at: new Date().toISOString()
+      //   });
       
-      if (profileError) throw profileError;
+      // if (profileError) throw profileError;
       
       // Create initial wallet
-      const { error: walletError } = await supabase
-        .from('wallets')
-        .insert({
-          user_id: userId,
-          cash_balance: 0,
-          gold_balance: 0,
-          created_at: new Date().toISOString()
-        });
+      // const { error: walletError } = await supabase
+      //   .from('wallets')
+      //   .insert({
+      //     user_id: userId,
+      //     cash_balance: 0,
+      //     gold_balance: 0,
+      //     created_at: new Date().toISOString()
+      //   });
       
-      if (walletError) throw walletError;
+      // if (walletError) throw walletError;
       
       // Redirect to onboarding or dashboard
       router.push('/dashboard');

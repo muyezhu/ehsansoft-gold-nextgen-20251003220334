@@ -11,11 +11,19 @@ import {
 } from "@/components/ui/card";
 import { toast } from "@/components/ui/use-toast";
 
-import { AppealStatus, Appeal, AppealType } from './AppealTypes';
+import { AppealStatus, Appeal, AppealType, Moderator } from './AppealTypes'; // Added Moderator here
 import { AppealTable } from './AppealTable';
 import { AppealFilters } from './AppealFilters';
 import { AppealDetailDialog } from './AppealDetailDialog';
-import { generateMockAppeals, mockModerators } from './MockDataGenerator';
+// import { generateMockAppeals, mockModerators } from './MockDataGenerator'; // Will be removed
+
+// Define mockModerators directly in this file
+const mockModerators: Moderator[] = [
+  { id: "mod-1", name: "John Smith" },
+  { id: "mod-2", name: "Emma Johnson" },
+  { id: "mod-3", name: "Michael Brown" },
+  { id: "mod-4", name: "Sarah Davis" },
+];
 
 interface AppealManagementSystemProps {
   onAppealStatusUpdate?: (id: string, status: AppealStatus, notes: string) => void;

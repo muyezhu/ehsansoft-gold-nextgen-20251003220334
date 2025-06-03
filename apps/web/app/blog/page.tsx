@@ -194,10 +194,14 @@ export default function BlogPage() {
                 {featuredPosts.map((post) => (
                   <div key={post.id} className="bg-white rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
                     <div className="relative h-48 overflow-hidden">
-                      <img 
+                      {/* TODO: Add 'images.unsplash.com' to next.config.js image domains */}
+                      <Image
                         src={post.image} 
                         alt={post.title}
-                        className="w-full h-full object-cover transition-transform hover:scale-105 duration-500"
+                        fill
+                        style={{ objectFit: 'cover' }}
+                        className="transition-transform hover:scale-105 duration-500"
+                        sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
                       />
                       <div className="absolute top-4 right-4 bg-primary/90 text-white text-xs font-medium px-3 py-1 rounded-full">
                         {post.category}
@@ -271,10 +275,13 @@ export default function BlogPage() {
                     filteredPosts.map((post) => (
                       <div key={post.id} className="bg-white rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col md:flex-row">
                         <div className="md:w-1/3 h-48 md:h-auto relative">
-                          <img 
+                          {/* TODO: Add 'images.unsplash.com' to next.config.js image domains */}
+                          <Image
                             src={post.image} 
                             alt={post.title}
-                            className="w-full h-full object-cover"
+                            fill
+                            style={{ objectFit: 'cover' }}
+                            sizes="(max-width: 768px) 100vw, 33vw"
                           />
                           <div className="absolute top-4 right-4 bg-primary/90 text-white text-xs font-medium px-3 py-1 rounded-full">
                             {post.category}
@@ -362,11 +369,14 @@ export default function BlogPage() {
                   <div className="space-y-4">
                     {blogPosts.slice(0, 4).map((post) => (
                       <div key={post.id} className="flex items-start">
-                        <div className="w-16 h-16 rounded-lg overflow-hidden shrink-0 ml-3">
-                          <img 
+                        <div className="relative w-16 h-16 rounded-lg overflow-hidden shrink-0 ml-3"> {/* Added relative positioning */}
+                          {/* TODO: Add 'images.unsplash.com' to next.config.js image domains */}
+                          <Image
                             src={post.image} 
                             alt={post.title}
-                            className="w-full h-full object-cover"
+                            fill
+                            style={{ objectFit: 'cover' }}
+                            sizes="64px" // Small fixed size
                           />
                         </div>
                         <div>

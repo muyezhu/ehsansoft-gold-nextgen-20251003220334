@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useSupabase } from "../../../../../../hooks/useSupabase";
+import Image from 'next/image'; // Added import
 import { ArrowLeft, Loader2, Shield, Lock, Smartphone, LogOut, Check, AlertCircle } from "lucide-react";
 import Link from "next/link";
 import Navbar from "../../../../../../components/Navbar";
@@ -431,10 +432,13 @@ export default function ProfileSecurityTab() {
                         
                         <div className="flex flex-col items-center my-6">
                           <div className="bg-white border border-gray-200 rounded-xl p-4 mb-4">
-                            <img 
+                            {/* TODO: If twoFactorQRCode can be an external URL, add domain to next.config.js */}
+                            <Image
                               src={twoFactorQRCode} 
                               alt="QR Code for 2FA" 
-                              className="w-48 h-48"
+                              width={192} // from w-48 (48*4=192)
+                              height={192} // from h-48
+                              className="w-48 h-48" // Kept for any additional styling
                             />
                           </div>
                           

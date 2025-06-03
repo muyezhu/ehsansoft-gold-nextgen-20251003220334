@@ -132,6 +132,8 @@ class Settings(BaseSettings):
     ENCRYPTION_KEY: str = ENCRYPTION_KEY
     ENCRYPTION_KEY_ROTATION_DAYS: int = int(os.environ.get("ENCRYPTION_KEY_ROTATION_DAYS", "90"))
 
+    # KYC document upload directory
+    KYC_UPLOAD_DIR: str = "temp_kyc_uploads" # Default local directory
     # S3 settings
     AWS_ACCESS_KEY_ID: Optional[str] = None
     AWS_SECRET_ACCESS_KEY: Optional[str] = None

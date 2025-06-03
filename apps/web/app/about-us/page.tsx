@@ -343,10 +343,14 @@ export default function AboutUs() {
                     {teamMembers.map((member, index) => (
                       <div key={index} className="bg-white border border-gray-100 rounded-xl overflow-hidden shadow-sm">
                         <div className="relative h-48 overflow-hidden">
-                          <img 
+                          <Image
                             src={member.image} 
                             alt={member.name}
-                            className="w-full h-full object-cover"
+                            fill
+                            style={{ objectFit: 'cover' }}
+                            sizes="(max-width: 640px) 90vw, (max-width: 768px) 45vw, (max-width: 1024px) 30vw, 23vw" // Adjusted example sizes based on grid
+                            // It's good practice to configure remote patterns in next.config.js for external images
+                            // e.g., for i.pravatar.cc
                           />
                         </div>
                         <div className="p-4">

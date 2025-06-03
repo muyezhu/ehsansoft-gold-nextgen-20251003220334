@@ -32,25 +32,27 @@ export async function GET(request: NextRequest) {
         // Log the error for monitoring
         console.error(`API error: ${response.status} - ${response.statusText}`);
         
-        // Return formatted mock data as fallback
-        return NextResponse.json({
-          success: true,
-          data: generateMockAppeals(50), // Generate 50 mock appeals
-        });
+        // Fallback removed: Do not return mock data.
+        // Return an error response indicating backend failure or empty data set.
+        return NextResponse.json(
+            { error: `Failed to fetch appeals data from backend: ${response.statusText}`, success: false, data: [] },
+            { status: response.status } // Propagate the actual error status
+        );
       }
       
       // For other errors (like 401, 403), pass along the error
+      const errorData = await response.json().catch(() => ({ detail: response.statusText }));
       return NextResponse.json(
-        { error: `Error fetching appeals data: ${response.statusText}`, success: false },
+        { error: `Error fetching appeals data: ${errorData.detail || response.statusText}`, success: false },
         { status: response.status }
       );
     }
     
     // Return the data from the API
     const data = await response.json();
-    return NextResponse.json({
-      success: true,
-      data: data
+    return NextResponse.json({ // Assuming successful API response structure is { success: true, data: ... }
+      success: true, // Or determine success from API response structure if different
+      data: data.data // If API wraps data in a 'data' field
     });
     
   } catch (error: any) {

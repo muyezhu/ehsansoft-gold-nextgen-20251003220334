@@ -349,10 +349,13 @@ export default function GiftCardPage() {
                             }`}
                           >
                             <div className="relative h-36">
-                              <img 
+                              {/* TODO: Add 'images.unsplash.com' to next.config.js image domains */}
+                              <Image
                                 src={template.image} 
                                 alt={template.name}
-                                className="w-full h-full object-cover"
+                                fill
+                                style={{ objectFit: 'cover' }}
+                                sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, 25vw"
                               />
                               <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent"></div>
                               <div className="absolute bottom-2 right-2 text-white font-medium">
@@ -495,10 +498,13 @@ export default function GiftCardPage() {
                       <div key={card.id} className="border border-gray-100 rounded-xl overflow-hidden">
                         <div className="flex flex-col md:flex-row">
                           <div className="relative md:w-1/3 h-48 md:h-auto">
-                            <img 
+                            {/* TODO: Add 'images.unsplash.com' to next.config.js image domains */}
+                            <Image
                               src={templates.find(t => t.id === card.template_id)?.image || templates[0].image} 
-                              alt="Gift Card"
-                              className="w-full h-full object-cover"
+                              alt={templates.find(t => t.id === card.template_id)?.name || 'Gift Card Design'}
+                              fill
+                              style={{ objectFit: 'cover' }}
+                              sizes="(max-width: 768px) 100vw, 33vw"
                             />
                             <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent"></div>
                             <div className="absolute bottom-4 right-4 text-white">

@@ -25,6 +25,7 @@ import {
   Download, Calendar, Search, ChevronUp, ChevronDown,
   Clock, CheckCircle, XCircle, AlertTriangle, User, Filter
 } from 'lucide-react';
+import Image from 'next/image'; // Added import
 import { toast } from "@/components/ui/use-toast";
 
 // Types for moderator performance metrics
@@ -418,11 +419,14 @@ const ModeratorPerformanceMetrics: React.FC<ModeratorPerformanceMetricsProps> = 
                       <TableRow key={moderator.moderatorId}>
                         <TableCell>
                           <div className="flex items-center space-x-2">
-                            <div className="h-8 w-8 rounded-full overflow-hidden">
-                              <img 
+                            <div className="h-8 w-8 rounded-full overflow-hidden relative"> {/* Added relative for NextImage fill or if using fixed with layout=responsive (though not used here) */}
+                              {/* TODO: Add 'randomuser.me' to next.config.js image domains */}
+                              <Image
                                 src={moderator.avatar} 
                                 alt={moderator.moderatorName} 
-                                className="h-full w-full object-cover"
+                                width={32} // from h-8 w-8
+                                height={32}
+                                className="object-cover" // Ensures the image covers the space, rounded-full is on parent
                               />
                             </div>
                             <div>

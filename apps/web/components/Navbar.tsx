@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { Bell, ChevronDown, User, LogOut, Settings, HelpCircle, Search, X } from "lucide-react";
+import { Bell, ChevronDown, User, LogOut, Settings, HelpCircle, Search, X, Menu } from "lucide-react"; // Added Menu
 import { useRouter, usePathname } from "next/navigation";
 import { LanguageSwitcher } from "./ui/language-switcher";
 import { useClientTranslation } from "@/i18n/config";
@@ -12,6 +12,7 @@ export default function Navbar() {
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showSearchInput, setShowSearchInput] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false); // State for mobile menu
   const [searchQuery, setSearchQuery] = useState("");
   const router = useRouter();
   const pathname = usePathname();
@@ -126,20 +127,30 @@ export default function Navbar() {
     <nav className="bg-white border-b border-gray-200 py-3 px-6">
       <div className="max-w-6xl mx-auto">
         <div className="flex items-center justify-between">
-          {/* Logo & Brand */}
+          {/* Logo & Brand & Mobile Menu Toggle */}
           <div className="flex items-center">
-            <Link href="/" className="flex items-center">
+            {/* Mobile Menu Button */}
+            <div className="md:hidden mr-2">
+              <button
+                onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+                className="p-2 text-gray-600 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
+                aria-label={isMobileMenuOpen ? t('nav.closeMenu') : t('nav.openMenu')}
+              >
+                {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+              </button>
+            </div>
+            <Link href="/" className="flex items-center focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"> {/* Added focus to Link wrapper */}
               <span className="text-primary font-bold text-2xl ml-2">{t('app.name')}</span>
             </Link>
           </div>
 
-          {/* Navigation Links */}
+          {/* Desktop Navigation Links */}
           <div className="hidden md:flex items-center space-x-6 space-x-reverse">
             <Link href="/dashboard" className="text-gray-700 hover:text-primary">
               {t('nav.dashboard')}
             </Link>
             <Link href="/fast-buy" className="text-gray-700 hover:text-primary">
-              {t('trading.buy')}
+              {t('trading.buy')} {/* Assuming "Fast Buy" is a form of buying */}
             </Link>
             <Link href="/trading" className="text-gray-700 hover:text-primary">
               {t('nav.trading')}
@@ -149,7 +160,7 @@ export default function Navbar() {
             </Link>
           </div>
 
-          {/* User Section */}
+          {/* User Section & Search (remains on the right) */}
           <div className="flex items-center space-x-4 space-x-reverse">
             {/* Language Switcher */}
             <LanguageSwitcher
@@ -182,6 +193,7 @@ export default function Navbar() {
                   {searchQuery && (
                     <button
                       onClick={handleClearSearch}
+                      className="absolute left-8 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 focus-visible:ring-1 focus-visible:ring-primary rounded-sm"
                       aria-label={t('common.clearSearch')}
                       className="absolute left-8 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
                     >
@@ -190,6 +202,7 @@ export default function Navbar() {
                   )}
                   <button
                     onClick={handleSearchClick}
+                    className="absolute left-2 top-1/2 transform -translate-y-1/2 text-primary focus-visible:ring-1 focus-visible:ring-primary rounded-sm"
                     aria-label={t('common.submitSearch')}
                     className="absolute left-2 top-1/2 transform -translate-y-1/2 text-primary"
                   >
@@ -197,6 +210,9 @@ export default function Navbar() {
                   </button>
                 </div>
               ) : (
+                <button 
+                  onClick={() => setShowSearchInput(true)}
+                  className="p-2 text-gray-600 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
                 <button
                   onClick={handleSearchClick}
                   className="p-2 text-gray-600 hover:text-primary focus:outline-none"
@@ -212,7 +228,7 @@ export default function Navbar() {
               <button
                 ref={notificationButtonRef}
                 onClick={() => setShowNotifications(!showNotifications)}
-                className="p-1 text-gray-600 hover:text-primary focus:outline-none relative"
+                className="p-1 text-gray-600 hover:text-primary focus:outline-none relative focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
                 aria-label={t('common.notifications')}
                 aria-expanded={showNotifications}
                 aria-controls="notifications-panel"
@@ -260,6 +276,7 @@ export default function Navbar() {
                 ref={userMenuButtonRef}
                 id="user-menu-button"
                 onClick={() => setShowUserMenu(!showUserMenu)}
+                className="flex items-center space-x-2 space-x-reverse focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md p-1"
                 className="flex items-center space-x-2 space-x-reverse focus:outline-none"
                 aria-label={t('user.userMenu')}
                 aria-expanded={showUserMenu}
@@ -293,6 +310,8 @@ export default function Navbar() {
                     {t('nav.help')}
                   </Link>
                   <hr className="my-1 border-gray-200" />
+                  <button className="w-full text-right px-4 py-2 text-sm text-red-600 hover:bg-gray-100 flex items-center focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-red-500 rounded-md">
+                    <LogOut className="w-4 h-4 ml-2" />
                   <button role="menuitem" className="w-full text-right px-4 py-2 text-sm text-red-600 hover:bg-gray-100 flex items-center">
                     <LogOut className="w-4 h-4 ml-2" aria-hidden="true" />
                     {t('nav.logout')}
@@ -303,6 +322,41 @@ export default function Navbar() {
           </div>
         </div>
       </div>
+
+      {/* Mobile Menu Panel */}
+      {isMobileMenuOpen && (
+        <div className="md:hidden absolute top-full left-0 w-full bg-white shadow-lg py-2 z-20 border-t border-gray-200">
+          <Link
+            href="/dashboard"
+            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary"
+            onClick={() => setIsMobileMenuOpen(false)}
+          >
+            {t('nav.dashboard')}
+          </Link>
+          <Link
+            href="/fast-buy"
+            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary"
+            onClick={() => setIsMobileMenuOpen(false)}
+          >
+            {t('trading.buy')}
+          </Link>
+          <Link
+            href="/trading"
+            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary"
+            onClick={() => setIsMobileMenuOpen(false)}
+          >
+            {t('nav.trading')}
+          </Link>
+          <Link
+            href="/wallet/gold"
+            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary"
+            onClick={() => setIsMobileMenuOpen(false)}
+          >
+            {t('nav.wallet')}
+          </Link>
+          {/* You can add more links here if needed, e.g., profile, settings from user menu */}
+        </div>
+      )}
     </nav>
   );
 }

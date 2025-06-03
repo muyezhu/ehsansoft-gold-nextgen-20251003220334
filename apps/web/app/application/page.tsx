@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image"; // Added import
 import { useState } from "react";
 import { ArrowLeft, Smartphone, Download, Shield, Zap, Clock, Sparkles, ChevronRight, ChevronDown, CheckCircle } from "lucide-react";
 import Navbar from "@/components/Navbar";
@@ -157,10 +158,14 @@ export default function ApplicationPage() {
                     <div className="absolute top-0 right-0 h-full w-full bg-primary/20 rounded-3xl -rotate-6"></div>
                     <div className="absolute top-0 right-0 h-full w-full bg-primary/10 rounded-3xl rotate-3"></div>
                     <div className="absolute top-0 right-0 h-full w-full bg-white rounded-3xl shadow-lg border border-gray-200 overflow-hidden">
-                      <img
+                      <Image
                         src="https://images.unsplash.com/photo-1535303311164-664fc9ec6532?ixlib=rb-4.0.3&auto=format&fit=crop&w=400&q=80"
-                        alt="MelliGold App"
-                        className="w-full h-full object-cover"
+                        alt="MelliGold App Showcase" // Slightly more descriptive
+                        fill
+                        style={{ objectFit: 'cover' }}
+                        sizes="(max-width: 768px) 80vw, 50vw"
+                        priority // This image is in the hero section
+                        // TODO: Add 'images.unsplash.com' to next.config.js image domains
                       />
                     </div>
                   </div>
@@ -184,10 +189,13 @@ export default function ApplicationPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-12">
                 <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
                   <div className="relative h-96">
-                    <img
+                    <Image
                       src={appScreens[activeFeature - 1]}
-                      alt="App Screenshot"
-                      className="w-full h-full object-cover"
+                      alt={`MelliGold App Screenshot: ${features.find(f => f.id === activeFeature)?.title || 'Feature'}`}
+                      fill
+                      style={{ objectFit: 'cover' }}
+                      sizes="(max-width: 768px) 90vw, 50vw"
+                       // TODO: Add 'images.unsplash.com' to next.config.js image domains
                     />
                   </div>
                 </div>
@@ -261,23 +269,32 @@ export default function ApplicationPage() {
                     
                     <div className="mt-8">
                       <p className="text-dark-300 text-sm">یا با اسکن کد QR زیر دانلود کنید:</p>
-                      <div className="mt-4 bg-white w-32 h-32 border border-gray-200 flex items-center justify-center">
-                        <img 
+                      <div className="mt-4 bg-white w-32 h-32 border border-gray-200 flex items-center justify-center p-1"> {/* Added padding for QR */}
+                        <Image
                           src="https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=https://melligold.com/app" 
-                          alt="QR Code for App Download"
-                          className="w-28 h-28"
+                          alt="QR Code for MelliGold App Download" // Slightly more descriptive
+                          width={112} // w-28 is 112px
+                          height={112} // h-28 is 112px
+                          // TODO: Add 'api.qrserver.com' to next.config.js image domains
                         />
                       </div>
                     </div>
                   </div>
                   
                   <div className="md:w-1/2 relative overflow-hidden hidden md:block">
+                    {/* Decorative elements, not img tags */}
                     <div className="absolute -bottom-10 -right-10 h-80 w-80 bg-primary/10 rounded-full"></div>
                     <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2">
-                      <img
+                      {/* This is the fourth image identified by grep */}
+                      <Image
                         src="https://images.unsplash.com/photo-1640448708921-44835d0b5d0f?ixlib=rb-4.0.3&auto=format&fit=crop&w=500&q=80"
-                        alt="App on Devices"
+                        alt="MelliGold App displayed on mobile devices" // More descriptive
+                        width={400} // Estimated from max-w-md (approx 448px), using a common image width
+                        height={300} // Placeholder height, assuming a 4:3 or similar aspect ratio
+                        style={{ objectFit: 'contain' }} // 'contain' might be better if actual aspect ratio unknown
                         className="max-w-md"
+                        // TODO: Verify actual dimensions and aspect ratio for this image.
+                        // TODO: Add 'images.unsplash.com' to next.config.js image domains
                       />
                     </div>
                   </div>
