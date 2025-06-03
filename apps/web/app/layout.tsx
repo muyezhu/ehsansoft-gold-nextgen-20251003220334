@@ -159,6 +159,7 @@ function RootLayoutContent({ children, locale, isRtl }: {
                 <div className="flex justify-between h-16">
                   <div className="flex">
                     <div className="flex-shrink-0 flex items-center">
+                      {/* Site branding. For optimal accessibility and SEO, ensure each page also has a unique H1 heading describing its main content. If a page-specific H1 exists, this element might be better as a div or p styled as a heading. */}
                       <h1 className="text-2xl font-bold text-primary">MelliGold</h1>
                     </div>
                     <nav className="hidden sm:ml-6 sm:flex sm:space-x-8">

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation'; // Import useRouter
+import Link from 'next/link';
 import AdminLayout from '../../../components/layout/AdminLayout';
 import { useToast } from '../../../components/ui/use-toast';
 import UserActions from './UserActions';
@@ -175,6 +176,16 @@ export default function UsersPage() {
                 <tr>
                   <td colSpan={6} className="whitespace-nowrap px-6 py-4 text-center text-sm text-gray-500">
                     No users found.
+                  <td className="whitespace-nowrap px-6 py-4 text-sm">
+                    <Link href={`/admin/users/USR-${10000 + i}`} passHref>
+                      <a className="mr-2 rounded bg-blue-100 px-2 py-1 text-xs font-semibold text-blue-800 hover:bg-blue-200">
+                        View Details
+                      </a>
+                    </Link>
+                    <button className="rounded bg-red-100 px-2 py-1 text-xs font-semibold text-red-800 hover:bg-red-200">
+                      Suspend
+                    </button>
+ main
                   </td>
                 </tr>
               ) : (

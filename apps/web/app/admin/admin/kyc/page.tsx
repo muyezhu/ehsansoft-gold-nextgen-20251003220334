@@ -37,22 +37,23 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Metadata } from 'next';
 import Link from 'next/link';
-import prisma from '@/lib/prisma';
+// import prisma from '@/lib/prisma'; // Removed prisma import
 import { formatDate } from "@/lib/utils";
+import { getPendingKycRequests, AdminKycRequestListItem } from '@/lib/api/kyc'; // Import new function and type
 
-// Define the KYC Verification type
-interface KycVerification {
-  id: string;
-  user: {
-    id: string;
-    name: string;
-    email: string;
-  };
-  document_type: string;
-  status: 'PENDING' | 'VERIFIED' | 'REJECTED';
-  created_at: Date;
-  updated_at: Date;
-}
+// Define the KYC Verification type - This might be removed or adjusted if AdminKycRequestListItem covers all needs
+// interface KycVerification {
+//   id: string;
+//   user: {
+//     id: string;
+//     name: string;
+//     email: string;
+//   };
+//   document_type: string;
+//   status: 'PENDING' | 'VERIFIED' | 'REJECTED';
+//   created_at: Date;
+//   updated_at: Date;
+// }
 
 export const metadata: Metadata = {
   title: 'KYC Verification Management | Admin',
@@ -60,26 +61,21 @@ export const metadata: Metadata = {
 };
 
 export default async function KYCManagementPage() {
-  // Fetch KYC verifications with associated user data
-  const verifications = await prisma.kYCVerification.findMany({
-    include: {
-      user: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-        },
-      },
-    },
-    orderBy: {
-      created_at: 'desc',
-    },
-  });
+  let pendingVerifications: AdminKycRequestListItem[] = [];
+  let fetchError: string | null = null;
 
-  // Group verifications by status
-  const pendingVerifications = verifications.filter(v => v.status === 'PENDING');
-  const rejectedVerifications = verifications.filter(v => v.status === 'REJECTED');
-  const verifiedVerifications = verifications.filter(v => v.status === 'VERIFIED');
+  try {
+    // Fetch pending KYC requests using the new API client function
+    pendingVerifications = await getPendingKycRequests();
+  } catch (error) {
+    console.error("Failed to fetch KYC requests:", error);
+    fetchError = "Failed to load KYC requests. Please try again later.";
+  }
+
+  // Since getPendingKycRequests only fetches pending items,
+  // rejected and verified counts will be 0 for now.
+  const rejectedVerificationsCount = 0;
+  const verifiedVerificationsCount = 0;
 
   return (
     <div className="space-y-6">
@@ -90,10 +86,10 @@ export default async function KYCManagementPage() {
             {pendingVerifications.length} Pending
           </span>
           <span className="px-3 py-1 bg-green-100 text-green-800 rounded-full text-sm font-medium">
-            {verifiedVerifications.length} Verified
+            {verifiedVerificationsCount} Verified
           </span>
           <span className="px-3 py-1 bg-red-100 text-red-800 rounded-full text-sm font-medium">
-            {rejectedVerifications.length} Rejected
+            {rejectedVerificationsCount} Rejected
           </span>
         </div>
       </div>
@@ -104,23 +100,30 @@ export default async function KYCManagementPage() {
           <h2 className="text-lg font-medium text-gray-900">Pending Verifications</h2>
         </div>
         <div className="divide-y divide-gray-200">
-          {pendingVerifications.length === 0 ? (
+          {fetchError && (
+            <Alert variant="destructive" className="m-4">
+              <XCircle className="h-4 w-4" />
+              <AlertTitle>Error</AlertTitle>
+              <AlertDescription>{fetchError}</AlertDescription>
+            </Alert>
+          )}
+          {!fetchError && pendingVerifications.length === 0 ? (
             <p className="p-4 text-gray-500 text-center">No pending verifications</p>
           ) : (
-            pendingVerifications.map((verification) => (
-              <div key={verification.id} className="p-4 hover:bg-gray-50">
+            pendingVerifications.map((item) => (
+              <div key={item.kyc_id_str} className="p-4 hover:bg-gray-50">
                 <div className="flex justify-between items-start">
                   <div>
-                    <h3 className="text-lg font-medium">{verification.user.name}</h3>
-                    <p className="text-sm text-gray-500">{verification.user.email}</p>
+                    <h3 className="text-lg font-medium">{item.user_name}</h3>
+                    <p className="text-sm text-gray-500">{item.user_email}</p>
                     <div className="mt-2 flex items-center space-x-4 text-sm">
-                      <span>Document Type: <span className="font-medium">{verification.document_type.replace('_', ' ')}</span></span>
-                      <span>Submitted: <span className="font-medium">{formatDate(verification.created_at)}</span></span>
+                      <span>Document Type: <span className="font-medium">{item.document_type.replace('_', ' ')}</span></span>
+                      <span>Submitted: <span className="font-medium">{formatDate(new Date(item.submitted_at))}</span></span>
                     </div>
                   </div>
                   <div className="flex space-x-2">
                     <Link 
-                      href={`/admin/kyc/${verification.id}`}
+                      href={`/admin/admin/kyc/${item.kyc_id_str}`}
                       className="px-4 py-2 bg-indigo-100 text-indigo-700 rounded hover:bg-indigo-200 text-sm"
                     >
                       Review
@@ -139,31 +142,17 @@ export default async function KYCManagementPage() {
           <h2 className="text-lg font-medium text-gray-900">Recently Verified</h2>
         </div>
         <div className="divide-y divide-gray-200">
-          {verifiedVerifications.length === 0 ? (
+          {/* Since getPendingKycRequests only fetches pending, these sections will be empty or show "No submissions" */}
+          {verifiedVerificationsCount === 0 ? (
             <p className="p-4 text-gray-500 text-center">No verified submissions</p>
           ) : (
-            verifiedVerifications.slice(0, 5).map((verification) => (
-              <div key={verification.id} className="p-4 hover:bg-gray-50">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <h3 className="text-lg font-medium">{verification.user.name}</h3>
-                    <p className="text-sm text-gray-500">{verification.user.email}</p>
-                    <div className="mt-2 flex items-center space-x-4 text-sm">
-                      <span>Document Type: <span className="font-medium">{verification.document_type.replace('_', ' ')}</span></span>
-                      <span>Verified: <span className="font-medium">{formatDate(verification.updated_at)}</span></span>
-                    </div>
-                  </div>
-                  <div className="flex space-x-2">
-                    <Link 
-                      href={`/admin/kyc/${verification.id}`}
-                      className="px-4 py-2 bg-gray-100 text-gray-700 rounded hover:bg-gray-200 text-sm"
-                    >
-                      View Details
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            ))
+            <p className="p-4 text-gray-500 text-center">Displaying verified submissions is not yet implemented with the new API.</p>
+            // Placeholder for mapping verified items if/when available
+            // verifiedVerifications.slice(0, 5).map((verification) => (
+            //   <div key={verification.id} className="p-4 hover:bg-gray-50">
+            //     ...
+            //   </div>
+            // ))
           )}
         </div>
       </div>
@@ -174,34 +163,20 @@ export default async function KYCManagementPage() {
           <h2 className="text-lg font-medium text-gray-900">Recently Rejected</h2>
         </div>
         <div className="divide-y divide-gray-200">
-          {rejectedVerifications.length === 0 ? (
+          {/* Since getPendingKycRequests only fetches pending, these sections will be empty or show "No submissions" */}
+          {rejectedVerificationsCount === 0 ? (
             <p className="p-4 text-gray-500 text-center">No rejected submissions</p>
           ) : (
-            rejectedVerifications.slice(0, 5).map((verification) => (
-              <div key={verification.id} className="p-4 hover:bg-gray-50">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <h3 className="text-lg font-medium">{verification.user.name}</h3>
-                    <p className="text-sm text-gray-500">{verification.user.email}</p>
-                    <div className="mt-2 flex items-center space-x-4 text-sm">
-                      <span>Document Type: <span className="font-medium">{verification.document_type.replace('_', ' ')}</span></span>
-                      <span>Rejected: <span className="font-medium">{formatDate(verification.updated_at)}</span></span>
-                    </div>
-                  </div>
-                  <div className="flex space-x-2">
-                    <Link 
-                      href={`/admin/kyc/${verification.id}`}
-                      className="px-4 py-2 bg-gray-100 text-gray-700 rounded hover:bg-gray-200 text-sm"
-                    >
-                      View Details
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            ))
+            <p className="p-4 text-gray-500 text-center">Displaying rejected submissions is not yet implemented with the new API.</p>
+            // Placeholder for mapping rejected items if/when available
+            // rejectedVerifications.slice(0, 5).map((verification) => (
+            //   <div key={verification.id} className="p-4 hover:bg-gray-50">
+            //     ...
+            //   </div>
+            // ))
           )}
         </div>
       </div>
     </div>
   );
-} 
+}
