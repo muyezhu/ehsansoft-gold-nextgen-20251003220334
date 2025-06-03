@@ -14,7 +14,14 @@ from app.core.db import get_db
 from app.models.user import User
 from app.models.kyc import KYCVerification, KYCVerificationStatus
 from app.services.notifications import _internal_create_notification as create_notification_service_call
+from app.models.notification import NotificationType # Added
+from app.services.notifications import _save_notification_to_db # Changed
+main
 from app.services.audit import log_admin_action
+
+from app.services.notifications import create_notification
+from app.models.audit import create_audit_log, AuditActionType
+ main
 
 router = APIRouter(prefix="/admin/kyc", tags=["admin"])
 
@@ -194,19 +201,24 @@ async def update_kyc_verification(
             await user.save(db)
     
     # Log admin action
-    action = f"kyc_status_update_{update_data.status.value.lower()}"
+    action_type = AuditActionType.APPROVE if update_data.status == KYCVerificationStatus.VERIFIED else AuditActionType.REJECT
+    description = f"Admin {current_admin.email} {action_type.value}d KYC verification request for user {verification.user_id}."
+    if update_data.status == KYCVerificationStatus.REJECTED and update_data.rejection_reason:
+        description += f" Reason: {update_data.rejection_reason}"
+
     background_tasks.add_task(
-        log_admin_action,
-        admin_id=current_admin.id,
-        action=action,
+        create_audit_log,
+        db=db,
+        user_id=current_admin.id, # Assuming current_admin.id is an int
+        action=action_type,
         resource_type="kyc_verification",
         resource_id=str(verification_id),
-        details={
+        description=description,
+        metadata={
             "old_status": old_status.value,
             "new_status": update_data.status.value,
             "rejection_reason": update_data.rejection_reason
-        },
-        db=db
+        }
     )
     
     # Create notification for user
@@ -226,6 +238,17 @@ async def update_kyc_verification(
         message=notification_message,
         notification_type="KYC" # Pass as notification_type
         # action_url is omitted (optional)
+        _save_notification_to_db,
+        db=db, # db session first or as keyword
+        user_id=int(verification.user_id), # Cast to int
+        title=notification_title,
+        message=notification_message, # This is for 'content'
+        notification_type=NotificationType.KYC, # Use Enum
+        reference_id=str(verification.id), # Add reference_id
+        reference_type="kyc_verification" # Add reference_type
+        # priority can use default NotificationPriority.MEDIUM
+        # metadata and action_url can be None
+ main
     )
     
     # Get user details for response

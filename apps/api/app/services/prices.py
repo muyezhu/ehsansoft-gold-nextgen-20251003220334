@@ -13,10 +13,13 @@ from typing import Dict, List, Optional, Any, Union
 
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query, Path, status, Request
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.redis import get_redis_client, RedisChannel, publish_message
 from app.services.auth import get_current_user, User
+from app.db.session import get_db, SessionLocal
+from app.models.price_tick import CurrentGoldPrice, GoldPriceTick # Import GoldPriceTick
 from app.utils.pricing import (
     get_gold_price, get_current_prices, get_price_sources_status,
     PriceUnavailable, FALLBACK_PRICE_AGE_SECONDS
@@ -117,7 +120,7 @@ async def build_current_price(base_price: Decimal) -> Dict[str, Any]:
     current_price = {
         "buy_price": buy_price,
         "sell_price": sell_price,
-        "last_updated": time.time(),
+        "last_updated": datetime.utcnow(), # Ensure this is a datetime object
         "daily_change": daily_change,
         "daily_high": daily_high,
         "daily_low": daily_low
@@ -133,75 +136,106 @@ async def update_price_task():
     
     This task runs continuously, fetching new price data,
     updating the cache, and publishing updates to Redis.
+    It now also saves the price to a database table.
     """
     logger.info("Starting price update task")
     
-    try:
-        while True:
-            try:
-                # Get Redis client
-                redis_client = await get_redis_client()
-                
-                # Fetch new price data using our improved pricing utility
-                try:
-                    gold_price_usd = await get_gold_price()
-                    logger.info(f"Retrieved gold price: ${gold_price_usd} per gram")
+    # Outer loop to allow re-creation of SessionLocal if it fails
+    while True:
+        try:
+            with SessionLocal() as db: # Create session for the task
+                logger.info("Database session started for price update task.")
+                while True: # Inner loop for continuous price updates
+                    try:
+                        # Get Redis client
+                        redis_client = await get_redis_client()
+
+                        # Fetch new price data
+                        current_price_data: Dict[str, Any]
+                        try:
+                            gold_price_usd = await get_gold_price()
+                            logger.info(f"Retrieved gold price: ${gold_price_usd} per gram")
+                            current_price_data = await build_current_price(gold_price_usd)
+                            current_price_data["source"] = "real"
+                        except PriceUnavailable:
+                            logger.warning("Using simulated price due to unavailability of real price data")
+                            base_price = Decimal('65.00') + Decimal(random.uniform(-0.5, 0.5))
+                            current_price_data = await build_current_price(base_price)
+                            current_price_data["source"] = "simulated"
+
+                        # --- Database Operations ---
+                        # Try to get the existing record (assuming only one, or a specific one)
+                        # For simplicity, we assume a single row identified by id=1 or just the first()
+                        # If your table might have more rows, adjust query accordingly.
+                        db_price_record = db.query(CurrentGoldPrice).first()
+
+                        if db_price_record:
+                            # Update existing record
+                            db_price_record.buy_price = current_price_data["buy_price"]
+                            db_price_record.sell_price = current_price_data["sell_price"]
+                            db_price_record.last_updated = current_price_data["last_updated"] # This is now a datetime object
+                            db_price_record.daily_change = current_price_data["daily_change"]
+                            db_price_record.daily_high = current_price_data["daily_high"]
+                            db_price_record.daily_low = current_price_data["daily_low"]
+                            db_price_record.source = current_price_data["source"]
+                            logger.debug(f"Updating existing CurrentGoldPrice record with id={db_price_record.id}")
+                        else:
+                            # Create new record
+                            # If using a fixed ID like 1: db_price_record = CurrentGoldPrice(id=1, **current_price_data)
+                            db_price_record = CurrentGoldPrice(**current_price_data)
+                            db.add(db_price_record)
+                            logger.debug("Creating new CurrentGoldPrice record.")
+
+                        db.commit()
+                        db.refresh(db_price_record) # Refresh to get DB defaults like ID, last_updated if DB manages it
+                        # --- End Database Operations ---
+
+                        # Prepare data for Redis and publishing (convert Decimals and datetime)
+                        # Use data from current_price_data which was just saved to DB
+                        serialized_price_for_redis = {
+                            "buy_price": float(db_price_record.buy_price), # Use data from committed record
+                            "sell_price": float(db_price_record.sell_price),
+                            "last_updated": db_price_record.last_updated.timestamp(), # Convert datetime to timestamp
+                            "daily_change": float(db_price_record.daily_change),
+                            "daily_high": float(db_price_record.daily_high),
+                            "daily_low": float(db_price_record.daily_low),
+                            "source": db_price_record.source,
+                        }
+
+                        await redis_client.set(
+                            CACHE_KEY_CURRENT_PRICE,
+                            json.dumps(serialized_price_for_redis),
+                            ex=60  # Expire after 60 seconds
+                        )
+
+                        await publish_message(RedisChannel.PRICE_UPDATES, json.dumps({
+                            "type": "price_update",
+                            "data": serialized_price_for_redis
+                        }))
+
+                        logger.debug(
+                            f"Updated price: buy=${db_price_record.buy_price}, "
+                            f"sell=${db_price_record.sell_price}, source={db_price_record.source}"
+                        )
+
+                        await asyncio.sleep(settings.PRICE_UPDATE_INTERVAL_SECONDS) # Use config for interval
                     
-                    # Build current price object with derived values
-                    current_price = await build_current_price(gold_price_usd)
-                    price_source = "real"
-                except PriceUnavailable:
-                    # If no price is available, use a fallback simulated price
-                    logger.warning("Using simulated price due to unavailability of real price data")
-                    base_price = Decimal('65.00') + Decimal(random.uniform(-0.5, 0.5))
-                    current_price = await build_current_price(base_price)
-                    current_price["simulated"] = True
-                    price_source = "simulated"
-                
-                # Add source information
-                current_price["source"] = price_source
-                
-                # Cache the current price in Redis
-                serialized_price = {
-                    **current_price,
-                    "buy_price": float(current_price["buy_price"]),
-                    "sell_price": float(current_price["sell_price"]),
-                    "daily_change": float(current_price["daily_change"]),
-                    "daily_high": float(current_price["daily_high"]),
-                    "daily_low": float(current_price["daily_low"]),
-                }
-                
-                await redis_client.set(
-                    CACHE_KEY_CURRENT_PRICE,
-                    json.dumps(serialized_price),
-                    ex=60  # Expire after 60 seconds
-                )
-                
-                # Publish price update to Redis for WebSocket clients
-                await publish_message(RedisChannel.PRICE_UPDATES, json.dumps({
-                    "type": "price_update",
-                    "data": serialized_price
-                }))
-                
-                # Log the update
-                logger.debug(
-                    f"Updated price: buy=${current_price['buy_price']}, "
-                    f"sell=${current_price['sell_price']}, source={price_source}"
-                )
-                
-                # Wait for the next update interval
-                # In production, this would be more frequent (e.g., every second)
-                await asyncio.sleep(5)  # Update every 5 seconds
-            
-            except PriceUnavailable as e:
-                logger.error(f"Price unavailable: {str(e)}")
-                await asyncio.sleep(10)  # Wait before retry
-            except Exception as e:
-                logger.error(f"Error in price update task: {str(e)}")
-                await asyncio.sleep(10)  # Wait before retry
-    
-    except asyncio.CancelledError:
-        logger.info("Price update task cancelled")
+                    except PriceUnavailable as e:
+                        logger.error(f"Price unavailable during update cycle: {str(e)}")
+                        await asyncio.sleep(10) # Wait before retry
+                    except Exception as e:
+                        logger.error(f"Error in price update inner loop: {str(e)}. Rolling back session.")
+                        db.rollback() # Rollback on error within the inner loop
+                        await asyncio.sleep(10) # Wait before retry
+
+        except asyncio.CancelledError:
+            logger.info("Price update task cancelled.")
+            break # Exit outer loop if cancelled
+        except Exception as e:
+            logger.error(f"Critical error with SessionLocal or outer loop in price update task: {str(e)}")
+            # This catches errors like DB connection failure when creating SessionLocal
+            # Wait significantly longer before trying to re-establish session
+            await asyncio.sleep(60)
 
 
 # Start the price update task on application startup
@@ -218,7 +252,7 @@ async def run_price_updater():
 # API Endpoints
 @router.get("/current", response_model=CurrentPrice, status_code=status.HTTP_200_OK)
 @cache_endpoint(prefix="prices:current", expire_seconds=5, add_cdn_headers=True)
-async def get_current_price(request: Request):
+async def get_current_price(request: Request, db: Session = Depends(get_db)):
     """
     Get the current gold price.
     
@@ -228,44 +262,55 @@ async def get_current_price(request: Request):
     # This function is now wrapped by the cache_endpoint decorator,
     # which will handle the Redis caching and CDN headers.
     
-    # Try to get from Redis cache
-    # (This is now handled by the decorator, but kept for fallback)
-    redis_client = await get_redis_client()
-    cached_price = await redis_client.get(CACHE_KEY_CURRENT_PRICE)
-    
-    if cached_price:
-        # Parse cached JSON data
-        price_data = json.loads(cached_price)
-        return CurrentPrice(
-            buy_price=Decimal(str(price_data["buy_price"])),
-            sell_price=Decimal(str(price_data["sell_price"])),
-            last_updated=price_data["last_updated"],
-            daily_change=Decimal(str(price_data["daily_change"])),
-            daily_high=Decimal(str(price_data["daily_high"])),
-            daily_low=Decimal(str(price_data["daily_low"])),
-            source=price_data.get("source")
+    # The cache_endpoint decorator handles Redis caching.
+    # If it's a cache hit, it returns before this function body is executed.
+    # This code runs only on a cache miss.
+
+    # On cache miss, fetch from the database
+    db_price_record = db.query(CurrentGoldPrice).first() # Assuming a single row or fetch the latest
+
+    if db_price_record:
+        # Convert DB record to Pydantic model CurrentPrice
+        # Ensure last_updated is converted from datetime object to Unix timestamp (float)
+        current_price_response = CurrentPrice(
+            buy_price=db_price_record.buy_price,
+            sell_price=db_price_record.sell_price,
+            last_updated=db_price_record.last_updated.timestamp(), # Convert datetime to timestamp
+            daily_change=db_price_record.daily_change,
+            daily_high=db_price_record.daily_high,
+            daily_low=db_price_record.daily_low,
+            source=db_price_record.source
         )
-    
-    # If not in cache, fetch new data
-    try:
-        gold_price_usd = await get_gold_price()
-        current_price = await build_current_price(gold_price_usd)
         
-        # Return the price
-        return CurrentPrice(
-            buy_price=current_price["buy_price"],
-            sell_price=current_price["sell_price"],
-            last_updated=current_price["last_updated"],
-            daily_change=current_price["daily_change"],
-            daily_high=current_price["daily_high"],
-            daily_low=current_price["daily_low"],
-            source="real"
+        # The cache_endpoint decorator will cache this response.
+        # However, we might want to manually update the Redis cache here
+        # if the decorator only caches *after* the function returns.
+        # This ensures the format matches what update_price_task puts in Redis.
+        redis_client = await get_redis_client()
+        serialized_price_for_redis = {
+            "buy_price": float(current_price_response.buy_price),
+            "sell_price": float(current_price_response.sell_price),
+            "last_updated": current_price_response.last_updated, # Already a timestamp
+            "daily_change": float(current_price_response.daily_change),
+            "daily_high": float(current_price_response.daily_high),
+            "daily_low": float(current_price_response.daily_low),
+            "source": current_price_response.source,
+        }
+        await redis_client.set(
+            CACHE_KEY_CURRENT_PRICE, # Same key used by update_price_task
+            json.dumps(serialized_price_for_redis),
+            ex=60 # Same expiry
         )
-    except PriceUnavailable:
-        # If no price is available, return error
+        return current_price_response
+    else:
+        # No data in the database yet
+        logger.warning("Current gold price not found in database on cache miss.")
+        # Fallback to an older mechanism or error.
+        # For this task, we raise 503 as the DB is the source of truth.
+        # The original fallback to get_gold_price() + build_current_price() is removed from here.
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Gold price is currently unavailable"
+            detail="Gold price data is not yet available in the database."
         )
 
 
@@ -307,6 +352,7 @@ async def get_sources_status():
 )
 async def get_price_history(
     request: Request,
+    db: Session = Depends(get_db), # Add db session dependency
     interval: str = Query("1h", description="Time interval (1m, 5m, 15m, 1h, 4h, 1d)"),
     start_time: Optional[float] = Query(None, description="Start timestamp (default: 24h ago)"),
     end_time: Optional[float] = Query(None, description="End timestamp (default: now)")
@@ -363,71 +409,53 @@ async def get_price_history(
             data=price_points
         )
     
-    # If not in cache, generate historical data
-    # In a production environment, this would fetch from a database or external API
-    
-    # Generate simulated historical data
-    current_price = await get_current_price(request)
-    base_price = float(current_price.buy_price)
-    
-    # Determine number of data points based on interval
-    interval_seconds = {
-        "1m": 60,
-        "5m": 300,
-        "15m": 900,
-        "1h": 3600,
-        "4h": 14400,
-        "1d": 86400
-    }[interval]
-    
-    duration = end_time - start_time
-    num_points = min(500, int(duration / interval_seconds))
-    
-    # Generate price points
+    # If not in cache, fetch from database
+    logger.debug(f"Cache miss for price history: {cache_key}. Fetching from DB.")
+
+    db_ticks = db.query(GoldPriceTick)\
+                   .filter(GoldPriceTick.timestamp >= start_time, GoldPriceTick.timestamp <= end_time)\
+                   .order_by(GoldPriceTick.timestamp.asc())\
+                   .all()
+
     price_points = []
-    for i in range(num_points):
-        point_time = start_time + (i * interval_seconds)
-        
-        # Generate price with some random variation around a trend
-        time_factor = i / num_points
-        trend = 0.05 * time_factor  # 5% trend up over the period
-        random_factor = random.uniform(-0.01, 0.01)  # ±1% random noise
-        price_factor = 1 + trend + random_factor
-        
-        price = Decimal(str(base_price * price_factor)).quantize(Decimal('0.01'))
-        volume = Decimal(str(random.uniform(10000, 100000))).quantize(Decimal('0.01'))
-        
-        price_points.append(PricePoint(
-            timestamp=point_time,
-            price=price,
-            volume=volume
-        ))
-    
+    if db_ticks:
+        for tick in db_ticks:
+            price_points.append(PricePoint(
+                timestamp=tick.timestamp, # Already a float
+                price=tick.price,         # Decimal
+                volume=tick.volume if tick.volume is not None else Decimal("0.00") # Decimal, handle None
+            ))
+        logger.info(f"Retrieved {len(price_points)} price points from DB for history.")
+    else:
+        logger.info(f"No historical price points found in DB for range {start_time}-{end_time}.")
+
     # Create history response
-    history = PriceHistory(
+    history_response = PriceHistory(
         interval=interval,
         start_time=start_time,
         end_time=end_time,
         data=price_points
     )
     
-    # Cache the result (this is now handled by the decorator, kept for fallback)
+    # Cache the result (this is also handled by the decorator, but good to be explicit
+    # if the decorator caches based on the function's direct return value).
+    # The structure for JSON serialization must match.
     await redis_client.set(
         cache_key,
         json.dumps({
-            "interval": interval,
-            "start_time": start_time,
-            "end_time": end_time,
+            "interval": history_response.interval,
+            "start_time": history_response.start_time,
+            "end_time": history_response.end_time,
             "data": [
                 {
-                    "timestamp": point.timestamp,
-                    "price": float(point.price),
-                    "volume": float(point.volume)
+                    "timestamp": point.timestamp, # float
+                    "price": float(point.price),  # convert Decimal to float for JSON
+                    "volume": float(point.volume) # convert Decimal to float for JSON
                 }
-                for point in price_points
+                for point in history_response.data
             ]
         }),
-        ex=300  # Cache for 5 minutes
+        ex=300  # Cache for 5 minutes, same as decorator
     )
     
-    return history 
+    return history_response
