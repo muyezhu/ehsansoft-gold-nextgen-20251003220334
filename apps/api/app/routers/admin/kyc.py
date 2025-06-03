@@ -13,7 +13,7 @@ from app.auth.deps import get_current_admin_user
 from app.core.db import get_db
 from app.models.user import User
 from app.models.kyc import KYCVerification, KYCVerificationStatus
-from app.services.notifications import create_notification
+from app.services.notifications import _internal_create_notification as create_notification_service_call
 from app.services.audit import log_admin_action
 
 router = APIRouter(prefix="/admin/kyc", tags=["admin"])
@@ -219,12 +219,13 @@ async def update_kyc_verification(
         notification_message = f"احراز هویت شما تایید نشد. {update_data.rejection_reason}"
     
     background_tasks.add_task(
-        create_notification,
-        user_id=verification.user_id,
+        create_notification_service_call,
+        db=db, # Pass db session first as per convention for service calls
+        user_id=int(verification.user_id), # Convert str to int
         title=notification_title,
         message=notification_message,
-        type="KYC",
-        db=db
+        notification_type="KYC" # Pass as notification_type
+        # action_url is omitted (optional)
     )
     
     # Get user details for response
