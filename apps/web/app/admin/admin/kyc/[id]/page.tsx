@@ -2,10 +2,13 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import { notFound } from 'next/navigation';
-import prisma from '@/lib/prisma';
+// import prisma from '@/lib/prisma'; // Removed prisma import
 import { formatDate } from '@/lib/utils';
+import { getKycRequestDetails, AdminKycRequestDetails } from '@/lib/api/kyc'; // Import new function and type
 import ApproveForm from './approve-form';
 import RejectForm from './reject-form';
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"; // For error display
+import { XCircle } from 'lucide-react'; // For error display
 
 export const metadata: Metadata = {
   title: 'Review KYC Verification | Admin',
@@ -18,39 +21,55 @@ export default async function KYCReviewPage({
   params: { id: string }
 }) {
   const { id } = params;
+  let verification: AdminKycRequestDetails | null = null;
+  let fetchError: string | null = null;
 
-  // Fetch the KYC verification with user data
-  const verification = await prisma.kYCVerification.findUnique({
-    where: {
-      id: id,
-    },
-    include: {
-      user: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          created_at: true,
-        },
-      },
-    },
-  });
+  try {
+    // Fetch the KYC verification details using the new API client function
+    verification = await getKycRequestDetails(id);
+  } catch (error: any) {
+    console.error("Failed to fetch KYC details:", error);
+    if (error.status === 404) {
+      notFound();
+    }
+    fetchError = error.message || "Failed to load KYC details. Please try again later.";
+  }
+
+  if (fetchError) {
+    return (
+      <div className="space-y-6">
+         <Link
+            href="/admin/admin/kyc" // Adjusted link
+            className="text-sm text-indigo-600 hover:text-indigo-500 inline-flex items-center mb-2"
+          >
+            ← Back to KYC Management
+          </Link>
+        <Alert variant="destructive" className="m-4">
+          <XCircle className="h-4 w-4" />
+          <AlertTitle>Error Loading KYC Details</AlertTitle>
+          <AlertDescription>{fetchError}</AlertDescription>
+        </Alert>
+      </div>
+    );
+  }
 
   if (!verification) {
+    // This case should ideally be handled by notFound() in the catch block,
+    // but as a fallback:
     notFound();
   }
 
-  // Format image URLs 
-  const documentFrontUrl = verification.document_front;
-  const documentBackUrl = verification.document_back || '';
-  const selfieUrl = verification.selfie;
+  // Image URLs from the new data structure
+  const documentFrontUrl = verification.document_urls.front;
+  const documentBackUrl = verification.document_urls.back; // Optional
+  const selfieUrl = verification.document_urls.selfie;
 
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <div>
           <Link 
-            href="/admin/kyc" 
+            href="/admin/admin/kyc" // Adjusted link
             className="text-sm text-indigo-600 hover:text-indigo-500 inline-flex items-center mb-2"
           >
             ← Back to KYC Management
@@ -79,27 +98,47 @@ export default async function KYCReviewPage({
         <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <p className="text-sm text-gray-500">Name</p>
-            <p className="font-medium">{verification.user.name}</p>
+            <p className="font-medium">{verification.user_name}</p>
           </div>
           <div>
             <p className="text-sm text-gray-500">Email</p>
-            <p className="font-medium">{verification.user.email}</p>
+            <p className="font-medium">{verification.user_email}</p>
           </div>
+          <div>
+            <p className="text-sm text-gray-500">User ID</p>
+            <p className="font-medium">{verification.user_info.id}</p>
+          </div>
+          {verification.user_info.phone && (
+            <div>
+              <p className="text-sm text-gray-500">Phone</p>
+              <p className="font-medium">{verification.user_info.phone}</p>
+            </div>
+          )}
+          {verification.user_info.national_id && (
+             <div>
+              <p className="text-sm text-gray-500">National ID</p>
+              <p className="font-medium">{verification.user_info.national_id}</p>
+            </div>
+          )}
+           {verification.user_info.date_of_birth && (
+             <div>
+              <p className="text-sm text-gray-500">Date of Birth</p>
+              <p className="font-medium">{formatDate(new Date(verification.user_info.date_of_birth))}</p>
+            </div>
+          )}
+          {verification.user_info.address && (
+             <div>
+              <p className="text-sm text-gray-500">Address</p>
+              <p className="font-medium">{verification.user_info.address}</p>
+            </div>
+          )}
           <div>
             <p className="text-sm text-gray-500">Document Type</p>
             <p className="font-medium">{verification.document_type.replace('_', ' ')}</p>
           </div>
           <div>
-            <p className="text-sm text-gray-500">Registered Since</p>
-            <p className="font-medium">{formatDate(verification.user.created_at)}</p>
-          </div>
-          <div>
             <p className="text-sm text-gray-500">Submission Date</p>
-            <p className="font-medium">{formatDate(verification.created_at)}</p>
-          </div>
-          <div>
-            <p className="text-sm text-gray-500">Last Updated</p>
-            <p className="font-medium">{formatDate(verification.updated_at)}</p>
+            <p className="font-medium">{formatDate(new Date(verification.submitted_at))}</p>
           </div>
         </div>
       </div>
@@ -118,6 +157,7 @@ export default async function KYCReviewPage({
                 alt="Document Front" 
                 fill 
                 className="object-contain"
+                unoptimized // If using external image URLs not configured in next.config.js
               />
             </div>
             <a 
@@ -132,13 +172,14 @@ export default async function KYCReviewPage({
           
           {documentBackUrl && (
             <div className="space-y-2">
-              <p className="text-sm font-medium">Document Back</p>
+              <p className="text-sm text-gray-medium">Document Back</p>
               <div className="relative h-64 w-full border rounded overflow-hidden">
                 <Image 
                   src={documentBackUrl} 
                   alt="Document Back" 
                   fill 
                   className="object-contain"
+                  unoptimized // If using external image URLs
                 />
               </div>
               <a 
@@ -160,6 +201,7 @@ export default async function KYCReviewPage({
                 alt="Selfie with Document" 
                 fill 
                 className="object-contain"
+                unoptimized // If using external image URLs
               />
             </div>
             <a 
@@ -177,8 +219,8 @@ export default async function KYCReviewPage({
       {/* Action Forms */}
       {verification.status === 'PENDING' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <ApproveForm verificationId={verification.id} userId={verification.user_id} />
-          <RejectForm verificationId={verification.id} userId={verification.user_id} />
+          <ApproveForm verificationId={verification.kyc_id_str} userId={verification.user_info.id} />
+          <RejectForm verificationId={verification.kyc_id_str} userId={verification.user_info.id} />
         </div>
       )}
 

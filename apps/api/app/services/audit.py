@@ -22,8 +22,9 @@ from fastapi import HTTPException, status, BackgroundTasks
 from app.core.exceptions import BalanceException, DatabaseException
 from app.models.transaction import Transaction
 from app.models.ledger import LedgerEntry
-from app.models.audit import AuditLog, AuditActionType
-
+# AuditLog is imported further down, AuditActionType is not directly used by log_admin_action
+# but create_audit_log (imported below) uses it as a type hint.
+from typing import Optional, Dict, Any # Added for log_admin_action type hints
 # Setup logging
 logger = logging.getLogger(__name__)
 
@@ -354,4 +355,57 @@ class LedgerAuditService:
             "avg_entries_per_transaction": float(stats[3]) if stats and stats[3] else 0,
             "single_entry_transactions": single_entry_count,
             "many_entries_transactions": many_entries_count
-        } 
+        }
+
+
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.models.audit import create_audit_log, AuditLog # AuditLog is imported here
+
+# Note: AuditActionType is available from app.models.audit if strict enum mapping is needed later.
+
+async def log_admin_action(
+    db: AsyncSession,
+    admin_id: int,
+    action: str,  # e.g., "kyc_status_update_approved"
+    resource_type: str,  # e.g., "kyc_verification"
+    resource_id: str,
+    details: Optional[Dict[str, Any]] = None,
+    ip_address: Optional[str] = None,
+    user_agent: Optional[str] = None
+) -> AuditLog:
+    """
+    Logs an action performed by an administrator.
+
+    Args:
+        db: Async database session.
+        admin_id: ID of the administrator performing the action.
+        action: Description of the action (e.g., "kyc_status_update_approved").
+        resource_type: Type of resource being affected (e.g., "kyc_verification").
+        resource_id: ID of the resource being affected.
+        details: Optional dictionary for additional metadata.
+        ip_address: Optional IP address of the admin.
+        user_agent: Optional user agent of the admin.
+
+    Returns:
+        The created AuditLog entry.
+    """
+    description = f"Admin {admin_id} performed {action} on {resource_type}:{resource_id}."
+
+    # create_audit_log is a synchronous function, so we use db.run_sync
+    # It expects a synchronous session, user_id, action (str works with model), etc.
+    audit_entry = await db.run_sync(
+        create_audit_log,  # The synchronous function to call
+        user_id=admin_id,
+        action=action,  # Pass the string action directly as per task instructions
+        resource_type=resource_type,
+        resource_id=resource_id,
+        description=description,
+        metadata=details,
+        ip_address=ip_address,
+        user_agent=user_agent
+        # db session is implicitly passed by run_sync to the first arg of create_audit_log
+    )
+
+    # The create_audit_log function adds the entry to the session.
+    # The commit is typically handled by the FastAPI request cycle that manages the AsyncSession.
+    return audit_entry

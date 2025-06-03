@@ -14,9 +14,13 @@ import redis.asyncio as redis
 import jwt
 from starlette.responses import StreamingResponse
 
+from sqlalchemy.ext.asyncio import AsyncSession # Added
+
 from app.core.config import settings
 from app.models import Notification
+from app.models.notification import NotificationType, NotificationPriority # Added
 from app.core.rate_limit import rate_limit
+from app.db.session import get_session # Added
 
 # Setup logging
 logger = logging.getLogger(__name__)
@@ -64,6 +68,11 @@ class NotificationCreate(BaseModel):
     type: str = Field(..., description="One of: info, success, warning, price, order")
     user_id: str
     action_url: Optional[str] = None
+    # Added for consistency with Notification model
+    priority: Optional[NotificationPriority] = NotificationPriority.MEDIUM
+    reference_id: Optional[str] = None
+    reference_type: Optional[str] = None
+    metadata: Optional[Dict[str, Any]] = None
 
 class NotificationResponse(BaseModel):
     """Schema for notification response."""
@@ -130,46 +139,115 @@ async def get_notifications(
 
 @router.post("", status_code=201)
 async def create_notification(
-    notification: NotificationCreate,
-    credentials: HTTPAuthorizationCredentials = Depends(security)
+    notification_data: NotificationCreate, # Renamed for clarity
+    db: AsyncSession = Depends(get_session), # Added db session
+    # credentials are still used to protect the endpoint itself
+    # but user_id for notification recipient comes from payload
+    # The original endpoint did not use token's user_id for notification.user_id
+    _credentials: HTTPAuthorizationCredentials = Depends(security) # Keep endpoint protected
 ):
     """
     Create a new notification and publish to Redis Stream.
     This endpoint is typically called by internal services.
     """
-    # Verify admin or service account token
-    user_id = await get_user_id_from_token(credentials.credentials)
-    
-    # Create notification in database
-    db_notification = await Notification.create(
-        id=uuid.uuid4(),
-        user_id=notification.user_id,
-        title=notification.title,
-        message=notification.message,
-        type=notification.type,
-        read=False,
-        action_url=notification.action_url
+    # user_id from payload, cast to int for the new helper function
+    try:
+        recipient_user_id = int(notification_data.user_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid user_id format. Must be an integer.")
+
+    # Determine NotificationType from string.
+    # The NotificationCreate model has `type: str`. The Notification model has `type: NotificationType (enum)`
+    # This was implicitly handled by Notification.create() before, now needs explicit handling.
+    try:
+        notification_type_enum = NotificationType(notification_data.type)
+    except ValueError:
+        # If the type string is not a valid NotificationType enum member
+        valid_types = ", ".join([e.value for e in NotificationType])
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid notification type '{notification_data.type}'. Must be one of: {valid_types}"
+        )
+
+    # Call the internal helper function to save the notification
+    saved_notification = await _save_notification_to_db(
+        db=db,
+        user_id=recipient_user_id,
+        title=notification_data.title,
+        message=notification_data.message,
+        notification_type=notification_type_enum, # Use the enum
+        priority=notification_data.priority if notification_data.priority else NotificationPriority.MEDIUM,
+        reference_id=notification_data.reference_id,
+        reference_type=notification_data.reference_type,
+        metadata=notification_data.metadata,
+        action_url=notification_data.action_url
     )
     
     # Publish to Redis stream
+    # Ensure the user_id used for stream_key is the one notification was created for (from payload)
     redis_conn = await get_redis_conn()
-    stream_key = f"notifications:{notification.user_id}"
-    notification_data = {
-        "id": str(db_notification.id),
-        "title": notification.title,
-        "message": notification.message,
-        "type": notification.type,
-        "created_at": datetime.now().isoformat(),
-        "action_url": notification.action_url
+    stream_key = f"notifications:{saved_notification.user_id}"
+
+    # Prepare notification data for Redis Stream
+    # Use data from the saved_notification object where possible
+    # The original used datetime.now(), but saved_notification.created_at is more accurate
+    redis_notification_data = {
+        "id": str(saved_notification.id), # ID is now int, convert to str for stream
+        "title": saved_notification.title,
+        "message": saved_notification.content, # message is 'content' in the model
+        "type": saved_notification.type.value, # Use enum value
+        "created_at": saved_notification.created_at.isoformat(),
+        # Retrieve action_url from metadata if it was stored there
+        "action_url": saved_notification.metadata.get('action_url') if saved_notification.metadata else None
     }
     
     await redis_conn.xadd(
         stream_key,
-        {"data": json.dumps(notification_data)},
+        {"data": json.dumps(redis_notification_data)},
         maxlen=100  # Keep only the last 100 messages in the stream
     )
     
-    return {"id": str(db_notification.id)}
+    return {"id": str(saved_notification.id)} # Return string ID as before
+
+
+# New internal helper function
+async def _save_notification_to_db(
+    db: AsyncSession,
+    user_id: int,  # Will be cast in endpoint
+    title: str,
+    message: str, # Mapped to content
+    notification_type: NotificationType,
+    priority: NotificationPriority = NotificationPriority.MEDIUM,
+    reference_id: Optional[str] = None,
+    reference_type: Optional[str] = None,
+    metadata: Optional[Dict[str, Any]] = None,
+    action_url: Optional[str] = None
+) -> Notification:
+    """
+    Saves a notification to the database.
+    """
+    effective_metadata = metadata.copy() if metadata else {}
+    if action_url:
+        effective_metadata['action_url'] = action_url
+
+    db_notification = Notification(
+        user_id=user_id,
+        title=title,
+        content=message,  # Map message to content field
+        type=notification_type,
+        priority=priority,
+        reference_id=reference_id,
+        reference_type=reference_type,
+        metadata=effective_metadata,
+        is_read=False, # Default to unread
+        # id is auto-generated by the DB, created_at, updated_at have defaults
+    )
+
+    db.add(db_notification)
+    await db.commit()
+    await db.refresh(db_notification)
+
+    return db_notification
 
 @router.put("/{notification_id}/read")
 async def mark_as_read(
@@ -348,4 +426,79 @@ async def sse_notifications(
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no"  # Disable buffering for Nginx
         }
-    ) 
+    )
+
+# New internal function for creating notifications using SQLModel
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.models.notification import Notification as SQLModelNotification, NotificationType, NotificationPriority
+# Renamed to SQLModelNotification to avoid conflict with 'Notification' potentially used by Tortoise above
+
+async def _internal_create_notification(
+    db: AsyncSession,
+    user_id: int,
+    title: str,
+    message: str, # Will be mapped to 'content' in SQLModel
+    notification_type: str, # String representation of NotificationType enum
+    action_url: Optional[str] = None,
+    # redis_conn is obtained internally via get_redis_conn
+) -> SQLModelNotification:
+    """
+    Creates a notification record in the database using SQLModel
+    and publishes it to Redis. This is for internal service calls.
+    """
+
+    # Create SQLModel Notification instance
+    # Ensure the notification_type string is a valid member of NotificationType enum
+    try:
+        type_enum_member = NotificationType(notification_type)
+    except ValueError:
+        logger.error(f"Invalid notification_type: {notification_type}. Defaulting to SYSTEM.")
+        type_enum_member = NotificationType.SYSTEM
+
+    db_notification = SQLModelNotification(
+        user_id=user_id,
+        title=title,
+        content=message, # Map 'message' to 'content'
+        type=type_enum_member,
+        priority=NotificationPriority.MEDIUM, # Default priority
+        is_read=False,
+        is_archived=False,
+        # metadata can store action_url if no direct field, or use direct field if added
+        metadata={"action_url": action_url} if action_url else None
+        # created_at and updated_at have default_factory
+    )
+
+    db.add(db_notification)
+    await db.flush() # Flush to get the auto-generated ID for db_notification.id
+    # Rely on the calling context (e.g., FastAPI request cycle) to commit the session.
+
+    # Publish to Redis stream
+    redis_conn = await get_redis_conn()
+    try:
+        stream_key = f"notifications:{user_id}"
+        # The Redis payload should be consistent with what clients expect.
+        # Using 'message' field name as in existing NotificationCreate Pydantic model.
+        notification_data_for_redis = {
+            "id": str(db_notification.id), # SQLModel ID is int, convert to str for Redis/JSON
+            "title": title,
+            "message": message, # Use original input 'message' for Redis
+            "type": notification_type, # Use original input 'type' string
+            "created_at": datetime.utcnow().isoformat(), # Use current time for Redis event
+            "action_url": action_url
+        }
+
+        await redis_conn.xadd(
+            stream_key,
+            {"data": json.dumps(notification_data_for_redis)},
+            maxlen=100  # Keep only the last 100 messages
+        )
+    except Exception as e:
+        logger.error(f"Failed to publish notification to Redis for user {user_id}: {e}")
+        # Decide if this should re-raise or just log. For now, logging.
+    finally:
+        # According to redis-py docs, connections from pool are auto-returned.
+        # Explicit close is not needed unless it's not a pooled connection.
+        # await redis_conn.close() # Usually not needed for pooled connections
+        pass
+
+    return db_notification

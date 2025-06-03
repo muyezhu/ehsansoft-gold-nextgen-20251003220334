@@ -1,5 +1,42 @@
 import { fetcher } from './fetcher';
 
+// Types for Admin KYC API Client
+export interface AdminKycRequestListItem {
+  kyc_id_str: string;
+  user_name: string;
+  user_email: string;
+  document_type: 'ID_CARD' | 'PASSPORT' | 'DRIVER_LICENSE';
+  submitted_at: string; // ISO date string
+  status: 'PENDING' | 'VERIFIED' | 'REJECTED';
+}
+
+export interface AdminKycRequestDetails extends AdminKycRequestListItem {
+  user_info: {
+    id: string;
+    // Add other relevant user details from your User model
+    phone?: string;
+    national_id?: string;
+    date_of_birth?: string;
+    address?: string;
+  };
+  document_urls: {
+    front: string;
+    back?: string;
+    selfie: string;
+  };
+  rejection_reason?: string;
+}
+
+export interface UpdateKycStatusPayload {
+  status: 'VERIFIED' | 'REJECTED';
+  rejection_reason?: string;
+}
+
+export interface UpdateKycStatusResponse {
+  success: boolean;
+  data?: AdminKycRequestDetails; // Or a simpler confirmation
+}
+
 export interface KycVerification {
   user_id: string;
   status: 'PENDING' | 'VERIFIED' | 'REJECTED';
@@ -26,6 +63,40 @@ export interface KycVerification {
 export async function getKycVerifications(): Promise<KycVerification[]> {
   return fetcher('/api/admin/kyc/verifications', {
     method: 'GET',
+  });
+}
+
+/**
+ * Get all pending KYC requests for admin.
+ */
+export async function getPendingKycRequests(): Promise<AdminKycRequestListItem[]> {
+  return fetcher('/api/admin/kyc/pending', {
+    method: 'GET',
+  });
+}
+
+/**
+ * Get detailed information for a specific KYC request for admin.
+ */
+export async function getKycRequestDetails(kycId: string): Promise<AdminKycRequestDetails> {
+  return fetcher(`/api/admin/kyc/${kycId}`, {
+    method: 'GET',
+  });
+}
+
+/**
+ * Update the status of a KYC request (approve or reject) for admin.
+ */
+export async function updateKycRequestStatus(
+  kycId: string,
+  payload: UpdateKycStatusPayload
+): Promise<UpdateKycStatusResponse> {
+  return fetcher(`/api/admin/kyc/${kycId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+    headers: {
+      'Content-Type': 'application/json',
+    },
   });
 }
 

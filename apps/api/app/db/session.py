@@ -9,7 +9,7 @@ from app.core.config import settings
 
 # Create the engine
 engine = create_async_engine(
-    settings.DATABASE_URI,
+    str(settings.DATABASE_URI),
     echo=settings.DEBUG,
     future=True,
     pool_size=settings.DB_POOL_SIZE,
