@@ -13,9 +13,10 @@ from app.auth.deps import get_current_admin_user
 from app.core.db import get_db
 from app.models.user import User
 from app.models.kyc import KYCVerification, KYCVerificationStatus
- feature/persistent-notifications
+from app.services.notifications import _internal_create_notification as create_notification_service_call
 from app.models.notification import NotificationType # Added
 from app.services.notifications import _save_notification_to_db # Changed
+main
 from app.services.audit import log_admin_action
 
 from app.services.notifications import create_notification
@@ -230,6 +231,13 @@ async def update_kyc_verification(
         notification_message = f"احراز هویت شما تایید نشد. {update_data.rejection_reason}"
     
     background_tasks.add_task(
+        create_notification_service_call,
+        db=db, # Pass db session first as per convention for service calls
+        user_id=int(verification.user_id), # Convert str to int
+        title=notification_title,
+        message=notification_message,
+        notification_type="KYC" # Pass as notification_type
+        # action_url is omitted (optional)
         _save_notification_to_db,
         db=db, # db session first or as keyword
         user_id=int(verification.user_id), # Cast to int
@@ -240,6 +248,7 @@ async def update_kyc_verification(
         reference_type="kyc_verification" # Add reference_type
         # priority can use default NotificationPriority.MEDIUM
         # metadata and action_url can be None
+ main
     )
     
     # Get user details for response

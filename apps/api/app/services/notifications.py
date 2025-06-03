@@ -426,4 +426,79 @@ async def sse_notifications(
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no"  # Disable buffering for Nginx
         }
-    ) 
+    )
+
+# New internal function for creating notifications using SQLModel
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.models.notification import Notification as SQLModelNotification, NotificationType, NotificationPriority
+# Renamed to SQLModelNotification to avoid conflict with 'Notification' potentially used by Tortoise above
+
+async def _internal_create_notification(
+    db: AsyncSession,
+    user_id: int,
+    title: str,
+    message: str, # Will be mapped to 'content' in SQLModel
+    notification_type: str, # String representation of NotificationType enum
+    action_url: Optional[str] = None,
+    # redis_conn is obtained internally via get_redis_conn
+) -> SQLModelNotification:
+    """
+    Creates a notification record in the database using SQLModel
+    and publishes it to Redis. This is for internal service calls.
+    """
+
+    # Create SQLModel Notification instance
+    # Ensure the notification_type string is a valid member of NotificationType enum
+    try:
+        type_enum_member = NotificationType(notification_type)
+    except ValueError:
+        logger.error(f"Invalid notification_type: {notification_type}. Defaulting to SYSTEM.")
+        type_enum_member = NotificationType.SYSTEM
+
+    db_notification = SQLModelNotification(
+        user_id=user_id,
+        title=title,
+        content=message, # Map 'message' to 'content'
+        type=type_enum_member,
+        priority=NotificationPriority.MEDIUM, # Default priority
+        is_read=False,
+        is_archived=False,
+        # metadata can store action_url if no direct field, or use direct field if added
+        metadata={"action_url": action_url} if action_url else None
+        # created_at and updated_at have default_factory
+    )
+
+    db.add(db_notification)
+    await db.flush() # Flush to get the auto-generated ID for db_notification.id
+    # Rely on the calling context (e.g., FastAPI request cycle) to commit the session.
+
+    # Publish to Redis stream
+    redis_conn = await get_redis_conn()
+    try:
+        stream_key = f"notifications:{user_id}"
+        # The Redis payload should be consistent with what clients expect.
+        # Using 'message' field name as in existing NotificationCreate Pydantic model.
+        notification_data_for_redis = {
+            "id": str(db_notification.id), # SQLModel ID is int, convert to str for Redis/JSON
+            "title": title,
+            "message": message, # Use original input 'message' for Redis
+            "type": notification_type, # Use original input 'type' string
+            "created_at": datetime.utcnow().isoformat(), # Use current time for Redis event
+            "action_url": action_url
+        }
+
+        await redis_conn.xadd(
+            stream_key,
+            {"data": json.dumps(notification_data_for_redis)},
+            maxlen=100  # Keep only the last 100 messages
+        )
+    except Exception as e:
+        logger.error(f"Failed to publish notification to Redis for user {user_id}: {e}")
+        # Decide if this should re-raise or just log. For now, logging.
+    finally:
+        # According to redis-py docs, connections from pool are auto-returned.
+        # Explicit close is not needed unless it's not a pooled connection.
+        # await redis_conn.close() # Usually not needed for pooled connections
+        pass
+
+    return db_notification
