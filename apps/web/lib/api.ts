@@ -108,6 +108,10 @@ export const apiEndpoints = {
       api.get(`/admin/orders/${id}`),
     updateOrderStatus: (id: string, status: string) => 
       api.put(`/admin/orders/${id}/status`, { status }),
+    getUserDetails: (userId: string) =>
+      api.get(`/admin/users/${userId}`),
+    updateUserStatus: (userId: string, isActive: boolean) =>
+      api.patch(`/admin/users/${userId}/status`, { is_active: isActive }),
   },
 };
 
