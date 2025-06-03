@@ -24,7 +24,7 @@ import httpx
 from app.models.user import User
 from app.core.config import settings
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.db.session import get_db
+from app.db.session import get_session
 from sqlalchemy.future import select
 from sqlalchemy.orm import joinedload
 from app.services.metrics_service import record_login_metrics
@@ -277,7 +277,7 @@ async def get_current_user_from_token(token: str, db: AsyncSession) -> User:
 
 async def get_current_user(
     token: str = Depends(get_token_from_request),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_session),
 ) -> User:
     """
     Get the current authenticated user.
@@ -325,7 +325,7 @@ async def get_current_user_ws(websocket: WebSocket, token: str) -> Optional[User
         payload = await validate_token(token)
         
         # Get database session
-        async with get_db() as db:
+        async with get_session() as db:
             user = await get_current_user_from_token(token, db)
             return user
     except Exception:
