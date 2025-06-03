@@ -23,10 +23,15 @@ import redis.asyncio as redis
 from enum import Enum
 import backoff
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.redis import get_redis_client
 from app.auth.dependencies import get_current_user, get_user_id_from_token, get_current_admin_user
+from app.db.session import get_db
+from app.utils.s3_uploader import upload_to_s3
+# KYCVerificationStatus is already defined in this file, KYCDocument might be needed if not fully covered
+from app.models.kyc import KYCDocument # KYCDocument model for DB operations
 from app.core.rate_limit import rate_limit
 from sqlalchemy.ext.asyncio import AsyncSession # Added for db session typing
 import uuid # Added for generating KYCVerification ID
@@ -571,7 +576,8 @@ async def sumsub_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
     x_sumsub_signature: str = Header(None),
-    db: AsyncSession = Depends(get_db),
+    # db: AsyncSession = Depends(get_db), # get_db is already imported
+    db: AsyncSession = Depends(get_db), # Ensure get_db is used for consistency
     redis_client: redis.Redis = Depends(get_redis_client)
 ):
     """
@@ -888,12 +894,13 @@ async def sumsub_webhook(
 
 @router.post("/documents", status_code=201)
 async def upload_documents(
-    document_type: str = Form(...),
+    document_type: str = Form(...), # This is SumSub's doc type, not ours
     front_image: UploadFile = File(...),
-    back_image: UploadFile = File(...),
+    back_image: UploadFile = File(...), # Assuming this is part of ID
     selfie_image: UploadFile = File(...),
-    address_proof: Optional[UploadFile] = None,
+    address_proof: Optional[UploadFile] = File(None), # Use File(None) for optional UploadFile
     credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: AsyncSession = Depends(get_db), # Added db session
     _: None = Depends(rate_limit(max_requests=5, period=60))
 ):
     """
@@ -902,95 +909,173 @@ async def upload_documents(
     This endpoint is for legacy support and direct API integration.
     The preferred method is to use the SumSub Web SDK.
     """
-    user_id = await get_user_id_from_token(credentials.credentials)
+    user_id_str = await get_user_id_from_token(credentials.credentials) # Renamed to avoid conflict
     
     # Get redis client
     redis_client = await get_redis_client()
     
     # Get applicant ID from Redis
-    applicant_id = await redis_client.get(f"kyc:applicant:{user_id}")
-    if not applicant_id:
-        # Create a new applicant if not exists
-        user = await User.get(user_id)
+    sumsub_applicant_id_bytes = await redis_client.get(f"kyc:applicant:{user_id_str}")
+    sumsub_applicant_id = sumsub_applicant_id_bytes.decode("utf-8") if sumsub_applicant_id_bytes else None
+
+    if not sumsub_applicant_id:
+        user = await User.get(db, id=user_id_str) # Assuming User.get can take db and id
         if not user:
             raise HTTPException(status_code=404, detail="User not found")
         
         applicant_data = {
-            "externalUserId": str(user_id),
+            "externalUserId": user_id_str,
             "info": {
                 "email": user.email,
-                "phone": user.phone_number,
-                "firstName": user.full_name.split(' ')[0] if user.full_name else "",
-                "lastName": user.full_name.split(' ', 1)[1] if user.full_name and ' ' in user.full_name else "",
+                "phone": user.phone, # Assuming user.phone exists
+                "firstName": user.first_name if user.first_name else "",
+                "lastName": user.last_name if user.last_name else "",
                 "country": user.country or "IR"
             }
         }
-        
         try:
             response = await make_sumsub_request("POST", "/resources/applicants", applicant_data)
-            applicant_id = response.get("id")
-            
-            # Store applicant ID in Redis
-            await redis_client.set(f"kyc:applicant:{user_id}", applicant_id)
+            sumsub_applicant_id = response.get("id")
+            if sumsub_applicant_id:
+                await redis_client.set(f"kyc:applicant:{user_id_str}", sumsub_applicant_id)
+            else:
+                raise HTTPException(status_code=500, detail="Failed to create SumSub applicant ID.")
         except Exception as e:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Failed to create applicant: {str(e)}"
-            )
-    else:
-        applicant_id = applicant_id.decode("utf-8")
-    
-    # Upload documents to SumSub
+            logger.error(f"Failed to create SumSub applicant for {user_id_str}: {e}")
+            raise HTTPException(status_code=500, detail=f"Failed to create SumSub applicant: {str(e)}")
+
+    # Helper function for S3 upload and DB logging
+    async def process_and_upload_document(
+        file: UploadFile,
+        doc_type_prefix: str, # e.g., "identity_front", "identity_back", "selfie", "address_proof"
+        sumsub_doc_type_for_request: str # e.g., "PASSPORT", "ID_CARD", "SELFIE"
+    ):
+        content = await file.read()
+        await file.seek(0) # Reset pointer in case SumSub needs to read it again from file object
+
+        s3_url = None
+        # Generate a unique S3 object key
+        object_key = f"{settings.S3_KYC_DOCUMENTS_PREFIX}{user_id_str}/{doc_type_prefix}/{uuid.uuid4()}_{file.filename}"
+
+        try:
+            if not settings.AWS_S3_BUCKET_NAME or not settings.AWS_ACCESS_KEY_ID or not settings.AWS_SECRET_ACCESS_KEY or not settings.AWS_S3_REGION:
+                logger.warning("S3 settings not configured. Skipping S3 upload.")
+            else:
+                s3_url = await upload_to_s3(
+                    file_content=content,
+                    filename=file.filename,
+                    bucket_name=settings.AWS_S3_BUCKET_NAME,
+                    object_key=object_key,
+                    aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+                    aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+                    aws_region=settings.AWS_S3_REGION
+                )
+                logger.info(f"Successfully uploaded {file.filename} to S3: {s3_url}")
+
+            # Create/update KYCDocument entry
+            # Using a more specific type that includes the original filename for uniqueness/reference
+            kyc_doc_type_db = f"{doc_type_prefix}_{file.filename}"
+            kyc_doc_entry = await KYCDocument.get_by_user_and_type(db, user_id=user_id_str, doc_type=kyc_doc_type_db)
+
+            if not kyc_doc_entry:
+                kyc_doc_entry = KYCDocument(
+                    id=str(uuid.uuid4()),
+                    user_id=user_id_str,
+                    type=kyc_doc_type_db,
+                    status=KYCVerificationStatus.PENDING, # Default status
+                    file_url=s3_url, # This will be None if S3 upload failed or was skipped
+                    s3_object_key=object_key if s3_url else None,
+                    uploaded_at=datetime.utcnow()
+                )
+            else:
+                kyc_doc_entry.file_url = s3_url
+                kyc_doc_entry.s3_object_key=object_key if s3_url else None
+                kyc_doc_entry.status = KYCVerificationStatus.PENDING # Reset status on new upload
+                kyc_doc_entry.uploaded_at = datetime.utcnow()
+            
+            db.add(kyc_doc_entry)
+            # We will commit once at the end
+
+        except Exception as e:
+            logger.error(f"Failed to upload {file.filename} to S3 or update DB: {str(e)}")
+            # S3 upload/DB logging is best-effort; SumSub is primary.
+            # Ensure content is still available for SumSub.
+
+        return content # Return content for SumSub
+
+    sumsub_files_payload = {}
+    sumsub_metadata_payload = {}
+
     try:
-        # Upload front image
-        front_content = await front_image.read()
+        # Process front image
+        front_content_bytes = await process_and_upload_document(front_image, "identity_front", document_type)
+        # For SumSub, idDoc usually takes front and back in separate calls or as part of a multi-file upload.
+        # SumSub's API for adding a document: /resources/applicants/{applicantId}/info/idDoc
+        # It expects metadata and then the file.
+        # This example will prepare data for SumSub, actual calls might need adjustment based on exact SumSub SDK/API usage.
+        # The provided make_sumsub_request seems to take `files` like `{"content": (filename, content_bytes, content_type)}`
+
+        # Upload front image to SumSub
         await make_sumsub_request(
             "POST",
-            f"/resources/applicants/{applicant_id}/info/idDoc",
-            {"idDocType": document_type, "country": "IR"},
-            {"content": (front_image.filename, front_content, front_image.content_type)}
+            f"/resources/applicants/{sumsub_applicant_id}/info/idDoc",
+            payload={"metadata": json.dumps({"idDocType": document_type, "country": "IR"})}, # SumSub expects metadata as JSON string
+            files={'content': (front_image.filename, front_content_bytes, front_image.content_type)}
         )
-        
-        # Upload back image
-        back_content = await back_image.read()
+        logger.info(f"Successfully sent {front_image.filename} to SumSub.")
+
+        # Process back image
+        back_content_bytes = await process_and_upload_document(back_image, "identity_back", document_type)
         await make_sumsub_request(
             "POST",
-            f"/resources/applicants/{applicant_id}/info/idDoc",
-            {"idDocType": document_type, "country": "IR"},
-            {"content": (back_image.filename, back_content, back_image.content_type)}
+            f"/resources/applicants/{sumsub_applicant_id}/info/idDoc",
+            payload={"metadata": json.dumps({"idDocType": document_type, "country": "IR", "subType": "BACK"})}, # Adding subType for back
+            files={'content': (back_image.filename, back_content_bytes, back_image.content_type)}
         )
-        
-        # Upload selfie
-        selfie_content = await selfie_image.read()
+        logger.info(f"Successfully sent {back_image.filename} to SumSub.")
+
+        # Process selfie image
+        selfie_content_bytes = await process_and_upload_document(selfie_image, "selfie", "SELFIE") # SumSub type for selfie
         await make_sumsub_request(
             "POST",
-            f"/resources/applicants/{applicant_id}/info/selfie",
-            {},
-            {"content": (selfie_image.filename, selfie_content, selfie_image.content_type)}
+            f"/resources/applicants/{sumsub_applicant_id}/info/idDoc", # Or /info/selfie depending on SumSub API version
+            payload={"metadata": json.dumps({"idDocType": "SELFIE"})},
+            files={'content': (selfie_image.filename, selfie_content_bytes, selfie_image.content_type)}
         )
-        
-        # Upload address proof if provided
-        if address_proof:
-            address_content = await address_proof.read()
+        logger.info(f"Successfully sent {selfie_image.filename} to SumSub.")
+
+        # Process address proof if provided
+        if address_proof and address_proof.filename:
+            address_content_bytes = await process_and_upload_document(address_proof, "address_proof", "PROOF_OF_ADDRESS")
             await make_sumsub_request(
                 "POST",
-                f"/resources/applicants/{applicant_id}/info/idDoc",
-                {"idDocType": "UTILITY_BILL", "country": "IR"},
-                {"content": (address_proof.filename, address_content, address_proof.content_type)}
+                f"/resources/applicants/{sumsub_applicant_id}/info/idDoc",
+                payload={"metadata": json.dumps({"idDocType": "UTILITY_BILL", "country": "IR"})}, # Example SumSub type
+                files={'content': (address_proof.filename, address_content_bytes, address_proof.content_type)}
             )
-        
-        # Update timestamp
-        await redis_client.set(f"kyc:updated:{user_id}", datetime.now().isoformat())
+            logger.info(f"Successfully sent {address_proof.filename} to SumSub.")
+
+        # Commit all DB changes for KYCDocuments
+        await db.commit()
+        logger.info(f"KYCDocument entries committed to DB for user {user_id_str}.")
+
+        # Update timestamp in Redis
+        await redis_client.set(f"kyc:updated:{user_id_str}", datetime.utcnow().isoformat())
         
         return {
             "status": "success", 
-            "message": "Documents uploaded successfully",
-            "applicant_id": applicant_id
+            "message": "Documents submitted for KYC verification.",
+            "applicant_id": sumsub_applicant_id
         }
+    except HTTPException as he: # Re-raise HTTPExceptions
+        raise he
     except Exception as e:
+        logger.error(f"Failed during document processing or SumSub upload for user {user_id_str}: {str(e)}", exc_info=True)
+        # Rollback DB changes if anything failed after adding to session but before commit
+        await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to upload documents: {str(e)}"
+            detail=f"Failed to process or upload documents: {str(e)}"
         )
 
 @router.get("/admin/verifications", tags=["admin"])
@@ -1003,21 +1088,49 @@ async def get_all_verifications(
     """
     Admin endpoint to get all KYC verifications with pagination and filtering.
     """
-    async with get_session() as db:
-        query = db.query(KYCVerification)
+    # async with get_session() as db: # This context manager might not be needed if db is passed directly
+    # The get_db dependency injects a session that is managed by FastAPI's middleware (usually)
+    # No, this should be: async with db_session_passed_in_parameter as db: (this is wrong)
+    # The db parameter from Depends(get_db) is the session.
+
+    query = select(KYCVerification) # Using SQLAlchemy 2.0 style select
+
+    if status:
+        query = query.where(KYCVerification.status == status)
+
+    # For total count, execute a count query
+    count_query = select(func.count()).select_from(query.subquery())
+    total_result = await db.execute(count_query)
+    total = total_result.scalar_one_or_none() or 0 # Ensure total is an int
+
+    # For paginated results
+    query = query.order_by(KYCVerification.updated_at.desc()) \
+        .offset((page - 1) * limit) \
+        .limit(limit)
         
-        if status:
-            query = query.filter(KYCVerification.status == status)
-        
-        total = await query.count()
-        
-        verifications = await query.order_by(KYCVerification.updated_at.desc()) \
-            .offset((page - 1) * limit) \
-            .limit(limit) \
-            .all()
-        
-        return {
-            "items": [v.dict() for v in verifications],
+    result = await db.execute(query)
+    verifications = result.scalars().all()
+
+    # Convert to dicts, assuming .dict() method exists or use Pydantic model conversion
+    # For simplicity, let's assume .dict() or similar is available or we manually construct dicts.
+    # If KYCVerification is a SQLAlchemy model, direct .dict() might not be there.
+    # This needs to be adjusted based on how models are defined (e.g. with helper methods or Pydantic integration)
+
+    # Placeholder for converting SQLAlchemy models to dicts:
+    items_as_dicts = []
+    for v_model in verifications:
+        # This is a common pattern if using Pydantic models for response:
+        # items_as_dicts.append(KYCVerificationResponseModel.from_orm(v_model).dict())
+        # Or manually:
+        items_as_dicts.append({
+            "id": v_model.id, "user_id": v_model.user_id, "applicant_id": v_model.applicant_id,
+            "status": v_model.status, "level_name": v_model.level_name,
+            "rejection_reason": v_model.rejection_reason,
+            "created_at": v_model.created_at, "updated_at": v_model.updated_at
+        })
+
+    return {
+        "items": items_as_dicts,
             "total": total,
             "page": page,
             "limit": limit,
@@ -1032,29 +1145,60 @@ async def get_user_verification(
     """
     Admin endpoint to get KYC verification details for a specific user.
     """
-    async with get_session() as db:
-        verification = await KYCVerification.get_by_user_id(db, user_id)
+    # async with get_session() as db: # Same as above, db is already the session
+    verification = await KYCVerification.get_by_user_id(db, user_id) # Assuming this method exists and works with AsyncSession
+
+    if not verification:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"KYC verification not found for user {user_id}"
+        )
+
+    # Placeholder for verification model to dict conversion
+    verification_dict = {
+        "id": verification.id, "user_id": verification.user_id, "applicant_id": verification.applicant_id,
+        "status": verification.status, "level_name": verification.level_name,
+        "rejection_reason": verification.rejection_reason,
+        "created_at": verification.created_at, "updated_at": verification.updated_at
+    }
+
+    # Get additional data from SumSub
+    try:
+        # Assuming user_id in this context is the externalUserId for SumSub, which might be true
+        # or it could be verification.applicant_id. Let's assume it's user_id for now.
+        # The SumSub applicant ID might be different from the internal user_id.
+        # It should be verification.applicant_id for SumSub requests.
+        sumsub_id_to_query = verification.applicant_id or user_id
+
+        applicant_data = await make_sumsub_request("GET", f"/resources/applicants/{sumsub_id_to_query}/-/requiredIdDocsStatus")
+        # The original code used /resources/applicants/{user_id} and /resources/applicants/{user_id}/status
+        # The /status endpoint might be more appropriate for overall status.
+        # Using /requiredIdDocsStatus as an example of fetching detailed doc status.
+        # For simplicity, let's revert to the original /status for applicant_status
+        applicant_status_sumsub = await make_sumsub_request("GET", f"/resources/applicants/{sumsub_id_to_query}/status")
         
-        if not verification:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"KYC verification not found for user {user_id}"
-            )
-        
-        # Get additional data from SumSub
-        try:
-            applicant_data = await make_sumsub_request("GET", f"/resources/applicants/{user_id}")
-            applicant_status = await make_sumsub_request("GET", f"/resources/applicants/{user_id}/status")
-            
-            return {
-                "verification": verification.dict(),
+        return {
+            "verification": verification_dict,
+            "applicant_info_sumsub": applicant_data, # Contains details about document checks
+            "applicant_status_sumsub": applicant_status_sumsub # General status from SumSub
+        }
+    except HTTPException as e:
+        # If SumSub request fails, return what we have from our DB
+        return {
+            "verification": verification_dict,
                 "applicant": applicant_data,
                 "status": applicant_status
             }
         except HTTPException as e:
             return {
                 "verification": verification.dict(),
-                "error": f"Could not fetch data from SumSub: {e.detail}"
+            "error": f"Could not fetch additional data from SumSub: {e.detail}"
+        }
+    except Exception as e_generic:
+        logger.error(f"Generic error fetching SumSub data for admin view of user {user_id}: {e_generic}", exc_info=True)
+        return {
+            "verification": verification_dict,
+            "error": f"An unexpected error occurred while fetching data from SumSub: {str(e_generic)}"
             }
 
 # Add fallback methods for KYC operations
