@@ -2,8 +2,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional, Dict, Any
 from decimal import Decimal
-from sqlmodel import Field, SQLModel, Column, String, DateTime, Numeric, Index
-
+from sqlmodel import Field, SQLModel, Column, String, DateTime, Numeric, Index, Integer
 
 class AssetType(str, Enum):
     """Types of assets that can be tracked with price ticks"""
@@ -119,4 +118,62 @@ class PriceAggregate(SQLModel, table=True):
         json_encoders = {
             datetime: lambda v: v.timestamp(),
             Decimal: lambda v: float(v)
-        } 
+        }
+
+# New Model for Current Gold Price
+class CurrentGoldPrice(SQLModel, table=True):
+    """
+    Stores the current aggregated gold price, updated periodically.
+    This table is expected to have only one row or a very limited set of rows
+    if different sources/types of current prices are stored.
+    """
+    __tablename__ = "current_gold_price"
+
+    id: int = Field(default=None, primary_key=True, sa_column=Column(Integer, primary_key=True))
+    buy_price: Decimal = Field(sa_column=Column(Numeric(precision=10, scale=2), nullable=False))
+    sell_price: Decimal = Field(sa_column=Column(Numeric(precision=10, scale=2), nullable=False))
+    last_updated: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow),
+        description="Timestamp of the last price update"
+    )
+    daily_change: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(precision=10, scale=2)))
+    daily_high: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(precision=10, scale=2)))
+    daily_low: Optional[Decimal] = Field(default=None, sa_column=Column(Numeric(precision=10, scale=2)))
+    source: Optional[str] = Field(default=None, sa_column=Column(String(50)))
+
+    class Config:
+        json_encoders = {
+            datetime: lambda v: v.isoformat(), # Use ISO format for datetime
+            Decimal: lambda v: float(v)
+        }
+
+# New Model for Historical Gold Price Ticks
+class GoldPriceTick(SQLModel, table=True):
+    """
+    Stores individual historical gold price ticks.
+    Timestamp is stored as a Numeric to represent Unix timestamp (float).
+    """
+    __tablename__ = "gold_price_tick"
+    __table_args__ = (
+        Index("ix_gold_price_tick_timestamp", "timestamp"), # Index on timestamp for range queries
+    )
+
+    id: int = Field(default=None, primary_key=True, sa_column=Column(Integer, primary_key=True))
+    timestamp: float = Field(
+        sa_column=Column(Numeric(precision=16, scale=6), nullable=False), # Storing Unix timestamp as Numeric
+        description="Unix timestamp of the price tick"
+    )
+    price: Decimal = Field(
+        sa_column=Column(Numeric(precision=10, scale=2), nullable=False),
+        description="Gold price in USD per gram at this tick"
+    )
+    volume: Optional[Decimal] = Field(
+        default=Decimal("0.00"), # Default volume to 0 if not provided
+        sa_column=Column(Numeric(precision=18, scale=2), nullable=True),
+        description="Trading volume for this tick (optional)"
+    )
+
+    class Config:
+        json_encoders = {
+            Decimal: lambda v: float(v)
+        }
