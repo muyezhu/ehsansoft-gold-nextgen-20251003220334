@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { BellIcon, CheckCircleIcon, ExclamationCircleIcon, InformationCircleIcon, ShieldCheckIcon, BanknotesIcon, XMarkIcon } from '../components/ui/icons';
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 
 // Notification type definition
 interface Notification {
@@ -20,7 +21,6 @@ export function NotificationDialog() {
   const [unreadCount, setUnreadCount] = useState(0);
   const { user, getToken } = useAuth();
   const sseRef = useRef<EventSource | null>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
 
   // Function to fetch notifications
   const fetchNotifications = async () => {
@@ -147,20 +147,6 @@ export function NotificationDialog() {
     setUnreadCount(0);
   };
 
-  // Handle click outside to close dialog
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dialogRef.current && !dialogRef.current.contains(event.target as Node) && isOpen) {
-        setIsOpen(false);
-      }
-    }
-
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, [isOpen]);
-
   // Get icon based on notification type
   const getNotificationIcon = (type: Notification['type']) => {
     switch (type) {
@@ -204,25 +190,25 @@ export function NotificationDialog() {
 
   return (
     <div className="relative">
-      {/* Notification Bell Button */}
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 relative"
-        aria-label="اعلان‌ها"
-      >
-        <BellIcon className="h-6 w-6" />
-        {unreadCount > 0 && (
-          <span className="absolute top-0 right-0 inline-flex items-center justify-center px-2 py-1 text-xs font-bold leading-none text-red-100 bg-red-500 rounded-full">
-            {unreadCount}
-          </span>
-        )}
-      </button>
-
-      {/* Notification Dialog */}
-      {isOpen && (
-        <div
-          ref={dialogRef}
-          className="absolute right-0 mt-2 w-80 md:w-96 bg-white dark:bg-gray-800 rounded-lg shadow-lg overflow-hidden z-50 border border-gray-200 dark:border-gray-700"
+      <Popover open={isOpen} onOpenChange={setIsOpen}>
+        <PopoverTrigger asChild>
+          <button
+            // onClick={() => setIsOpen(!isOpen)} // Handled by PopoverTrigger
+            className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 relative"
+            aria-label="اعلان‌ها"
+          >
+            <BellIcon className="h-6 w-6" />
+            {unreadCount > 0 && (
+              <span className="absolute top-0 right-0 inline-flex items-center justify-center px-2 py-1 text-xs font-bold leading-none text-red-100 bg-red-500 rounded-full">
+                {unreadCount}
+              </span>
+            )}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          // ref={dialogRef} // No longer needed
+          className="w-80 md:w-96 bg-white dark:bg-gray-800 rounded-lg shadow-lg overflow-hidden z-50 border border-gray-200 dark:border-gray-700 p-0" // Added p-0
+          // Remove absolute positioning, mt-2 etc. as Popover handles positioning
         >
           <div className="flex justify-between items-center p-4 border-b border-gray-200 dark:border-gray-700">
             <h3 className="text-lg font-semibold">اعلان‌ها</h3>
@@ -252,12 +238,20 @@ export function NotificationDialog() {
             ) : (
               <ul>
                 {notifications.map((notification) => (
-                  <li 
+                  <li
                     key={notification.id}
-                    className={`p-4 border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors duration-150 ${
+                    role="button"
+                    tabIndex={0}
+                    className={`p-4 border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-blue-500 ${
                       !notification.read ? 'bg-blue-50 dark:bg-blue-900/20' : ''
                     }`}
                     onClick={() => markAsRead(notification.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        markAsRead(notification.id);
+                      }
+                    }}
                   >
                     <div className="flex">
                       <div className="flex-shrink-0 mr-3">
@@ -288,14 +282,17 @@ export function NotificationDialog() {
 
           <div className="p-3 border-t border-gray-200 dark:border-gray-700">
             <button
-              onClick={() => console.log('View all notifications')}
+              onClick={() => {
+                console.log('View all notifications');
+                setIsOpen(false); // Close popover when clicking this button
+              }}
               className="w-full py-2 px-4 bg-blue-500 text-white rounded-md hover:bg-blue-600 transition-colors duration-200"
             >
               مشاهده همه اعلان‌ها
             </button>
           </div>
-        </div>
-      )}
+        </PopoverContent>
+      </Popover>
     </div>
   );
 } 

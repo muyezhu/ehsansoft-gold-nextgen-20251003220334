@@ -1,9 +1,16 @@
 'use client';
 
 import React from 'react';
-import { X } from 'lucide-react';
 import { Button } from '../ui/button';
 import { formatNumber } from '../../lib/utils';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogClose, // Added for convenience in footer
+} from '@/components/ui/dialog';
 
 interface Order {
   id: string;
@@ -19,14 +26,16 @@ interface Order {
 }
 
 interface OrderDetailModalProps {
+  isOpen: boolean; // Added isOpen prop
   order: Order | null;
   onClose: () => void;
   onApprove?: (order: Order) => void;
   onReject?: (order: Order) => void;
 }
 
-export function OrderDetailModal({ 
-  order, 
+export function OrderDetailModal({
+  isOpen, // Added isOpen prop
+  order,
   onClose,
   onApprove,
   onReject
@@ -46,17 +55,22 @@ export function OrderDetailModal({
 
   const isPending = order.status === 'pending';
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-      <div className="relative w-full max-w-md rounded-lg bg-white p-6 shadow-lg md:max-w-lg">
-        <div className="flex items-center justify-between pb-4 border-b">
-          <h2 className="text-xl font-bold">جزئیات سفارش</h2>
-          <Button variant="ghost" size="icon" onClick={onClose}>
-            <X className="h-5 w-5" />
-          </Button>
-        </div>
+  const handleOpenChange = (open: boolean) => {
+    if (!open) {
+      onClose();
+    }
+  };
 
-        <div className="mt-4 space-y-4">
+  return (
+    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-md md:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>جزئیات سفارش</DialogTitle>
+          {/* The X close button is part of DialogContent by default */}
+        </DialogHeader>
+
+        {/* DialogContent typically has p-6. DialogHeader and DialogFooter also manage their spacing. */}
+        <div className="space-y-4"> {/* Removed py-4, relying on DialogContent padding and header/footer margins */}
           <div className="grid grid-cols-2 gap-4">
             <div>
               <p className="text-sm text-gray-500">شناسه سفارش</p>
@@ -131,26 +145,37 @@ export function OrderDetailModal({
               )}
             </div>
           </div>
+        </div>
 
-          {isPending && (
-            <div className="flex justify-end space-x-3 pt-4 border-t">
+        {isPending && onApprove && onReject && ( // Ensure onApprove and onReject are defined before rendering footer
+          <DialogFooter> {/* Removed className, rely on default Shadcn DialogFooter styling */}
+             {/* DialogClose will automatically call onClose via onOpenChange */}
+            <DialogClose asChild>
               <Button
                 variant="outline"
-                className="ml-3"
-                onClick={() => onReject?.(order)}
+                // className="ml-3" // Removed, DialogFooter should handle spacing
+                onClick={() => {
+                  onReject(order);
+                  // onClose(); // DialogClose handles this
+                }}
               >
                 رد سفارش
               </Button>
+            </DialogClose>
+            <DialogClose asChild>
               <Button
                 variant="default"
-                onClick={() => onApprove?.(order)}
+                onClick={() => {
+                  onApprove(order);
+                  // onClose(); // DialogClose handles this
+                }}
               >
                 تأیید سفارش
               </Button>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+            </DialogClose>
+          </DialogFooter>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 } 
