@@ -122,10 +122,24 @@ export function Widget({ widget, isEditing, onRemove }: WidgetProps) {
 
 // Dynamic Wallet Widgets with real data fetching
 function WalletSummaryWidget({ widget }: { widget: WidgetConfig }) {
-  const { getWallet, isAuthenticated, isLoadingSession } = useApiClient();
+  const { getWallet, isAuthenticated, isLoadingSession, buyGold, sellGold } = useApiClient(); // Added buyGold, sellGold
+  const { toast } = useToast(); // For user feedback
+
   const [walletsInfo, setWalletsInfo] = useState<WalletsApiResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // State for Buy Gold Modal
+  const [isBuyGoldModalOpen, setIsBuyGoldModalOpen] = useState(false);
+  const [buyGoldAmount, setBuyGoldAmount] = useState('');
+  const [buyGoldPrice, setBuyGoldPrice] = useState(widget.settings?.goldPricePerGram?.toString() || '3500000'); // Default or from settings
+  const [isSubmittingBuyGold, setIsSubmittingBuyGold] = useState(false);
+
+  // State for Sell Gold Modal
+  const [isSellGoldModalOpen, setIsSellGoldModalOpen] = useState(false);
+  const [sellGoldAmount, setSellGoldAmount] = useState('');
+  const [sellGoldPrice, setSellGoldPrice] = useState(widget.settings?.goldPricePerGram?.toString() || '3500000');
+  const [isSubmittingSellGold, setIsSubmittingSellGold] = useState(false);
 
   const fetchWalletData = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -364,22 +378,20 @@ function GoldWalletWidget({ widget }: { widget: WidgetConfig }) {
   const [isLoading, setIsLoading] = useState(true);
 
 function GoldWalletWidget({ widget }: { widget: WidgetConfig }) {
-  const { getWallet, isAuthenticated, isLoadingSession, buyGold, sellGold } = useApiClient(); // Added buyGold, sellGold
-  const { toast } = useToast(); // For user feedback
+  const { getWallet, isAuthenticated, isLoadingSession, buyGold, sellGold } = useApiClient();
+  const { toast } = useToast();
 
   const [xauWallet, setXauWallet] = useState<WalletItem | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // State for Buy Gold Modal
   const [isBuyGoldModalOpen, setIsBuyGoldModalOpen] = useState(false);
-  const [buyGoldAmount, setBuyGoldAmount] = useState(''); // Amount of gold to buy
-  const [buyGoldPrice, setBuyGoldPrice] = useState(widget.settings?.goldPricePerGram || '3500000'); // Pre-fill with a price, ideally live
+  const [buyGoldAmount, setBuyGoldAmount] = useState('');
+  const [buyGoldPrice, setBuyGoldPrice] = useState(widget.settings?.goldPricePerGram?.toString() || '3500000');
   const [isSubmittingBuyGold, setIsSubmittingBuyGold] = useState(false);
 
-  // State for Sell Gold Modal
   const [isSellGoldModalOpen, setIsSellGoldModalOpen] = useState(false);
-  const [sellGoldAmount, setSellGoldAmount] = useState(''); // Amount of gold to sell
+  const [sellGoldAmount, setSellGoldAmount] = useState('');
   const [sellGoldPrice, setSellGoldPrice] = useState(widget.settings?.goldPricePerGram || '3500000'); // Pre-fill with a price
   const [isSubmittingSellGold, setIsSubmittingSellGold] = useState(false);
 
@@ -388,27 +400,83 @@ function GoldWalletWidget({ widget }: { widget: WidgetConfig }) {
     setIsLoading(true);
     setError(null);
     try {
-      const data = await getWallet(); // Fetches WalletsApiResponse
+      const data = await getWallet();
       if (data && data.wallets) {
         const foundWallet = data.wallets.find(w => w.currency === 'XAU');
         setXauWallet(foundWallet || null);
-        if(!foundWallet) setError("کیف پول طلا یافت نشد.");
-      } else {
+        if (!foundWallet && !error) setError("کیف پول طلا یافت نشد.");
+      } else if (!error) {
         setError("اطلاعات کیف پول دریافت نشد.");
         setXauWallet(null);
       }
     } catch (e:any) {
-      setError(e.message || "خطا در دریافت اطلاعات کیف پول طلا.");
+      if(!error) setError(e.message || "خطا در دریافت اطلاعات کیف پول طلا.");
       setXauWallet(null);
     } finally {
       setIsLoading(false);
     }
-  }, [getWallet, isAuthenticated]);
+  }, [getWallet, isAuthenticated, error]);
 
   useEffect(() => {
     if(isAuthenticated) fetchXauWallet();
     else if (!isLoadingSession) setIsLoading(false);
   }, [isAuthenticated, isLoadingSession, fetchXauWallet]);
+
+  const handleBuyGoldSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if(!buyGold) return;
+    setIsSubmittingBuyGold(true);
+    const amountNum = parseFloat(buyGoldAmount);
+    const priceNum = parseFloat(buyGoldPrice);
+    if (isNaN(amountNum) || amountNum <= 0 || isNaN(priceNum) || priceNum <= 0) {
+      toast({ title: "خطا", description: "مقدار و قیمت معتبر وارد کنید.", variant: "destructive" });
+      setIsSubmittingBuyGold(false); return;
+    }
+    try {
+      const result = await buyGold(amountNum, priceNum);
+      if (result?.success) {
+        toast({ title: "موفق", description: `سفارش خرید ${amountNum} گرم طلا ثبت شد.` });
+        setIsBuyGoldModalOpen(false);
+        fetchXauWallet();
+      } else {
+        toast({ title: "خطا", description: result?.error || "ثبت سفارش خرید با مشکل مواجه شد.", variant: "destructive" });
+      }
+    } catch (err: any) {
+      toast({ title: "خطای سیستمی", description: err.message || "مشکلی در سیستم رخ داده است.", variant: "destructive" });
+    } finally {
+      setIsSubmittingBuyGold(false);
+    }
+  };
+
+  const handleSellGoldSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if(!sellGold) return;
+    setIsSubmittingSellGold(true);
+    const amountNum = parseFloat(sellGoldAmount);
+    const priceNum = parseFloat(sellGoldPrice);
+    if (isNaN(amountNum) || amountNum <= 0 || isNaN(priceNum) || priceNum <= 0) {
+      toast({ title: "خطا", description: "مقدار و قیمت معتبر وارد کنید.", variant: "destructive" });
+      setIsSubmittingSellGold(false); return;
+    }
+    if (xauWallet && amountNum > xauWallet.balance) {
+      toast({ title: "خطا", description: "موجودی طلای شما کافی نیست.", variant: "destructive" });
+      setIsSubmittingSellGold(false); return;
+    }
+    try {
+      const result = await sellGold(amountNum, priceNum);
+      if (result?.success) {
+        toast({ title: "موفق", description: `سفارش فروش ${amountNum} گرم طلا ثبت شد.` });
+        setIsSellGoldModalOpen(false);
+        fetchXauWallet();
+      } else {
+        toast({ title: "خطا", description: result?.error || "ثبت سفارش فروش با مشکل مواجه شد.", variant: "destructive" });
+      }
+    } catch (err: any) {
+      toast({ title: "خطای سیستمی", description: err.message || "مشکلی در سیستم رخ داده است.", variant: "destructive" });
+    } finally {
+      setIsSubmittingSellGold(false);
+    }
+  };
 
   if (isLoading || isLoadingSession) {
     return <div className="animate-pulse space-y-2 p-3"><div className="h-6 bg-muted-foreground/25 rounded w-1/2"></div><div className="h-8 bg-muted-foreground/25 rounded w-3/4"></div><div className="h-4 bg-muted-foreground/25 rounded w-1/2"></div></div>;
@@ -417,7 +485,7 @@ function GoldWalletWidget({ widget }: { widget: WidgetConfig }) {
   if (!isAuthenticated && !xauWallet) return <div className="text-muted-foreground p-3 text-center">برای مشاهده اطلاعات وارد شوید.</div>;
   if (!xauWallet) return <div className="text-muted-foreground p-3 text-center">کیف پول طلا یافت نشد.</div>;
 
-  const goldPricePerGram = widget.settings?.goldPricePerGram || 3500000; // Fallback mock price
+  const goldPricePerGram = widget.settings?.goldPricePerGram || 3500000;
   const goldValueInIrt = (xauWallet.balance || 0) * goldPricePerGram;
 
   return (
@@ -436,31 +504,7 @@ function GoldWalletWidget({ widget }: { widget: WidgetConfig }) {
       <Dialog open={isBuyGoldModalOpen} onOpenChange={(isOpen) => { setIsBuyGoldModalOpen(isOpen); if(!isOpen) { setBuyGoldAmount(''); /* setBuyGoldPrice(''); // Keep price potentially */ setIsSubmittingBuyGold(false);} }}>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader><DialogTitle>خرید طلا</DialogTitle><DialogDescription>مقدار طلا برای خرید و قیمت هر گرم را وارد کنید.</DialogDescription></DialogHeader>
-          <form onSubmit={async (e) => {
-            e.preventDefault();
-            if(!buyGold) return;
-            setIsSubmittingBuyGold(true);
-            const amountNum = parseFloat(buyGoldAmount);
-            const priceNum = parseFloat(buyGoldPrice);
-            if (isNaN(amountNum) || amountNum <= 0 || isNaN(priceNum) || priceNum <= 0) {
-              toast({ title: "خطا", description: "مقدار و قیمت معتبر وارد کنید.", variant: "destructive" });
-              setIsSubmittingBuyGold(false); return;
-            }
-            try {
-              const result = await buyGold(amountNum, priceNum);
-              if (result?.success) {
-                toast({ title: "موفق", description: `سفارش خرید ${amountNum} گرم طلا ثبت شد.` });
-                setIsBuyGoldModalOpen(false);
-                fetchXauWallet(); // Refresh balance
-              } else {
-                toast({ title: "خطا", description: result?.error || "ثبت سفارش خرید با مشکل مواجه شد.", variant: "destructive" });
-              }
-            } catch (err: any) {
-              toast({ title: "خطای سیستمی", description: err.message || "مشکلی در سیستم رخ داده است.", variant: "destructive" });
-            } finally {
-              setIsSubmittingBuyGold(false);
-            }
-          }}>
+          <form onSubmit={handleBuyGoldSubmit}>
             <div className="grid gap-4 py-4">
               <div className="grid grid-cols-4 items-center gap-4"><Label htmlFor="buy-gold-amount" className="text-right rtl:text-left col-span-1">مقدار (گرم)</Label><Input id="buy-gold-amount" type="number" value={buyGoldAmount} onChange={(e) => setBuyGoldAmount(e.target.value)} className="col-span-3" disabled={isSubmittingBuyGold} required /></div>
               <div className="grid grid-cols-4 items-center gap-4"><Label htmlFor="buy-gold-price" className="text-right rtl:text-left col-span-1">قیمت هر گرم (تومان)</Label><Input id="buy-gold-price" type="number" value={buyGoldPrice} onChange={(e) => setBuyGoldPrice(e.target.value)} className="col-span-3" disabled={isSubmittingBuyGold} required /></div>
@@ -474,35 +518,7 @@ function GoldWalletWidget({ widget }: { widget: WidgetConfig }) {
       <Dialog open={isSellGoldModalOpen} onOpenChange={(isOpen) => { setIsSellGoldModalOpen(isOpen); if(!isOpen) { setSellGoldAmount(''); /* setSellGoldPrice(''); */ setIsSubmittingSellGold(false); }}}>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader><DialogTitle>فروش طلا</DialogTitle><DialogDescription>مقدار طلا برای فروش و قیمت هر گرم را وارد کنید.</DialogDescription></DialogHeader>
-          <form onSubmit={async (e) => {
-            e.preventDefault();
-            if(!sellGold) return;
-            setIsSubmittingSellGold(true);
-            const amountNum = parseFloat(sellGoldAmount);
-            const priceNum = parseFloat(sellGoldPrice);
-            if (isNaN(amountNum) || amountNum <= 0 || isNaN(priceNum) || priceNum <= 0) {
-              toast({ title: "خطا", description: "مقدار و قیمت معتبر وارد کنید.", variant: "destructive" });
-              setIsSubmittingSellGold(false); return;
-            }
-            if (xauWallet && amountNum > xauWallet.balance) {
-              toast({ title: "خطا", description: "موجودی طلای شما کافی نیست.", variant: "destructive" });
-              setIsSubmittingSellGold(false); return;
-            }
-            try {
-              const result = await sellGold(amountNum, priceNum);
-              if (result?.success) {
-                toast({ title: "موفق", description: `سفارش فروش ${amountNum} گرم طلا ثبت شد.` });
-                setIsSellGoldModalOpen(false);
-                fetchXauWallet(); // Refresh balance
-              } else {
-                toast({ title: "خطا", description: result?.error || "ثبت سفارش فروش با مشکل مواجه شد.", variant: "destructive" });
-              }
-            } catch (err: any) {
-              toast({ title: "خطای سیستمی", description: err.message || "مشکلی در سیستم رخ داده است.", variant: "destructive" });
-            } finally {
-              setIsSubmittingSellGold(false);
-            }
-          }}>
+          <form onSubmit={handleSellGoldSubmit}>
             <div className="grid gap-4 py-4">
               <div className="grid grid-cols-4 items-center gap-4"><Label htmlFor="sell-gold-amount" className="text-right rtl:text-left col-span-1">مقدار (گرم)</Label><Input id="sell-gold-amount" type="number" value={sellGoldAmount} onChange={(e) => setSellGoldAmount(e.target.value)} className="col-span-3" disabled={isSubmittingSellGold} required /></div>
               <div className="grid grid-cols-4 items-center gap-4"><Label htmlFor="sell-gold-price" className="text-right rtl:text-left col-span-1">قیمت هر گرم (تومان)</Label><Input id="sell-gold-price" type="number" value={sellGoldPrice} onChange={(e) => setSellGoldPrice(e.target.value)} className="col-span-3" disabled={isSubmittingSellGold} required /></div>

@@ -4,7 +4,14 @@ from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 import random
 import math # For sine wave in mock data
-from typing import List # For List response model
+from typing import List, Optional # Added Optional
+import json # Added json
+import logging # Added logging
+
+from redis.asyncio import Redis as AsyncRedis # Added Redis import
+from app.core.redis import get_redis_client # Added Redis client dependency
+
+logger = logging.getLogger(__name__) # Setup logger
 
 
 # Pydantic Model for a single historical price point
@@ -40,26 +47,56 @@ router = APIRouter(
 )
 
 @router.get("/gold/current", response_model=CurrentPriceResponse)
-async def get_current_gold_price():
+async def get_current_gold_price(redis_client: AsyncRedis = Depends(get_redis_client)):
     """
-    Get the current mock price of gold (XAU) in USD.
-    This endpoint provides a dynamically generated mock price for demonstration.
+    Get the current mock price of gold (XAU) in IRT.
+    This endpoint provides a dynamically generated mock price and caches it in Redis for 1 minute.
     """
-    # Assume this is price per gram of gold in IRT.
-    base_price_irt_gram = Decimal("3500000.00") # Example: 3.5 million IRT per gram
+    current_price_key = "cache:prices:gold:current:irt"
+    cached_data_json: Optional[str] = None
 
-    variation_percentage = Decimal(random.uniform(-0.01, 0.01)) # -1% to +1%
-    variation_amount = base_price_irt_gram * variation_percentage
-    current_price_irt_gram = base_price_irt_gram + variation_amount
+    try:
+        cached_data_json = await redis_client.get(current_price_key)
+    except Exception as e:
+        logger.error(f"Redis error getting current price: {e}. Proceeding without cache.")
+        cached_data_json = None
 
-    quantizer = Decimal("0.01") # For 2 decimal places
-    current_price_final = current_price_irt_gram.quantize(quantizer)
+    if cached_data_json:
+        try:
+            cached_data = json.loads(cached_data_json)
+            return CurrentPriceResponse(
+                asset="XAU",
+                price=Decimal(str(cached_data["price"])),
+                currency=cached_data["currency"],
+                timestamp=datetime.fromisoformat(cached_data["timestamp"])
+            )
+        except Exception as e:
+            logger.error(f"Error parsing cached current price data: {e}. Regenerating.")
+
+
+    # Cache miss or error, generate new data
+    base_price_irt_gram = Decimal("3500000.00")
+    variation_percentage = Decimal(random.uniform(-0.01, 0.01))
+    current_price_irt = base_price_irt_gram * (1 + variation_percentage)
+    quantizer = Decimal("0.01")
+    current_price_final = current_price_irt.quantize(quantizer)
+    timestamp = datetime.now(timezone.utc)
+
+    price_to_cache = {
+        "price": float(current_price_final),
+        "currency": "IRT",
+        "timestamp": timestamp.isoformat()
+    }
+    try:
+        await redis_client.setex(current_price_key, int(timedelta(minutes=1).total_seconds()), json.dumps(price_to_cache))
+    except Exception as e:
+        logger.error(f"Redis error setting current price: {e}. Returning data without caching.")
 
     return CurrentPriceResponse(
         asset="XAU",
         price=current_price_final,
         currency="IRT",
-        timestamp=datetime.now(timezone.utc)
+        timestamp=timestamp
     )
 
 
@@ -69,56 +106,60 @@ async def get_historical_gold_prices(
         "1w",
         description="Timeframe for historical data (e.g., '1d', '1w', '1m', '3m', '1y').",
         regex="^(1d|1w|1m|3m|1y)$"
-    )
+    ),
+    redis_client: AsyncRedis = Depends(get_redis_client)
 ):
     """
     Get a list of mock historical gold (XAU) price points in IRT for a given timeframe.
+    Caches results in Redis for 15 minutes.
     """
-    points: List[HistoricalPricePoint] = []
-    num_points = 0
-    interval = timedelta(days=1) # Default interval
-    current_dt = datetime.now(timezone.utc)
+    historical_key = f"cache:prices:gold:historical:irt:{timeframe}"
+    cached_data_json: Optional[str] = None
 
-    # Base price consistent with /gold/current mock (IRT per gram)
+    try:
+        cached_data_json = await redis_client.get(historical_key)
+    except Exception as e:
+        logger.error(f"Redis error getting historical price for {timeframe}: {e}. Proceeding without cache.")
+        cached_data_json = None
+
+    if cached_data_json:
+        try:
+            points_data = json.loads(cached_data_json)
+            return [HistoricalPricePoint(date=p["date"], value=Decimal(str(p["value"]))) for p in points_data]
+        except Exception as e:
+            logger.error(f"Error parsing cached historical price data for {timeframe}: {e}. Regenerating.")
+
+    # Cache miss or error, generate new data
+    generated_points: List[HistoricalPricePoint] = []
+    num_points = 0
+    interval = timedelta(days=1)
+    current_dt = datetime.now(timezone.utc)
     base_price = Decimal("3500000.00")
 
-    if timeframe == "1d":
-        num_points = 24  # Hourly data for 1 day
-        interval = timedelta(hours=1)
-    elif timeframe == "1w":
-        num_points = 7   # Daily data for 1 week
-        interval = timedelta(days=1)
-    elif timeframe == "1m":
-        num_points = 30  # Daily data for 1 month
-        interval = timedelta(days=1)
-    elif timeframe == "3m":
-        num_points = 90  # Daily data for 3 months
-        interval = timedelta(days=1)
-    elif timeframe == "1y":
-        num_points = 52  # Weekly data for 1 year
-        interval = timedelta(weeks=1)
-    else: # Should not happen due to regex, but as a fallback
-        num_points = 7
-        interval = timedelta(days=1)
+    if timeframe == "1d": num_points = 24; interval = timedelta(hours=1)
+    elif timeframe == "1w": num_points = 7; interval = timedelta(days=1)
+    elif timeframe == "1m": num_points = 30; interval = timedelta(days=1)
+    elif timeframe == "3m": num_points = 90; interval = timedelta(days=1)
+    elif timeframe == "1y": num_points = 52; interval = timedelta(weeks=1)
+    else: num_points = 7; interval = timedelta(days=1) # Default fallback
 
     for i in range(num_points):
         point_dt = current_dt - (i * interval)
-
-        # Mock price variation: sine wave for trend + random noise
-        # Adjust sine wave frequency based on number of points to show some pattern
-        sine_wave_factor = (num_points / 30) # More cycles for longer periods
-        sine_variation = Decimal(math.sin(i * (math.pi * 2 / num_points) * sine_wave_factor)) * (base_price * Decimal("0.05")) # +/- 5% trend
-        noise = Decimal(random.uniform(-0.02, 0.02)) * base_price # +/- 2% noise
+        sine_wave_factor = (num_points / 30)
+        sine_variation = Decimal(math.sin(i * (math.pi * 2 / num_points) * sine_wave_factor)) * (base_price * Decimal("0.05"))
+        noise = Decimal(random.uniform(-0.02, 0.02)) * base_price
         price = base_price + sine_variation + noise
 
-        # Format date string
-        # For hourly data, include time. For daily/weekly, just date.
-        if interval.total_seconds() < 86400: # Less than a day (i.e., hourly)
-            date_str = point_dt.isoformat() # Full ISO format including time and timezone
-        else:
-            date_str = point_dt.date().isoformat() # Just YYYY-MM-DD
+        date_str = point_dt.isoformat() if interval.total_seconds() < 86400 else point_dt.date().isoformat()
+        generated_points.append(HistoricalPricePoint(date=date_str, value=price.quantize(Decimal("0.01"))))
 
-        points.append(HistoricalPricePoint(date=date_str, value=price.quantize(Decimal("0.01"))))
+    final_points = generated_points[::-1] # Reverse for chronological order
 
-    # Data is generated backwards, so reverse to have ascending chronological order
-    return points[::-1]
+    # Prepare for caching
+    points_to_cache = [{"date": p.date, "value": float(p.value)} for p in final_points]
+    try:
+        await redis_client.setex(historical_key, int(timedelta(minutes=15).total_seconds()), json.dumps(points_to_cache))
+    except Exception as e:
+        logger.error(f"Redis error setting historical price for {timeframe}: {e}. Returning data without caching.")
+
+    return final_points

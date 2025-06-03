@@ -145,32 +145,29 @@ async def list_kyc_verifications(
         has_prev=has_prev
     )
 
-@router.get("/{verification_id}", response_model=KYCVerificationResponse)
-async def get_kyc_verification(
-    verification_id: int = Path(...),
-    current_admin: User = Depends(get_current_admin_user),
+@router.get("/{kyc_id_str}", response_model=AdminKycDetailResponse) # Changed path param and response model
+async def get_kyc_request_details( # Renamed function
+    kyc_id_str: str = Path(..., description="The ID of the KYC verification record (string/UUID)"), # Changed param name and type
+    # current_admin: User = Depends(get_current_admin_user), # Router-level dependency is used
     db: AsyncSession = Depends(get_db)
 ):
     """
     Get details of a specific KYC verification by ID.
-    
-    This endpoint returns detailed information about a KYC verification request,
-    including the user details and verification status.
+    Accessible only by administrators.
     """
-    verification = await KYCVerification.get(verification_id, db=db)
-    if not verification:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"KYC verification with ID {verification_id} not found"
-        )
+    stmt = (
+        select(KYCVerification, User.full_name, User.email)
+        .select_from(join(KYCVerification, User, KYCVerification.user_id == User.id, isouter=True)) # isouter=True if user might be deleted
+        .where(KYCVerification.id == kyc_id_str)
+    )
+    result = await db.execute(stmt)
+    record = result.one_or_none() # Expecting a single row (tuple) or None
+
+    if not record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"KYC request with ID '{kyc_id_str}' not found.")
     
-    # Get user details
-    user = await User.get(verification.user_id, db=db)
-    user_name = f"{user.first_name} {user.last_name}" if user else None
-    user_email = user.email if user else None
-    
-    # Ensure this mapping function is defined before this usage
-    return _map_kyc_record_to_list_item_response(verification, user_name, user_email)
+    kyc_data, user_full_name, user_email = record
+    return _map_kyc_record_to_detail_response(kyc_data, user_full_name, user_email) # Use the correct mapping function
 
 
 # --- Helper Functions (ensure these are defined before use, or at top after imports) ---

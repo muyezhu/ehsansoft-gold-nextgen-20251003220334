@@ -51,13 +51,13 @@ export default function Navbar() {
             <div className="md:hidden mr-2">
               <button
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                className="p-2 text-gray-600 hover:text-primary focus:outline-none"
+                className="p-2 text-gray-600 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
                 aria-label={isMobileMenuOpen ? t('nav.closeMenu') : t('nav.openMenu')}
               >
                 {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
               </button>
             </div>
-            <Link href="/" className="flex items-center">
+            <Link href="/" className="flex items-center focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"> {/* Added focus to Link wrapper */}
               <span className="text-primary font-bold text-2xl ml-2">{t('app.name')}</span>
             </Link>
           </div>
@@ -107,14 +107,14 @@ export default function Navbar() {
                   {searchQuery && (
                     <button
                       onClick={handleClearSearch}
-                      className="absolute left-8 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                      className="absolute left-8 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 focus-visible:ring-1 focus-visible:ring-primary rounded-sm"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   )}
                   <button
                     onClick={handleSearchClick}
-                    className="absolute left-2 top-1/2 transform -translate-y-1/2 text-primary"
+                    className="absolute left-2 top-1/2 transform -translate-y-1/2 text-primary focus-visible:ring-1 focus-visible:ring-primary rounded-sm"
                   >
                     <Search className="w-4 h-4" />
                   </button>
@@ -122,7 +122,7 @@ export default function Navbar() {
               ) : (
                 <button 
                   onClick={() => setShowSearchInput(true)}
-                  className="p-2 text-gray-600 hover:text-primary focus:outline-none"
+                  className="p-2 text-gray-600 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
                   aria-label={t('common.search')}
                 >
                   <Search className="w-5 h-5" />
@@ -134,7 +134,7 @@ export default function Navbar() {
             <div className="relative">
               <button
                 onClick={() => setShowNotifications(!showNotifications)}
-                className="p-1 text-gray-600 hover:text-primary focus:outline-none relative"
+                className="p-1 text-gray-600 hover:text-primary focus:outline-none relative focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
                 aria-label={t('common.notifications')}
               >
                 <Bell className="w-5 h-5" />
@@ -171,7 +171,7 @@ export default function Navbar() {
             <div className="relative">
               <button
                 onClick={() => setShowUserMenu(!showUserMenu)}
-                className="flex items-center space-x-2 space-x-reverse focus:outline-none"
+                className="flex items-center space-x-2 space-x-reverse focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md p-1"
               >
                 <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
                   <User className="w-5 h-5 text-primary" />
@@ -195,7 +195,7 @@ export default function Navbar() {
                     {t('nav.help')}
                   </Link>
                   <hr className="my-1 border-gray-200" />
-                  <button className="w-full text-right px-4 py-2 text-sm text-red-600 hover:bg-gray-100 flex items-center">
+                  <button className="w-full text-right px-4 py-2 text-sm text-red-600 hover:bg-gray-100 flex items-center focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-red-500 rounded-md">
                     <LogOut className="w-4 h-4 ml-2" />
                     {t('nav.logout')}
                   </button>

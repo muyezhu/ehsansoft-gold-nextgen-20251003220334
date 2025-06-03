@@ -57,7 +57,9 @@ from app.routers.prices import router as prices_router
 # Import the new notifications router
 from app.routers.notifications import router as notifications_router
 # Import the new kyc router
-from app.routers.kyc import router as kyc_router_new # Alias to avoid conflict if old one exists
+from app.routers.kyc import router as kyc_router_new
+# Import the new admin users router
+from app.routers.admin.users import router as admin_users_router
 from app.services.outgoing_webhooks import router as webhooks_router, start_webhook_processor
 from app.database.chart_of_accounts import register_accounts_init
 from app.api.docs import router as docs_router  # Import the documentation router
@@ -189,7 +191,8 @@ v1_router.include_router(kyc_router_new) # Add the new KYC status router
 # The original import was: from app.services.kyc import router as kyc_router
 # If that router already serves GET /status, then this new router is redundant or needs a different prefix.
 # For this task, we assume the new router is needed for this specific /kyc/status endpoint.
-v1_router.include_router(kyc_router) # This is the existing one from app.services.kyc
+v1_router.include_router(kyc_router) # This is the existing one from app.services.kyc for other KYC functionalities
+v1_router.include_router(admin_users_router) # Added Admin Users Router
 v1_router.include_router(search_router)
 v1_router.include_router(prices_router)
 v1_router.include_router(notifications_router)

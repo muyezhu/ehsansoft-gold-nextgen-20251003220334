@@ -122,6 +122,47 @@ export interface KycSubmissionResponse {
   kycStatus?: KycStatusResponse; // Updated status after submission
 }
 
+// Admin KYC Types
+export interface AdminKycRequestListItem {
+  kyc_id: string;
+  user_id: number;
+  full_name?: string | null;
+  email?: string | null;
+  status: string;
+  submitted_at: string; // ISO datetime string
+  level_name?: string | null;
+}
+
+export interface AdminPendingKycListResponse {
+  pending_requests: AdminKycRequestListItem[];
+  total_count: number;
+  current_page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface AdminKycDetail {
+  kyc_id: string;
+  user_id: number;
+  user_full_name?: string | null;
+  user_email?: string | null;
+  status: string;
+  level_name?: string | null;
+  rejection_reason?: string | null;
+  document_front_path?: string | null;
+  document_back_path?: string | null;
+  selfie_path?: string | null;
+  metadata?: Record<string, any> | null;
+  created_at: string; // ISO datetime string
+  updated_at: string; // ISO datetime string
+}
+
+export interface AdminKycUpdatePayload {
+  status: 'VERIFIED' | 'REJECTED'; // Specific string literals for status
+  rejection_reason?: string;
+  admin_notes?: string;
+}
+
 
 // Define a generic API response structure for errors
 export interface ApiErrorResponse {
@@ -381,6 +422,42 @@ export function useApiClient() {
     }
   }, [authenticatedFetch]);
 
+  const getAdminPendingKycRequests = useCallback(async (page: number, pageSize: number): Promise<AdminPendingKycListResponse | null> => {
+    try {
+      const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+      return await authenticatedFetch<AdminPendingKycListResponse>(`${API_BASE_URL}/admin/kyc/pending?${params.toString()}`);
+    } catch (error) {
+      console.error('Error in getAdminPendingKycRequests:', error);
+      return null;
+    }
+  }, [authenticatedFetch]);
+
+  const getAdminKycRequestDetails = useCallback(async (kycId: string): Promise<AdminKycDetail | null> => {
+    try {
+      return await authenticatedFetch<AdminKycDetail>(`${API_BASE_URL}/admin/kyc/${kycId}`);
+    } catch (error) {
+      console.error(`Error in getAdminKycRequestDetails (id: ${kycId}):`, error);
+      return null;
+    }
+  }, [authenticatedFetch]);
+
+  const updateAdminKycStatus = useCallback(async (kycId: string, payload: AdminKycUpdatePayload): Promise<AdminKycDetail | null> => {
+    try {
+      return await authenticatedFetch<AdminKycDetail>(
+        `${API_BASE_URL}/admin/kyc/${kycId}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(payload), // Ensure body is stringified by authenticatedFetch or here
+        }
+      );
+    } catch (error) {
+      console.error(`Error in updateAdminKycStatus (id: ${kycId}):`, error);
+      // Re-throw to allow components to catch and display specific messages
+      if (error instanceof Error) throw error;
+      throw new Error("Failed to update KYC status.");
+    }
+  }, [authenticatedFetch]);
+
   return {
     // supabase, // Removed
     getWallet,
@@ -391,7 +468,10 @@ export function useApiClient() {
     markNotificationAsRead,
     markAllNotificationsAsRead,
     getKycStatus,
-    submitKycDocuments, // Added
+    submitKycDocuments,
+    getAdminPendingKycRequests, // Added
+    getAdminKycRequestDetails,  // Added
+    updateAdminKycStatus,       // Added
     buyGold,
     sellGold,
     depositCash,
