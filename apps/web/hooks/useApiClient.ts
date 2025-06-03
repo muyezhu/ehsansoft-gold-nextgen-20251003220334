@@ -3,17 +3,38 @@
 import { useCallback } from 'react';
 import { useSession } from 'next-auth/react';
 
-// Type definitions (assuming these are still relevant)
-export type Wallet = {
+// Type definitions
+// Represents an individual wallet for a specific currency
+export interface WalletItem {
+  id: string; // Wallet ID (could be specific to currency, e.g., "user123-IRT")
+  user_id?: string; // User ID, might be redundant if data is already user-scoped
+  currency: string; // e.g., "IRT", "XAU", "USD"
+  balance: number; // The balance for this specific currency
+  is_active: boolean;
+  created_at?: string; // ISO date string
+  updated_at?: string; // ISO date string
+}
+
+// Represents the API response from the backend's /wallet endpoint
+export interface WalletsApiResponse {
+  wallets: WalletItem[];       // A list of individual currency wallets
+  total_balance_usd: number; // Total portfolio value in a reference currency (e.g., USD)
+}
+
+// Existing Wallet type might be deprecated or used for other specific contexts if it was a summary.
+// For now, we'll focus on WalletItem and WalletsApiResponse for the getWallet function.
+// If other parts of the app use the old 'Wallet' type, they might need updating later.
+// For this subtask, the widgets will be updated to use WalletItem/WalletsApiResponse.
+export type OldWalletType = { // Renaming old one for clarity during refactor if needed elsewhere
   id: string;
   user_id: string;
-  cash_balance: number;
-  gold_balance: number;
+  cash_balance: number; // Typically IRT
+  gold_balance: number; // Typically XAU in grams
   created_at: string;
   updated_at: string;
-  // Assuming currency might be part of the wallet object from API
-  currency?: string;
+  currency?: string; // This was ambiguous if it was a single summary wallet
 };
+
 
 export type Transaction = {
   id: string;
@@ -30,6 +51,15 @@ export type Transaction = {
   related_order_id?: string;
   fee?: number;
 };
+
+// Response structure for getTransactions from FastAPI
+export interface TransactionListResponse {
+  transactions: Transaction[];
+  total_count: number;
+  current_page: number;
+  page_size: number;
+  total_pages: number;
+}
 
 // Specific API Response types for Deposit and Withdrawal
 export interface DepositApiResponse {
@@ -150,9 +180,10 @@ export function useApiClient() {
     return response.json() as Promise<T>;
   }, [session, status]);
 
-  const getWallet = useCallback(async (): Promise<Wallet | null> => {
+  const getWallet = useCallback(async (): Promise<WalletsApiResponse | null> => {
     try {
-      return await authenticatedFetch<Wallet>(`${API_BASE_URL}/wallet`);
+      // Expecting the backend to return the WalletsApiResponse structure
+      return await authenticatedFetch<WalletsApiResponse>(`${API_BASE_URL}/wallet`);
     } catch (error) {
       console.error('Error in getWallet:', error);
       return null;
@@ -175,7 +206,7 @@ export function useApiClient() {
     offset?: number;
     asset?: string; // e.g., XAU, IRT
     status?: string; // e.g., completed, pending
-  }): Promise<Transaction[] | null> => {
+  }): Promise<Transaction[] | null> => { // Return type remains Transaction[] | null, but we extract from response
     try {
       const queryParams = new URLSearchParams();
       if (options?.limit) queryParams.append('limit', String(options.limit));
@@ -185,7 +216,9 @@ export function useApiClient() {
       if (options?.status) queryParams.append('status', options.status);
 
       const queryString = queryParams.toString();
-      return await authenticatedFetch<Transaction[]>(`${API_BASE_URL}/transactions${queryString ? `?${queryString}` : ''}`);
+      // Expect TransactionListResponse from the API
+      const result = await authenticatedFetch<TransactionListResponse>(`${API_BASE_URL}/transactions${queryString ? `?${queryString}` : ''}`);
+      return result ? result.transactions : null; // Extract the transactions array
     } catch (error) {
       console.error('Error in getTransactions:', error);
       return null;

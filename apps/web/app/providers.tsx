@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { useState } from "react";
 import { AuthProvider } from "@/components/providers/AuthProvider";
+import SessionTimeoutProvider from '@/contexts/SessionTimeoutProvider'; // Import SessionTimeoutProvider
 import { initPerformanceMonitoring } from '@/lib/monitoring/performance';
 import { initDevTools, exposeDevTools } from '@/lib/utils/dev-tools';
 import { AccessibilityTester } from '@/components/a11y/AccessibilityTester';
@@ -56,21 +57,23 @@ export function Providers({ children }: ProvidersProps) {
       <ThemeProvider defaultTheme="light" storageKey="melligold-theme">
         <LiveAnnouncer>
           <AuthProvider>
-            <NotificationProvider>
-              <WebSocketProvider
-                url={process.env.NEXT_PUBLIC_WEBSOCKET_URL || 'wss://api.melligold.ir/ws'}
-                options={{
-                  reconnectAttempts: 10,
-                  reconnectInterval: 3000,
-                  shouldReconnect: true,
-                }}
-              >
-                {children}
-                
-                {/* Accessibility tester in development mode */}
-                {isDevelopment && <AccessibilityTester />}
-              </WebSocketProvider>
-            </NotificationProvider>
+            <SessionTimeoutProvider> {/* Wrap content inside AuthProvider */}
+              <NotificationProvider>
+                <WebSocketProvider
+                  url={process.env.NEXT_PUBLIC_WEBSOCKET_URL || 'wss://api.melligold.ir/ws'}
+                  options={{
+                    reconnectAttempts: 10,
+                    reconnectInterval: 3000,
+                    shouldReconnect: true,
+                  }}
+                >
+                  {children}
+
+                  {/* Accessibility tester in development mode */}
+                  {isDevelopment && <AccessibilityTester />}
+                </WebSocketProvider>
+              </NotificationProvider>
+            </SessionTimeoutProvider>
           </AuthProvider>
         </LiveAnnouncer>
       </ThemeProvider>
