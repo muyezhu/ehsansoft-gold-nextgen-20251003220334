@@ -92,8 +92,9 @@ export default function Sidebar() {
                     ? "bg-primary/10 text-primary"
                     : "text-gray-600 hover:bg-gray-100"
                 }`}
+                aria-current={isActive(item.href) ? "page" : undefined}
               >
-                <div className="ml-3">{item.icon}</div>
+                <div className="ml-3" aria-hidden="true">{item.icon}</div>
                 {item.title}
               </Link>
             </li>
@@ -106,7 +107,7 @@ export default function Sidebar() {
             href="/support"
             className="flex items-center px-4 py-3 rounded-lg text-sm text-gray-600 hover:bg-gray-100"
           >
-            <div className="ml-3">
+            <div className="ml-3" aria-hidden="true">
               <HelpCircle className="w-5 h-5" />
             </div>
             {t('nav.help')}
@@ -114,7 +115,11 @@ export default function Sidebar() {
         </div>
 
         {/* Gold Price Card */}
-        <div className="mt-6 bg-gray-50 rounded-xl p-4 border border-gray-100">
+        <div
+          role="region"
+          aria-label={t('sidebar.goldPriceRegion')}
+          className="mt-6 bg-gray-50 rounded-xl p-4 border border-gray-100"
+        >
           <div className="text-sm text-gray-500 mb-2">{t('sidebar.liveGoldPrice')}</div>
           <div className="flex items-center justify-between">
             <div className="text-lg font-bold text-dark-500">۲۵,۸۳۰,۰۰۰</div>

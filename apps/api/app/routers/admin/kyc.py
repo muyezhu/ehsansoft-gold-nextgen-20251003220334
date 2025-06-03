@@ -321,6 +321,50 @@ async def update_kyc_request_status( # Renamed function for clarity
     notification_title = ""
     notification_content = ""
     notification_priority = NotificationPriority.MEDIUM
+    # Update verification
+    old_status = verification.status
+    verification.status = update_data.status
+    
+    # Update rejection reason if provided
+    if update_data.rejection_reason:
+        verification.rejection_reason = update_data.rejection_reason
+    
+    # Save changes
+    await verification.save(db)
+    
+    # If status is now VERIFIED, update user has_completed_kyc field
+    if update_data.status == KYCVerificationStatus.VERIFIED:
+        user = await User.get(verification.user_id, db=db)
+        if user:
+            user.has_completed_kyc = True
+            user.kyc_level = 1  # Basic KYC level
+            await user.save(db)
+    
+    # Log admin action
+    action_type = AuditActionType.APPROVE if update_data.status == KYCVerificationStatus.VERIFIED else AuditActionType.REJECT
+    description = f"Admin {current_admin.email} {action_type.value}d KYC verification request for user {verification.user_id}."
+    if update_data.status == KYCVerificationStatus.REJECTED and update_data.rejection_reason:
+        description += f" Reason: {update_data.rejection_reason}"
+
+    background_tasks.add_task(
+        create_audit_log,
+        db=db,
+        user_id=current_admin.id, # Assuming current_admin.id is an int
+        action=action_type,
+        resource_type="kyc_verification",
+        resource_id=str(verification_id),
+        description=description,
+        metadata={
+            "old_status": old_status.value,
+            "new_status": update_data.status.value,
+            "rejection_reason": update_data.rejection_reason
+        }
+    )
+    
+    # Create notification for user
+    notification_title = "احراز هویت"
+    notification_message = ""
+    
     if update_data.status == KYCVerificationStatus.VERIFIED:
         notification_title = "احراز هویت شما تایید شد"
         level_display = str(kyc_record.level_name.value if hasattr(kyc_record.level_name, 'value') else kyc_record.level_name if kyc_record.level_name else 'پایه')
@@ -347,6 +391,28 @@ async def update_kyc_request_status( # Renamed function for clarity
         await _create_notification_placeholder(db, **task_details) # This is problematic for session management.
                                                                 # True background task should manage its own session.
                                                                 # For this subtask, direct call for now.
+        notification_message = f"احراز هویت شما تایید نشد. {update_data.rejection_reason}"
+    
+    background_tasks.add_task(
+        create_notification_service_call,
+        db=db, # Pass db session first as per convention for service calls
+        user_id=int(verification.user_id), # Convert str to int
+        title=notification_title,
+        message=notification_message,
+        notification_type="KYC" # Pass as notification_type
+        # action_url is omitted (optional)
+        _save_notification_to_db,
+        db=db, # db session first or as keyword
+        user_id=int(verification.user_id), # Cast to int
+        title=notification_title,
+        message=notification_message, # This is for 'content'
+        notification_type=NotificationType.KYC, # Use Enum
+        reference_id=str(verification.id), # Add reference_id
+        reference_type="kyc_verification" # Add reference_type
+        # priority can use default NotificationPriority.MEDIUM
+        # metadata and action_url can be None
+ main
+    )
     
     # await _log_admin_action_placeholder(db, admin_id=admin_user.id, action=f"kyc_status_update_{update_data.status.value.lower()}", resource_type="kyc_verification", resource_id=str(kyc_record.id), details={"old_status": old_status_val, "new_status": update_data.status.value, "rejection_reason": kyc_record.rejection_reason, "admin_notes": update_data.admin_notes})
     

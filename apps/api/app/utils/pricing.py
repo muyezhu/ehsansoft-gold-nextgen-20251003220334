@@ -17,6 +17,7 @@ import json
 
 from app.core.config import settings
 from app.core.redis import get_redis_client
+from app.ext_services.price_feed import PriceFeedClient, PriceData # Added import
 from app.utils.circuit_breaker import CircuitBreaker
 from app.utils.circuit_registry import circuit_registry
 
@@ -60,24 +61,28 @@ circuit_registry.register(tertiary_source_cb)
 
 
 # Use the appropriate circuit breaker for each source
+# NOTE: This function may be deprecated if PriceFeedClient is used exclusively.
 @primary_source_cb
 async def fetch_primary_price(url: str, headers: Optional[Dict[str, str]] = None) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """Fetch price from primary source with circuit breaker protection."""
     return await _fetch_price("primary", url, headers)
 
 
+# NOTE: This function may be deprecated if PriceFeedClient is used exclusively.
 @secondary_source_cb
 async def fetch_secondary_price(url: str, headers: Optional[Dict[str, str]] = None) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """Fetch price from secondary source with circuit breaker protection."""
     return await _fetch_price("secondary", url, headers)
 
 
+# NOTE: This function may be deprecated if PriceFeedClient is used exclusively.
 @tertiary_source_cb
 async def fetch_tertiary_price(url: str, headers: Optional[Dict[str, str]] = None) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """Fetch price from tertiary source with circuit breaker protection."""
     return await _fetch_price("tertiary", url, headers)
 
 
+# NOTE: This function may be deprecated if PriceFeedClient is used exclusively.
 async def _fetch_price(source_name: str, url: str, headers: Optional[Dict[str, str]] = None) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """
     Internal function to fetch price data from a specific source.
@@ -126,6 +131,7 @@ async def _fetch_price(source_name: str, url: str, headers: Optional[Dict[str, s
         return False, None
 
 
+# NOTE: This function may be deprecated if PriceFeedClient is used exclusively.
 async def fetch_price_from_source(source_name: str, url: str, headers: Optional[Dict[str, str]] = None) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """
     Fetch price data from a specific source using circuit breakers.
@@ -151,6 +157,7 @@ async def fetch_price_from_source(source_name: str, url: str, headers: Optional[
         return await _fetch_price(source_name, url, headers)
 
 
+# NOTE: This function may be deprecated if PriceFeedClient is used exclusively.
 async def extract_gold_price(source_name: str, data: Dict[str, Any]) -> Optional[Decimal]:
     """
     Extract gold price from source-specific response format.
@@ -339,70 +346,55 @@ async def get_gold_price() -> Decimal:
                 return price
         except (json.JSONDecodeError, ValueError) as e:
             logger.error(f"Error parsing cached price: {str(e)}")
-    
-    # Define sources in order of preference
-    sources = []
-    
-    # Primary source (metals.dev)
-    if settings.PRIMARY_PRICE_API_URL:
-        primary_headers = {}
-        if hasattr(settings, "PRIMARY_PRICE_API_KEY") and settings.PRIMARY_PRICE_API_KEY:
-            primary_headers["x-api-key"] = settings.PRIMARY_PRICE_API_KEY
-        sources.append(("primary", settings.PRIMARY_PRICE_API_URL, primary_headers))
-    
-    # Secondary source (goldapi.io)
-    if settings.SECONDARY_PRICE_API_URL:
-        secondary_headers = {}
-        if hasattr(settings, "SECONDARY_PRICE_API_KEY") and settings.SECONDARY_PRICE_API_KEY:
-            secondary_headers["x-access-token"] = settings.SECONDARY_PRICE_API_KEY
-        sources.append(("secondary", settings.SECONDARY_PRICE_API_URL, secondary_headers))
-    
-    # Tertiary source (metalpriceapi.com)
-    if settings.TERTIARY_PRICE_API_URL:
-        tertiary_headers = {}
-        if hasattr(settings, "TERTIARY_PRICE_API_KEY") and settings.TERTIARY_PRICE_API_KEY:
-            tertiary_url = f"{settings.TERTIARY_PRICE_API_URL}?api_key={settings.TERTIARY_PRICE_API_KEY}&base=USD&currencies=XAU"
-        else:
-            tertiary_url = settings.TERTIARY_PRICE_API_URL
-        sources.append(("tertiary", tertiary_url, tertiary_headers))
-    
-    # Try each source in order
-    for source_info in sources:
-        source_name, url, headers = source_info
-            
-        logger.info(f"Fetching gold price from {source_name} source")
-        success, data = await fetch_price_from_source(source_name, url, headers)
+
+    # Attempt to fetch from PriceFeedClient
+    price_feed_client = PriceFeedClient()
+    source_name_pfc = "PriceFeedClient" # Define a source name for PriceFeedClient
+    try:
+        logger.info(f"Attempting to fetch gold price from {source_name_pfc}")
+        price_data_obj: PriceData = await price_feed_client.get_gold_price()
         
-        if success:
-            price = await extract_gold_price(source_name, data)
+        if price_data_obj and price_data_obj.price:
+            price = price_data_obj.price # This should be a Decimal
             
-            if price and price > 0 and await validate_price(price, source_name):
+            if await validate_price(price, source_name_pfc):
                 # Cache the result
                 await redis_client.set(
                     PRICE_CACHE_KEY,
                     json.dumps({
-                        "price": str(price),
-                        "source": source_name,
+                        "price": str(price), # Ensure price is string for JSON
+                        "source": source_name_pfc,
                         "timestamp": time.time()
                     }),
-                    ex=MAX_PRICE_AGE_SECONDS * 2
+                    ex=MAX_PRICE_AGE_SECONDS * 2 # Cache for double the max age
                 )
                 
-                # Update source status
-                await update_price_source_status(source_name, True, price)
+                # Update source status for PriceFeedClient
+                await update_price_source_status(source_name_pfc, True, price)
                 
                 # Store as last valid price
-                await store_last_valid_price(price, source_name)
+                await store_last_valid_price(price, source_name_pfc)
                 
-                logger.info(f"Successfully fetched gold price from {source_name}: ${price} per gram")
+                logger.info(f"Successfully fetched gold price from {source_name_pfc}: ${price} per gram")
                 return price
-        
+            else:
+                logger.warning(f"Price from {source_name_pfc} failed validation: ${price}")
+                # Update source status as down due to validation failure
+                await update_price_source_status(source_name_pfc, False, price)
+
+        else:
+            logger.warning(f"{source_name_pfc} did not return valid price data.")
+            # Update source status as down
+            await update_price_source_status(source_name_pfc, False, None)
+
+    except Exception as e:
+        logger.error(f"Error fetching price from {source_name_pfc}: {str(e)}")
         # Update source status as down
-        await update_price_source_status(source_name, False)
-    
-    # If we get here, all current sources failed
-    # Try to use the last valid price as a fallback if it's not too old
-    last_valid_price_data = await redis_client.get(LAST_VALID_PRICE_KEY)
+        await update_price_source_status(source_name_pfc, False, None)
+        # Proceed to fallback logic (last valid price)
+
+    # Fallback to LAST_VALID_PRICE_KEY if PriceFeedClient failed or returned invalid price
+    last_valid_price_data = await redis_client.get(LAST_VALID_PRICE_KEY) # This line is now part of the fallback
     
     if last_valid_price_data:
         try:

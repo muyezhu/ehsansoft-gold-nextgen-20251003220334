@@ -111,3 +111,4 @@ async def list_all_users(
         page_size=page_size,
         total_pages=total_pages,
     )
+ main

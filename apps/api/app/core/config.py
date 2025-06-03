@@ -121,6 +121,7 @@ class Settings(BaseSettings):
     SUMSUB_APP_TOKEN: str = os.getenv("SUMSUB_APP_TOKEN", "")
     SUMSUB_SECRET_KEY: str = os.getenv("SUMSUB_SECRET_KEY", "")
     SUMSUB_WEBHOOK_SECRET: str = os.getenv("SUMSUB_WEBHOOK_SECRET", "")
+    SUMSUB_TIMEOUT: int = int(os.getenv("SUMSUB_TIMEOUT", "30")) # Added SumSub timeout
 
     # Add encryption settings
     ENCRYPTION_KEY = os.environ.get("ENCRYPTION_KEY", "default-dev-key-please-change-in-production")
@@ -133,6 +134,12 @@ class Settings(BaseSettings):
 
     # KYC document upload directory
     KYC_UPLOAD_DIR: str = "temp_kyc_uploads" # Default local directory
+    # S3 settings
+    AWS_ACCESS_KEY_ID: Optional[str] = None
+    AWS_SECRET_ACCESS_KEY: Optional[str] = None
+    AWS_S3_BUCKET_NAME: Optional[str] = None
+    AWS_S3_REGION: Optional[str] = None
+    S3_KYC_DOCUMENTS_PREFIX: str = "kyc-documents/"
 
     class Config:
         env_file = ".env"
@@ -159,6 +166,12 @@ class Settings(BaseSettings):
             "SUMSUB_APP_TOKEN": "",
             "SUMSUB_SECRET_KEY": "",
             "SUMSUB_WEBHOOK_SECRET": "",
+            "AWS_ACCESS_KEY_ID": None,
+            "AWS_SECRET_ACCESS_KEY": None,
+            "AWS_S3_BUCKET_NAME": None,
+            "AWS_S3_REGION": None,
+            # SUMSUB_TIMEOUT is not a secret, has a default, so not included in critical secret check.
+          main
         }
         
         errors = []

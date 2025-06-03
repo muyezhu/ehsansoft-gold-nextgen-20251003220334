@@ -45,6 +45,8 @@ from app.core.config import settings
 from app.database.session import get_db
 from app.core.security import decode_jwt_token
 from app.models.audit import AuditLog, AuditActionType
+from app.services.notifications import _save_notification_to_db # Added
+from app.models.notification import NotificationType, NotificationPriority # Added
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 # Added for phone OTP
@@ -832,6 +834,7 @@ async def register_user(
 @router.post("/verify-otp", response_model=UserWithTokenResponse)
 async def verify_otp(
     request: VerifyOtpRequest,
+    background_tasks: BackgroundTasks, # Added
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -946,6 +949,30 @@ async def verify_otp(
                     "verification_method": request.verification_method,
                     "ip_address": None  # Would normally come from request
                 }
+            )
+            # End of 'async with db.begin()' block, commit is implicit here if no exceptions
+
+        # Send welcome notification after successful verification and transaction commit
+        # Assuming user.id can be cast/used as an int for notifications, which is a potential issue if it's a UUID.
+        # For consistency with kyc.py, we try int(str(user.id)) if user.id is not directly int.
+        # If user.id is already int, int(user.id) is fine. If it's UUID, int(str(UUID)) will fail.
+        # This relies on User.id being a numeric string or an actual int.
+        try:
+            user_id_for_notification = int(str(user.id)) # Attempt to get an int ID
+        except ValueError:
+            logger.error(f"Cannot convert user.id '{user.id}' to int for notification. Skipping welcome notification.")
+            # Optionally, raise an error or handle differently if this is critical
+        else:
+            background_tasks.add_task(
+                _save_notification_to_db,
+                db=db,
+                user_id=user_id_for_notification,
+                title="Welcome to MelliGold!",
+                message=f"Hello {user.full_name}, your account has been successfully verified. Welcome aboard!",
+                notification_type=NotificationType.SYSTEM,
+                priority=NotificationPriority.MEDIUM,
+                reference_id=str(user.id), # Use original user.id (string/UUID) for reference
+                reference_type="user_verification"
             )
             
         # Generate access token with verified status
