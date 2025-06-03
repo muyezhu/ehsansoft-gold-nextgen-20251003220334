@@ -2,13 +2,15 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { updateKycRequestStatus, UpdateKycStatusPayload } from '@/lib/api/kyc'; // Import new function and type
 
 export default function RejectForm({
   verificationId,
+  // userId is no longer directly used in the API call, but might be kept for other reasons or removed if truly unused.
   userId
 }: {
   verificationId: string,
-  userId: string
+  userId: string // Keep or remove userId based on broader component needs.
 }) {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -27,29 +29,23 @@ export default function RejectForm({
     setError(null);
 
     try {
-      const response = await fetch('/api/admin/kyc/verify', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          verificationId,
-          userId,
-          action: 'reject',
-          rejectionReason: rejectionReason.trim()
-        }),
-      });
+      const payload: UpdateKycStatusPayload = {
+        status: 'REJECTED',
+        rejection_reason: rejectionReason.trim()
+      };
+      const response = await updateKycRequestStatus(verificationId, payload);
 
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || 'Failed to reject KYC verification');
+      if (!response.success) {
+         // Assuming the response contains a message field on error,
+         // or use a generic message if rejection_reason from response.data is not suitable here
+        throw new Error(response.data?.rejection_reason || 'Failed to reject KYC verification');
       }
 
       // Refresh the page to show the updated status
       router.refresh();
       
       // Navigate back to the KYC management page
-      router.push('/admin/kyc');
+      router.push('/admin/admin/kyc');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An unexpected error occurred');
     } finally {
