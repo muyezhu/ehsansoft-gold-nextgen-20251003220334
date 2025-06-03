@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import Image from 'next/image'; // Added import
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
 
@@ -108,7 +109,13 @@ export default function MFAPage() {
               
               <div className="mb-6 flex justify-center">
                 {qrCodeData && (
-                  <img src={qrCodeData} alt="QR Code" className="w-48 h-48" />
+                  <Image
+                    src={qrCodeData}
+                    alt="QR Code"
+                    width={192} // from w-48 (48 * 4 = 192)
+                    height={192} // from h-48
+                    className="w-48 h-48" // Keep className for any other styling or if needed
+                  />
                 )}
               </div>
               

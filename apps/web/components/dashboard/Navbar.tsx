@@ -1,5 +1,6 @@
 import { Bell, User } from "lucide-react";
 import Link from "next/link";
+import Image from 'next/image'; // Added import
 
 export function Navbar() {
   return (
@@ -8,10 +9,14 @@ export function Navbar() {
         <div className="flex justify-between h-16">
           <div className="flex">
             <Link href="/dashboard" className="flex items-center">
-              <img
-                className="h-8 w-auto"
+              {/* TODO: Verify actual dimensions of logo.png. Using 96x32 as placeholder based on h-8. */}
+              <Image
+                className="h-8 w-auto" // w-auto should respect aspect ratio with next/image
                 src="/logo.png"
-                alt="Melligold"
+                alt="MelliGold Logo" // Improved alt text
+                width={96}
+                height={32}
+                priority // Preload logo as it's likely LCP
               />
             </Link>
           </div>

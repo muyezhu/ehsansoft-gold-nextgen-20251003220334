@@ -33,6 +33,7 @@ import {
   CheckCircle,
   XCircle
 } from 'lucide-react';
+import Image from 'next/image'; // Added import
 import { DocumentHistoryEntry, DocumentVersion } from '@/lib/services/kyc/documentHistoryService';
 import { DocumentComparison } from './DocumentComparison';
 import { DocumentStatus } from '@/lib/services/kyc/documentWorkflow';
@@ -359,11 +360,16 @@ export function DocumentHistory({ documentId }: DocumentHistoryProps) {
                                       </DialogDescription>
                                     </DialogHeader>
                                     
-                                    <div className="mt-4">
-                                      <img
+                                    <div className="mt-4 relative" style={{ width: '100%', height: 'auto', maxHeight: '70vh' }}> {/* Parent for responsive Image */}
+                                      {/* TODO: Add domain for version.fileUrl (e.g. placehold.co) to next.config.js */}
+                                      {/* TODO: Consider providing actual width/height if known, or using layout='fill' if parent has fixed dimensions */}
+                                      <Image
                                         src={version.fileUrl}
-                                        alt={`Version ${version.version}`}
-                                        className="max-w-full h-auto rounded-md"
+                                        alt={`Version ${version.version} of document ${documentId}`} // More descriptive alt
+                                        width={600} // Placeholder width, assuming a common document aspect ratio
+                                        height={840} // Placeholder height (A4 approx)
+                                        style={{ objectFit: 'contain', maxWidth: '100%', maxHeight: '70vh', height: 'auto' }}
+                                        className="rounded-md"
                                       />
                                     </div>
                                     

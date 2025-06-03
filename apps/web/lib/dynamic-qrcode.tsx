@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Image from 'next/image'; // Added import
 import * as QRCode from 'qrcode';
 
 interface QRCodeGeneratorProps {
@@ -49,7 +50,7 @@ export function QRCodeGenerator({
   if (error) return <div className="text-red-500 text-center">{error}</div>;
   
   return (
-    <img 
+    <Image
       src={dataUrl} 
       alt="QR Code" 
       width={size} 
@@ -57,4 +58,4 @@ export function QRCodeGenerator({
       className="mx-auto"
     />
   );
-} 
+}

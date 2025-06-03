@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useSupabase } from "../../../../hooks/useSupabase";
 import Navbar from "../../../../components/Navbar";
 import Sidebar from "../../../../components/Sidebar";
+import Image from 'next/image'; // Added import
 import { User, Shield, Settings, CreditCard, Bell, ArrowLeft, Loader2, Camera, Check, Plus } from "lucide-react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
@@ -256,10 +257,13 @@ export default function CustomerProfileEdit() {
                             <div className="relative mb-4">
                               <div className="w-24 h-24 rounded-full bg-gray-200 flex items-center justify-center overflow-hidden">
                                 {profile.avatar_url ? (
-                                  <img 
+                                  // TODO: Add domain of profile.avatar_url to next.config.js if it's external
+                                  <Image
                                     src={profile.avatar_url} 
-                                    alt="Avatar" 
-                                    className="w-full h-full object-cover"
+                                    alt={profile.full_name || 'User Avatar'}
+                                    width={96} // from w-24
+                                    height={96} // from h-24
+                                    className="object-cover" // Ensure it covers, rounded-full is on parent
                                   />
                                 ) : (
                                   <User className="h-12 w-12 text-gray-400" />

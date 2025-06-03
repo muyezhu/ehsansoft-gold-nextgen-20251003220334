@@ -326,11 +326,15 @@ export default function MediaPage() {
                     className="bg-white rounded-2xl shadow-sm overflow-hidden"
                   >
                     {item.imageUrl && (
-                      <div className="h-48 md:h-64 overflow-hidden">
-                        <img
+                      <div className="relative h-48 md:h-64 overflow-hidden"> {/* Added relative */}
+                        {/* TODO: Add 'images.unsplash.com' to next.config.js image domains */}
+                        <Image
                           src={item.imageUrl}
                           alt={item.title}
-                          className="w-full h-full object-cover transition-transform hover:scale-105 duration-300"
+                          fill
+                          style={{ objectFit: 'cover' }}
+                          className="transition-transform hover:scale-105 duration-300"
+                          sizes="(max-width: 768px) 100vw, 50vw"
                         />
                       </div>
                     )}

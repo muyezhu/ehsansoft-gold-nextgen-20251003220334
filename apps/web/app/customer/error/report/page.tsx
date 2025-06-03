@@ -7,6 +7,7 @@ import { useSupabase } from "../../../../hooks/useSupabase";
 import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle, Upload, X, Loader2, Camera, ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import Image from 'next/image'; // Added import
 
 // Error types for selection
 const errorTypes = [
@@ -241,7 +242,13 @@ export default function ErrorReportPage() {
                     <div className="flex flex-wrap gap-3 mb-3">
                       {attachmentUrls.map((url, index) => (
                         <div key={index} className="relative w-24 h-24 border rounded-lg overflow-hidden">
-                          <img src={url} alt={`Attachment ${index+1}`} className="w-full h-full object-cover" />
+                          <Image
+                            src={url}
+                            alt={`Attachment ${index+1}`}
+                            fill
+                            style={{ objectFit: 'cover' }} // Equivalent to object-cover
+                            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" // Optional: for performance
+                          />
                           <button
                             type="button"
                             onClick={() => removeAttachment(index)}

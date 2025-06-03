@@ -1,5 +1,6 @@
 import { useState, ChangeEvent } from 'react';
-import { Upload, X, Image, Loader2 } from 'lucide-react';
+import { Upload, X, Image as ImageIcon, Loader2 } from 'lucide-react'; // Renamed Image from lucide
+import NextImage from 'next/image'; // Added NextImage import
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
@@ -95,11 +96,13 @@ export default function ImageUpload({
   return (
     <div className="space-y-4">
       {previewUrl ? (
-        <div className="relative rounded-md overflow-hidden border">
-          <img 
+        <div className="relative rounded-md overflow-hidden border h-48"> {/* Added h-48 here */}
+          <NextImage
             src={previewUrl} 
-            alt="Preview" 
-            className="w-full h-48 object-cover"
+            alt="Image preview" // Slightly more descriptive
+            fill
+            style={{ objectFit: 'cover' }}
+            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" // Example sizes
           />
           <Button
             variant="destructive"
@@ -111,8 +114,8 @@ export default function ImageUpload({
           </Button>
         </div>
       ) : (
-        <div className="border border-dashed rounded-md flex flex-col items-center justify-center p-8 bg-muted/20">
-          <Image className="h-8 w-8 text-muted-foreground mb-2" />
+        <div className="border border-dashed rounded-md flex flex-col items-center justify-center p-8 bg-muted/20 h-48"> {/* Added h-48 for consistent height */}
+          <ImageIcon className="h-8 w-8 text-muted-foreground mb-2" /> {/* Use aliased ImageIcon */}
           <p className="text-sm text-muted-foreground">
             Drag & drop image or click to upload
           </p>
