@@ -4,9 +4,11 @@ Admin router for managing data retention policies.
 import logging
 from typing import List, Optional, Dict, Any
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Path
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Path, BackgroundTasks
 
 from app.models.user import User
+from app.models.audit import create_audit_log, AuditActionType
+from app.core.db import get_db # Added to potentially pass db session if needed, though service has one.
 from app.models.data_retention import (
     DataRetentionPolicy, DataRetentionTracking, DataDeletionLog,
     RetentionPeriod, RetentionType, RetentionStatus, EntityType
@@ -46,6 +48,7 @@ async def list_policies(
 @router.post("/policies", response_model=DataRetentionPolicy, status_code=status.HTTP_201_CREATED)
 async def create_policy(
     policy_data: Dict[str, Any],
+    background_tasks: BackgroundTasks,
     current_admin: User = Depends(get_current_admin),
     retention_service: DataRetentionService = Depends()
 ):
@@ -53,7 +56,19 @@ async def create_policy(
     Create a new data retention policy.
     Admin only.
     """
-    return await retention_service.create_policy(policy_data, created_by=current_admin.id)
+    new_policy = await retention_service.create_policy(policy_data, created_by=current_admin.id)
+    if new_policy:
+        background_tasks.add_task(
+            create_audit_log,
+            db=retention_service.session,
+            user_id=current_admin.id,
+            action=AuditActionType.CREATE,
+            resource_type="data_retention_policy",
+            resource_id=str(new_policy.id),
+            description=f"Admin {current_admin.email} created data retention policy '{new_policy.name}'.",
+            metadata={"policy_data": policy_data, "policy_id": str(new_policy.id)}
+        )
+    return new_policy
 
 
 @router.get("/policies/{policy_id}", response_model=DataRetentionPolicy)
@@ -79,6 +94,7 @@ async def get_policy(
 async def update_policy(
     policy_data: Dict[str, Any],
     policy_id: UUID = Path(..., description="The ID of the policy"),
+    background_tasks: BackgroundTasks,
     current_admin: User = Depends(get_current_admin),
     retention_service: DataRetentionService = Depends()
 ):
@@ -86,18 +102,30 @@ async def update_policy(
     Update a data retention policy.
     Admin only.
     """
-    policy = await retention_service.update_policy(policy_id, policy_data)
-    if not policy:
+    updated_policy = await retention_service.update_policy(policy_id, policy_data)
+    if not updated_policy:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Policy with ID {policy_id} not found"
         )
-    return policy
+
+    background_tasks.add_task(
+        create_audit_log,
+        db=retention_service.session,
+        user_id=current_admin.id,
+        action=AuditActionType.UPDATE,
+        resource_type="data_retention_policy",
+        resource_id=str(policy_id),
+        description=f"Admin {current_admin.email} updated data retention policy ID '{policy_id}'.",
+        metadata={"policy_data": policy_data, "policy_id": str(policy_id)}
+    )
+    return updated_policy
 
 
 @router.delete("/policies/{policy_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_policy(
     policy_id: UUID = Path(..., description="The ID of the policy"),
+    background_tasks: BackgroundTasks,
     current_admin: User = Depends(get_current_admin),
     retention_service: DataRetentionService = Depends()
 ):
@@ -105,12 +133,25 @@ async def delete_policy(
     Delete a data retention policy.
     Admin only.
     """
+    # It might be good to fetch policy name before deleting for a more descriptive log,
+    # but that would require an extra DB call. For now, just use ID.
     success = await retention_service.delete_policy(policy_id)
     if not success:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Policy with ID {policy_id} not found"
         )
+
+    background_tasks.add_task(
+        create_audit_log,
+        db=retention_service.session,
+        user_id=current_admin.id,
+        action=AuditActionType.DELETE,
+        resource_type="data_retention_policy",
+        resource_id=str(policy_id),
+        description=f"Admin {current_admin.email} deleted data retention policy ID '{policy_id}'.",
+        metadata={"policy_id": str(policy_id)}
+    )
     return None
 
 
@@ -151,6 +192,7 @@ async def list_tracked_entities(
 @router.post("/tracking/{tracking_id}/approve", response_model=DataRetentionTracking)
 async def approve_deletion(
     tracking_id: UUID = Path(..., description="The ID of the tracking record"),
+    background_tasks: BackgroundTasks,
     current_admin: User = Depends(get_current_admin),
     retention_service: DataRetentionService = Depends()
 ):
@@ -164,6 +206,17 @@ async def approve_deletion(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Tracking record with ID {tracking_id} not found"
         )
+
+    background_tasks.add_task(
+        create_audit_log,
+        db=retention_service.session,
+        user_id=current_admin.id,
+        action=AuditActionType.APPROVE,
+        resource_type="data_retention_tracking",
+        resource_id=str(tracking_id),
+        description=f"Admin {current_admin.email} approved data deletion for tracking ID '{tracking_id}'.",
+        metadata={"tracking_id": str(tracking_id), "entity_type": tracking.entity_type, "entity_id": tracking.entity_id}
+    )
     return tracking
 
 
@@ -171,6 +224,7 @@ async def approve_deletion(
 async def place_legal_hold(
     reason: str,
     tracking_id: UUID = Path(..., description="The ID of the tracking record"),
+    background_tasks: BackgroundTasks,
     current_admin: User = Depends(get_current_admin),
     retention_service: DataRetentionService = Depends()
 ):
@@ -184,6 +238,17 @@ async def place_legal_hold(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Tracking record with ID {tracking_id} not found"
         )
+
+    background_tasks.add_task(
+        create_audit_log,
+        db=retention_service.session,
+        user_id=current_admin.id,
+        action=AuditActionType.UPDATE, # Using UPDATE as per instruction, could be custom "LEGAL_HOLD"
+        resource_type="data_retention_tracking",
+        resource_id=str(tracking_id),
+        description=f"Admin {current_admin.email} placed legal hold on tracking ID '{tracking_id}'. Reason: {reason}",
+        metadata={"tracking_id": str(tracking_id), "reason": reason, "entity_type": tracking.entity_type, "entity_id": tracking.entity_id}
+    )
     return tracking
 
 
@@ -192,6 +257,7 @@ async def run_purge_job(
     entity_types: Optional[List[EntityType]] = None,
     batch_size: int = Query(100, ge=1, le=1000),
     dry_run: bool = Query(False),
+    background_tasks: BackgroundTasks,
     current_admin: User = Depends(get_current_admin),
     retention_service: DataRetentionService = Depends()
 ):
@@ -203,6 +269,25 @@ async def run_purge_job(
         entity_types=entity_types,
         batch_size=batch_size,
         dry_run=dry_run
+    )
+
+    # For jobs, there isn't a single resource ID. We can use a generic ID or "N/A".
+    # Or, a new DataRetentionJob record could be created by the service and its ID used here.
+    # For now, using "N/A" as placeholder.
+    background_tasks.add_task(
+        create_audit_log,
+        db=retention_service.session,
+        user_id=current_admin.id,
+        action=AuditActionType.ADMIN, # Using ADMIN as per instruction, could be custom "RUN_PURGE_JOB"
+        resource_type="data_retention_job",
+        resource_id="N/A", # Placeholder, ideally a job ID if available
+        description=f"Admin {current_admin.email} triggered data purge job.",
+        metadata={
+            "entity_types": [et.value for et in entity_types] if entity_types else "all",
+            "batch_size": batch_size,
+            "dry_run": dry_run,
+            "results": results # Storing results might be too verbose for metadata, consider summarizing.
+        }
     )
     return results
 
