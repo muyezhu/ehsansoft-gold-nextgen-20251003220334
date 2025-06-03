@@ -14,7 +14,7 @@ from app.core.db import get_db
 from app.models.user import User
 from app.models.kyc import KYCVerification, KYCVerificationStatus
 from app.services.notifications import create_notification
-from app.services.audit import log_admin_action
+from app.models.audit import create_audit_log, AuditActionType
 
 router = APIRouter(prefix="/admin/kyc", tags=["admin"])
 
@@ -194,19 +194,24 @@ async def update_kyc_verification(
             await user.save(db)
     
     # Log admin action
-    action = f"kyc_status_update_{update_data.status.value.lower()}"
+    action_type = AuditActionType.APPROVE if update_data.status == KYCVerificationStatus.VERIFIED else AuditActionType.REJECT
+    description = f"Admin {current_admin.email} {action_type.value}d KYC verification request for user {verification.user_id}."
+    if update_data.status == KYCVerificationStatus.REJECTED and update_data.rejection_reason:
+        description += f" Reason: {update_data.rejection_reason}"
+
     background_tasks.add_task(
-        log_admin_action,
-        admin_id=current_admin.id,
-        action=action,
+        create_audit_log,
+        db=db,
+        user_id=current_admin.id, # Assuming current_admin.id is an int
+        action=action_type,
         resource_type="kyc_verification",
         resource_id=str(verification_id),
-        details={
+        description=description,
+        metadata={
             "old_status": old_status.value,
             "new_status": update_data.status.value,
             "rejection_reason": update_data.rejection_reason
-        },
-        db=db
+        }
     )
     
     # Create notification for user
