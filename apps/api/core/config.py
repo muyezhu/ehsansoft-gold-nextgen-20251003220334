@@ -76,4 +76,18 @@ class Settings(BaseSettings):
 
 
 # Create global settings instance
-settings = Settings() 
+settings = Settings()
+
+
+# ==============================================================================
+# API Key Management for External Services
+# ==============================================================================
+# API keys for external services (like financial data providers, payment gateways, etc.)
+# should be defined here as environment variables.
+# Example:
+# FINANCIAL_DATA_API_KEY: str = os.getenv("FINANCIAL_DATA_API_KEY", "your_default_key_if_any")
+#
+# These keys would then be imported and used by the respective service clients,
+# for example, in app.ext_services.price_feed.PriceFeedClient.
+# Ensure that sensitive keys are not hardcoded and are managed securely,
+# preferably through environment variables or a secrets management system.

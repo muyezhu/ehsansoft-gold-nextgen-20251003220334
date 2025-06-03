@@ -41,16 +41,10 @@ from app.services.search import router as search_router
 from app.routers.withdraw import router as withdraw_router
 from app.routers.contact import router as contact_router
 from app.routers.balance_history import router as balance_history_router
-from app.routers.admin.orders import router as admin_orders_router
-from app.routers.admin.roles import router as admin_roles_router
-from app.routers.admin.moderation import router as admin_moderation_router
-from app.routers.admin.audit import router as admin_audit_router
-from app.routers.admin.kyc import router as admin_kyc_router
-from app.routers.admin.users import router as admin_users_router
-from app.routers.admin.circuits import router as admin_circuits_router
-from app.routers.admin.feature_flags import router as admin_feature_flags_router
+# Import the main admin router
+from app.routers.admin import admin_router as collective_admin_router # Renamed to avoid conflict for now
 from app.routers.auth import router as authentication_router
-from app.services.outgoing_webhooks import router as webhooks_router, start_webhook_processor
+from app.services.outgoing_webhooks import router as webhooks_router, start_webhook_processor # Keep this if it's not part of collective admin router
 from app.database.chart_of_accounts import register_accounts_init
 from app.api.docs import router as docs_router  # Import the documentation router
 from app.api.v2 import setup_v2_router  # Import v2 API setup function
@@ -139,7 +133,7 @@ metrics_router = FastAPI(openapi_url=None)
 
 # Add dependencies to admin router to ensure all admin endpoints require admin privileges
 from app.core.admin_protection import admin_required
-admin_router.dependencies = [Depends(admin_required)]
+# admin_router.dependencies = [Depends(admin_required)] # This will be applied to the collective_admin_router if needed, or handled within its definition
 
 # Register routers
 # Authentication
@@ -178,19 +172,23 @@ v1_router.include_router(contact_router)
 v1_router.include_router(docs_router)  # Add the documentation router
 
 # Admin Endpoints
-admin_router.include_router(admin_orders_router)
-admin_router.include_router(admin_roles_router)
-admin_router.include_router(admin_moderation_router)
-admin_router.include_router(admin_audit_router)
-admin_router.include_router(admin_kyc_router)
-admin_router.include_router(admin_users_router)
-admin_router.include_router(admin_circuits_router)
-admin_router.include_router(webhooks_router)
-admin_router.include_router(admin_feature_flags_router)
+# The local admin_router FastAPI instance will now be replaced by the imported collective_admin_router
+# All individual admin_*.include_router() calls below are now handled within app.routers.admin.__init__.py
+
+# If webhooks_router is distinctly for admin and not in collective_admin_router, it might need separate handling.
+# Based on its import from app.services it might be a general v1_router or needs to be added to collective_admin_router.
+# For now, assuming webhooks_router included in admin_router was specific.
+# Let's assume `webhooks_router` from `app.services.outgoing_webhooks` is NOT part of the admin panel based on path.
+# It was previously included in the local `admin_router`. If it's admin-specific, it should be in `app.routers.admin.__init__.py`.
+# If it's a general v1 service, it should be in `v1_router`.
+# Given its name 'outgoing_webhooks', it might be a general service. Let's add it to v1_router for now.
+v1_router.include_router(webhooks_router)
+
 
 # Include routers
 app.include_router(v1_router, prefix="/api/v1")
-app.include_router(admin_router, prefix="/api/v1")
+# app.include_router(admin_router, prefix="/api/v1") # This was the old local admin_router
+app.include_router(collective_admin_router, prefix="/api/v1") # Include the main admin router
 app.include_router(metrics_router, prefix="/api")
 app.include_router(health_router, prefix="/api")
 

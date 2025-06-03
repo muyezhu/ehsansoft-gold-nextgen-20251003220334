@@ -80,7 +80,7 @@ class Notification(SQLModel, table=True):
         sa_column=Column(Boolean, index=True),
         description="Whether notification has been archived"
     )
-    metadata: Optional[Dict[str, Any]] = Field(
+    data: Optional[Dict[str, Any]] = Field(
         default=None,
         sa_column=Column(JSON),
         description="Additional data related to the notification"
@@ -119,7 +119,7 @@ class Notification(SQLModel, table=True):
             "reference_type": self.reference_type,
             "is_read": self.is_read,
             "is_archived": self.is_archived,
-            "metadata": self.metadata,
+            "data": self.data,
             "expire_at": self.expire_at.isoformat() if self.expire_at else None,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None

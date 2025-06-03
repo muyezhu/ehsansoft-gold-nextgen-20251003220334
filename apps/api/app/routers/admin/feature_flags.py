@@ -4,12 +4,15 @@ Admin endpoints for managing feature flags.
 This module provides admin-only endpoints for viewing and toggling feature flags.
 """
 from typing import Dict, List
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.feature_flags import FeatureFlag, get_all_feature_flags, is_feature_enabled
 from app.dependencies.admin import require_admin_role
 from app.services.auth import get_current_user, User
+from app.models.audit import create_audit_log, AuditActionType
+from app.core.db import get_db
 
 
 router = APIRouter(
@@ -77,6 +80,8 @@ _FLAG_OVERRIDES = {}
 async def toggle_feature_flag(
     flag_key: str,
     enabled: bool,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     """
@@ -102,7 +107,25 @@ async def toggle_feature_flag(
     _FLAG_OVERRIDES[flag] = enabled
     
     # Log the change
-    print(f"Feature flag '{flag.name}' toggled to {enabled} by admin user {current_user.email}")
+    description = f"Admin {current_user.email} toggled feature flag '{flag.name}' to {enabled}."
+    metadata = {
+        "flag_key": flag_key,
+        "flag_name": flag.name,
+        "new_status": enabled,
+        "admin_user_id": current_user.id,
+        "admin_user_email": current_user.email
+    }
+
+    background_tasks.add_task(
+        create_audit_log,
+        db=db,
+        user_id=current_user.id,
+        action=AuditActionType.UPDATE,
+        resource_type="feature_flag",
+        resource_id=flag_key,
+        description=description,
+        metadata=metadata
+    )
     
     # Return updated status
     return FeatureFlagResponse(
