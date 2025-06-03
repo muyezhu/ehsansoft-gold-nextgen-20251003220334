@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import AdminLayout from '../../../components/layout/AdminLayout';
 
 export default function UsersPage() {
@@ -55,9 +56,11 @@ export default function UsersPage() {
                     {new Date(2023, 0, i+1).toLocaleDateString()}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
-                    <button className="mr-2 rounded bg-blue-100 px-2 py-1 text-xs font-semibold text-blue-800 hover:bg-blue-200">
-                      Edit
-                    </button>
+                    <Link href={`/admin/users/USR-${10000 + i}`} passHref>
+                      <a className="mr-2 rounded bg-blue-100 px-2 py-1 text-xs font-semibold text-blue-800 hover:bg-blue-200">
+                        View Details
+                      </a>
+                    </Link>
                     <button className="rounded bg-red-100 px-2 py-1 text-xs font-semibold text-red-800 hover:bg-red-200">
                       Suspend
                     </button>
