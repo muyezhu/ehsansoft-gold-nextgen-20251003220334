@@ -5,9 +5,12 @@ This module defines models for tracking system events and user actions for audit
 """
 from datetime import datetime
 from enum import Enum
-from typing import Dict, Optional, Any
-from sqlmodel import Field, SQLModel, Column
-from sqlalchemy import String, DateTime, JSON, Integer, Index
+from typing import Optional, Dict, Any
+from uuid import UUID, uuid4
+
+from sqlmodel import Field, SQLModel, Column, Integer
+import sqlalchemy # For JSON type
+# sqlalchemy.String, sqlalchemy.DateTime, sqlalchemy.Index are not used in the new model.
 
 
 class AuditActionType(str, Enum):
@@ -23,123 +26,47 @@ class AuditActionType(str, Enum):
     APPROVE = "approve"
     REJECT = "reject"
     RESET = "reset"
-
+    ADMIN_USER_STATUS_CHANGED = "admin_user_status_changed"
 
 class AuditLog(SQLModel, table=True):
-    """
-    Audit log model for tracking user actions and system events.
-    
-    Records details about who performed what action on which resource
-    to provide an audit trail for compliance and security purposes.
-    """
     __tablename__ = "audit_logs"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True, index=True)
     
-    id: int = Field(primary_key=True)
-    user_id: Optional[int] = Field(
+    user_id: Optional[Integer] = Field(
         default=None,
-        sa_column=Column(Integer, index=True),
-        description="ID of the user who performed the action (null for system actions)"
+        foreign_key="users.id",
+        nullable=True,
+        index=True,
+        description="ID of the user performing the action (e.g., admin)"
     )
-    action: str = Field(
-        sa_column=Column(String(50), index=True),
-        description="Type of action performed (create, update, delete, etc.)"
-    )
-    resource_type: str = Field(
-        sa_column=Column(String(50), index=True),
-        description="Type of resource affected (user, order, wallet, etc.)"
-    )
-    resource_id: str = Field(
-        sa_column=Column(String(100), index=True),
-        description="ID of the resource affected"
-    )
-    description: str = Field(
-        sa_column=Column(String(255)),
-        description="Human-readable description of the action"
-    )
-    ip_address: Optional[str] = Field(
+    target_user_id: Optional[Integer] = Field(
         default=None,
-        sa_column=Column(String(45)),
-        description="IP address from which the action was performed"
+        foreign_key="users.id",
+        nullable=True,
+        index=True,
+        description="ID of the user being affected by the action"
     )
-    user_agent: Optional[str] = Field(
-        default=None,
-        sa_column=Column(String(255)),
-        description="User agent of the client"
-    )
+    
+    action: str = Field(index=True, description="The type of action performed")
+    
+    entity_type: Optional[str] = Field(default=None, index=True, description="Type of the entity related to the audit log")
+    entity_id: Optional[str] = Field(default=None, index=True, description="ID of the entity related to the audit log")
+    
+    description: Optional[str] = Field(default=None, description="Detailed description of the audit event")
+
     metadata: Optional[Dict[str, Any]] = Field(
-        default=None,
-        sa_column=Column(JSON),
-        description="Additional metadata about the action"
+        default_factory=dict,
+        sa_column=Column(sqlalchemy.JSON),
+        description="Additional JSON data related to the audit event"
     )
+    
     created_at: datetime = Field(
         default_factory=datetime.utcnow,
-        sa_column=Column(DateTime, nullable=False, index=True),
-        description="When the action occurred"
+        nullable=False,
+        index=True,
+        description="Timestamp of when the audit event occurred"
     )
-    
-    # Define a table argument for an index on multiple columns
-    # This will be applied in a migration
-    __table_args__ = (
-        Index("ix_audit_logs_user_created", "user_id", "created_at"),
-        Index("ix_audit_logs_resource_action", "resource_type", "action"),
-    )
-    
-    @property
-    def as_dict(self) -> Dict[str, Any]:
-        """Convert audit log to dictionary."""
-        return {
-            "id": self.id,
-            "user_id": self.user_id,
-            "action": self.action,
-            "resource_type": self.resource_type,
-            "resource_id": self.resource_id,
-            "description": self.description,
-            "ip_address": self.ip_address,
-            "user_agent": self.user_agent,
-            "metadata": self.metadata,
-            "created_at": self.created_at.isoformat() if self.created_at else None
-        }
 
-
-# Helper functions for creating audit logs
-def create_audit_log(
-    db,
-    user_id: Optional[int],
-    action: AuditActionType,
-    resource_type: str,
-    resource_id: str,
-    description: str,
-    ip_address: Optional[str] = None,
-    user_agent: Optional[str] = None,
-    metadata: Optional[Dict[str, Any]] = None
-) -> AuditLog:
-    """
-    Create and save a new audit log entry.
-    
-    Args:
-        db: Database session
-        user_id: ID of the user who performed the action
-        action: Type of action performed
-        resource_type: Type of resource affected
-        resource_id: ID of the resource affected
-        description: Human-readable description of the action
-        ip_address: IP address from which the action was performed
-        user_agent: User agent of the client
-        metadata: Additional metadata about the action
-        
-    Returns:
-        AuditLog: The created audit log entry
-    """
-    audit_log = AuditLog(
-        user_id=user_id,
-        action=action,
-        resource_type=resource_type,
-        resource_id=resource_id,
-        description=description,
-        ip_address=ip_address,
-        user_agent=user_agent,
-        metadata=metadata
-    )
-    
-    db.add(audit_log)
-    return audit_log 
+    class Config:
+        orm_mode = True
