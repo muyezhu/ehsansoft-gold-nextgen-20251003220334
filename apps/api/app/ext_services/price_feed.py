@@ -62,9 +62,10 @@ class PriceFeedClient(BaseServiceClient):
             failure_threshold: Number of failures before opening circuit
             recovery_timeout: Seconds to wait before attempting reset
         """
+        # API key would be sourced from settings and passed here
         # Try to get primary provider URL if not explicitly provided
         if not base_url:
-            base_url = getattr(settings, "PRIMARY_PRICE_API_URL", None)
+            base_url = getattr(settings, "PRIMARY_PRICE_API_URL", "https://api.example.com/v1/")
             
         super().__init__(
             service_name=service_name,
@@ -208,52 +209,32 @@ class PriceFeedClient(BaseServiceClient):
         Raises:
             Exception if parsing fails
         """
-        # Check if the data has the expected structure
-        if "price" in data:
-            # Simple format: {"price": 1923.45, ...}
+        # Assumed API response format:
+        # {
+        #   "symbol": "XAUUSD",
+        #   "price": 1850.50,
+        #   "timestamp": 1678886400
+        # }
+        if "price" in data and "timestamp" in data:
             price = Decimal(str(data["price"]))
+            # Derive bid/ask with a small spread if not provided
             bid = data.get("bid", price - Decimal("0.25"))
             ask = data.get("ask", price + Decimal("0.25"))
-            timestamp = data.get("timestamp", None)
+            timestamp = float(data["timestamp"])
             
-            if timestamp is None:
-                import time
-                timestamp = time.time()
-                
+            # Symbol and currency can be hardcoded for now
             return PriceData(
-                symbol="XAU",
+                symbol="XAU",  # Hardcoded
                 price=price,
-                bid=bid,
-                ask=ask,
-                timestamp=float(timestamp),
-                currency=data.get("currency", "USD")
+                bid=Decimal(str(bid)),
+                ask=Decimal(str(ask)),
+                timestamp=timestamp,
+                currency="USD"  # Hardcoded
             )
-            
-        elif "rates" in data and "XAU" in data["rates"]:
-            # Format like: {"base": "USD", "rates": {"XAU": 0.000521, ...}}
-            # This is inverted (USD per oz), so we need to invert it
-            rate = Decimal(str(data["rates"]["XAU"]))
-            if rate > 0:
-                price = Decimal("1") / rate
-                bid = price - Decimal("0.25")
-                ask = price + Decimal("0.25")
-                timestamp = data.get("timestamp", None)
-                
-                if timestamp is None:
-                    import time
-                    timestamp = time.time()
-                    
-                return PriceData(
-                    symbol="XAU",
-                    price=price,
-                    bid=bid,
-                    ask=ask,
-                    timestamp=float(timestamp),
-                    currency=data.get("base", "USD")
-                )
         
         # If we can't parse the data, raise an exception
-        raise ValueError(f"Unexpected price data format: {data}")
+        logger.error(f"Unexpected price data format: {data}")
+        raise ValueError(f"Unexpected price data format for gold: {data}")
     
     def _parse_price(self, data: Dict[str, Any], symbol: str) -> PriceData:
         """
@@ -294,6 +275,94 @@ class PriceFeedClient(BaseServiceClient):
             
         # If we can't parse the data, raise an exception
         raise ValueError(f"Unexpected price data format: {data}")
+
+    # In a production system, historical data might be cached more aggressively or stored in a time-series database.
+    async def get_gold_price_history(self, start_date: str, end_date: str, interval: str) -> List[Dict[str, Any]]:
+        """
+        Get historical gold prices for a given period and interval.
+
+        Args:
+            start_date: Start date in YYYY-MM-DD format
+            end_date: End date in YYYY-MM-DD format
+            interval: Data interval (e.g., "daily", "hourly")
+
+        Returns:
+            List of historical price data points
+
+        Raises:
+            Exception if the API call fails or data parsing fails
+        """
+        params = {
+            "start_date": start_date,
+            "end_date": end_date,
+            "interval": interval
+        }
+        circuit_name = f"{self.circuit_name}_gold_history"
+
+        response = await self.get(
+            path="history/gold",
+            params=params,
+            circuit_name=circuit_name,
+            retry_strategy=RetryStrategy.EXPONENTIAL_JITTER
+        )
+
+        if response.success and response.data:
+            try:
+                return self._parse_gold_price_history(response.data)
+            except Exception as e:
+                logger.error(f"Error parsing gold price history: {str(e)}")
+                raise  # Re-raise the exception after logging
+
+        raise Exception(f"Failed to get gold price history from {self.base_url}")
+
+    def _parse_gold_price_history(self, data: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """
+        Parse historical gold price data from API response.
+
+        Expected API response format:
+        {
+          "symbol": "XAUUSD",
+          "history": [
+            {"date": "2023-03-01", "price": 1820.30},
+            {"date": "2023-03-02", "price": 1825.10"}
+          ]
+        }
+
+        Args:
+            data: Response data from the API
+
+        Returns:
+            List of parsed historical data points [{'timestamp': ..., 'price': ...}]
+
+        Raises:
+            ValueError if parsing fails
+        """
+        if "history" not in data or not isinstance(data["history"], list):
+            logger.error(f"Unexpected historical data format: {data}")
+            raise ValueError("Invalid historical data format: 'history' field is missing or not a list.")
+
+        parsed_history = []
+        for item in data["history"]:
+            if "date" not in item or "price" not in item:
+                logger.warning(f"Skipping invalid history item: {item}")
+                continue
+
+            try:
+                # Convert date string to timestamp (seconds since epoch)
+                # Assumes date is in YYYY-MM-DD format.
+                from datetime import datetime
+                dt_obj = datetime.strptime(item["date"], "%Y-%m-%d")
+                timestamp = dt_obj.timestamp()
+
+                parsed_history.append({
+                    "timestamp": timestamp,
+                    "price": Decimal(str(item["price"]))
+                })
+            except (ValueError, TypeError) as e:
+                logger.warning(f"Error parsing history item {item}: {str(e)}")
+                continue # Skip items that can't be parsed
+
+        return parsed_history
     
     async def _get_fallback(self, method: str, path: str) -> Any:
         """

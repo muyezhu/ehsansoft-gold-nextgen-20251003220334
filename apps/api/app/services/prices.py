@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from app.core.config import settings
 from app.core.redis import get_redis_client, RedisChannel, publish_message
+from app.ext_services.price_feed import PriceFeedClient # Added import
 from app.services.auth import get_current_user, User
 from app.utils.pricing import (
     get_gold_price, get_current_prices, get_price_sources_status,
@@ -363,71 +364,63 @@ async def get_price_history(
             data=price_points
         )
     
-    # If not in cache, generate historical data
-    # In a production environment, this would fetch from a database or external API
+    # If not in cache, fetch data from the external PriceFeedClient.
+    # In a production system, this data might be further cached or stored in a time-series database.
+
+    client = PriceFeedClient()
     
-    # Generate simulated historical data
-    current_price = await get_current_price(request)
-    base_price = float(current_price.buy_price)
-    
-    # Determine number of data points based on interval
-    interval_seconds = {
-        "1m": 60,
-        "5m": 300,
-        "15m": 900,
-        "1h": 3600,
-        "4h": 14400,
-        "1d": 86400
-    }[interval]
-    
-    duration = end_time - start_time
-    num_points = min(500, int(duration / interval_seconds))
-    
-    # Generate price points
-    price_points = []
-    for i in range(num_points):
-        point_time = start_time + (i * interval_seconds)
+    # Convert timestamps to YYYY-MM-DD strings
+    try:
+        str_start_date = datetime.fromtimestamp(start_time).strftime('%Y-%m-%d')
+        str_end_date = datetime.fromtimestamp(end_time).strftime('%Y-%m-%d')
+    except ValueError as e:
+        logger.error(f"Invalid start_time or end_time for date conversion: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid start_time or end_time format."
+        )
+
+    try:
+        # Fetch historical data from PriceFeedClient
+        # The interval is passed directly; assuming it's compatible or PriceFeedClient handles mapping.
+        history_data_raw = await client.get_gold_price_history(
+            start_date=str_start_date,
+            end_date=str_end_date,
+            interval=interval
+        )
         
-        # Generate price with some random variation around a trend
-        time_factor = i / num_points
-        trend = 0.05 * time_factor  # 5% trend up over the period
-        random_factor = random.uniform(-0.01, 0.01)  # ±1% random noise
-        price_factor = 1 + trend + random_factor
+        price_points = []
+        if history_data_raw:
+            for point_data in history_data_raw:
+                # PricePoint model expects Decimal for price and volume.
+                # The external API provides price (likely as float/str) and timestamp.
+                # Volume is not provided, so set to Decimal(0).
+                price_points.append(PricePoint(
+                    timestamp=float(point_data["timestamp"]),
+                    price=Decimal(str(point_data["price"])),
+                    volume=Decimal(0) # Set default volume
+                ))
         
-        price = Decimal(str(base_price * price_factor)).quantize(Decimal('0.01'))
-        volume = Decimal(str(random.uniform(10000, 100000))).quantize(Decimal('0.01'))
+        history_response = PriceHistory(
+            interval=interval,
+            start_time=start_time,
+            end_time=end_time,
+            data=price_points
+        )
         
-        price_points.append(PricePoint(
-            timestamp=point_time,
-            price=price,
-            volume=volume
-        ))
-    
-    # Create history response
-    history = PriceHistory(
-        interval=interval,
-        start_time=start_time,
-        end_time=end_time,
-        data=price_points
-    )
-    
-    # Cache the result (this is now handled by the decorator, kept for fallback)
-    await redis_client.set(
-        cache_key,
-        json.dumps({
-            "interval": interval,
-            "start_time": start_time,
-            "end_time": end_time,
-            "data": [
-                {
-                    "timestamp": point.timestamp,
-                    "price": float(point.price),
-                    "volume": float(point.volume)
-                }
-                for point in price_points
-            ]
-        }),
-        ex=300  # Cache for 5 minutes
-    )
-    
-    return history 
+        # The @cache_endpoint decorator handles caching the PriceHistory object.
+        # If manual caching were needed, ensure it's JSON serializable, like this:
+        # serialized_data_to_cache = json.loads(history_response.json()) # Pydantic .json() method
+        # await redis_client.set(cache_key, json.dumps(serialized_data_to_cache), ex=300)
+
+        return history_response
+
+    except Exception as e:
+        logger.error(f"Error fetching gold price history from PriceFeedClient: {str(e)}")
+        # Check if it's an error from BaseServiceClient (e.g. circuit breaker open)
+        # or a specific parsing error from PriceFeedClient.
+        # For simplicity, returning 503 for any upstream failure.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Historical gold price data is currently unavailable."
+        )
