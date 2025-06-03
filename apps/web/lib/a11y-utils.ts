@@ -128,19 +128,28 @@ export function getPageStatusLabel(
  */
 export function createFocusTrap(containerId: string) {
   let activeElement: Element | null = null;
-  let firstFocusableElement: HTMLElement | null = null;
-  let lastFocusableElement: HTMLElement | null = null;
+  // firstFocusableElement and lastFocusableElement are defined locally in handleKeyDown
   
   // Find all focusable elements within the container
   const getFocusableElements = () => {
     const container = document.getElementById(containerId);
-    if (!container) return [];
+    if (!container) {
+      console.warn(`Focus trap container with ID "${containerId}" not found.`);
+      return [];
+    }
     
-    return Array.from(
+    const elements = Array.from(
       container.querySelectorAll(
         'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
       )
     ) as HTMLElement[];
+
+    // Filter out elements that are not visible
+    return elements.filter(el => {
+      const style = window.getComputedStyle(el);
+      // Check display, visibility, and also if the element has an offsetParent (common check for visibility)
+      return style.display !== 'none' && style.visibility !== 'hidden' && el.offsetParent !== null;
+    });
   };
   
   // Handle tab key to trap focus
@@ -150,8 +159,9 @@ export function createFocusTrap(containerId: string) {
     const focusableElements = getFocusableElements();
     if (focusableElements.length === 0) return;
     
-    firstFocusableElement = focusableElements[0];
-    lastFocusableElement = focusableElements[focusableElements.length - 1];
+    // Define first and last focusable elements here
+    const firstFocusableElement = focusableElements[0];
+    const lastFocusableElement = focusableElements[focusableElements.length - 1];
     
     // If shift + tab and focus is on first element, move to last element
     if (e.shiftKey && document.activeElement === firstFocusableElement) {
@@ -169,15 +179,29 @@ export function createFocusTrap(containerId: string) {
     activate: () => {
       // Store the currently focused element to restore later
       activeElement = document.activeElement;
+
+      // Check if container exists before proceeding
+      const container = document.getElementById(containerId);
+      if (!container) {
+        // getFocusableElements will also warn, but this prevents listener attachment
+        // and further processing if the container is gone from the start.
+        console.error(`Focus trap container with ID "${containerId}" not found during activation.`);
+        return;
+      }
       
       // Set up the event listener
       document.addEventListener('keydown', handleKeyDown);
       
       // Focus the first focusable element
-      const focusableElements = getFocusableElements();
-      if (focusableElements.length > 0) {
+      // Re-fetch focusableElements in case DOM changed before setTimeout fires
+      const focusableElementsOnActivation = getFocusableElements();
+      if (focusableElementsOnActivation.length > 0) {
+        const elementToFocus = focusableElementsOnActivation[0];
         setTimeout(() => {
-          focusableElements[0].focus();
+          // Ensure the element still exists and has a focus method
+          if (elementToFocus && typeof elementToFocus.focus === 'function') {
+            elementToFocus.focus();
+          }
         }, 0);
       }
     },
@@ -186,8 +210,11 @@ export function createFocusTrap(containerId: string) {
       document.removeEventListener('keydown', handleKeyDown);
       
       // Restore focus to the previously focused element
-      if (activeElement instanceof HTMLElement) {
-        activeElement.focus();
+      if (activeElement instanceof HTMLElement && typeof activeElement.focus === 'function') {
+        // Check if the activeElement is still in the DOM and focusable
+        if (document.body.contains(activeElement)) {
+          activeElement.focus();
+        }
       }
     }
   };

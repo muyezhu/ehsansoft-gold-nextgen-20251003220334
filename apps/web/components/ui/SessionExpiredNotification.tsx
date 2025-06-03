@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, LogIn } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -23,6 +23,7 @@ export default function SessionExpiredNotification({
   const router = useRouter();
   const [countdown, setCountdown] = useState(autoRedirectDelay);
   const [ariaMessage, setAriaMessage] = useState('');
+  const loginButtonRef = useRef<HTMLButtonElement>(null);
   
   // Handle the redirect to login
   const handleRedirect = () => {
@@ -66,7 +67,17 @@ export default function SessionExpiredNotification({
     
     // Clean up on unmount
     return () => clearInterval(intervalId);
-  }, [autoRedirectDelay, redirectPath, from, router, handleRedirect]);
+  }, [autoRedirectDelay, redirectPath, from, router]); // Removed handleRedirect from deps as it's defined outside and doesn't change based on these props
+
+  // Effect to focus the login button on mount
+  useEffect(() => {
+    if (loginButtonRef.current) {
+      const timer = setTimeout(() => {
+        loginButtonRef.current?.focus();
+      }, 100); // Small delay to ensure element is focusable
+      return () => clearTimeout(timer);
+    }
+  }, []);
   
   return (
     <div className="fixed inset-0 flex items-center justify-center z-50 bg-black/50 backdrop-blur-sm p-4">
@@ -92,7 +103,8 @@ export default function SessionExpiredNotification({
             )}
             
             <div className="flex justify-end gap-3">
-              <Button 
+              <Button
+                ref={loginButtonRef}
                 variant="default" 
                 onClick={handleRedirect}
                 className="flex items-center gap-2"
