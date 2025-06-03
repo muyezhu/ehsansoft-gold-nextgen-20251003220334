@@ -121,6 +121,7 @@ class Settings(BaseSettings):
     SUMSUB_APP_TOKEN: str = os.getenv("SUMSUB_APP_TOKEN", "")
     SUMSUB_SECRET_KEY: str = os.getenv("SUMSUB_SECRET_KEY", "")
     SUMSUB_WEBHOOK_SECRET: str = os.getenv("SUMSUB_WEBHOOK_SECRET", "")
+    SUMSUB_TIMEOUT: int = int(os.getenv("SUMSUB_TIMEOUT", "30")) # Added SumSub timeout
 
     # Add encryption settings
     ENCRYPTION_KEY = os.environ.get("ENCRYPTION_KEY", "default-dev-key-please-change-in-production")
@@ -156,6 +157,7 @@ class Settings(BaseSettings):
             "SUMSUB_APP_TOKEN": "",
             "SUMSUB_SECRET_KEY": "",
             "SUMSUB_WEBHOOK_SECRET": "",
+            # SUMSUB_TIMEOUT is not a secret, has a default, so not included in critical secret check.
         }
         
         errors = []
