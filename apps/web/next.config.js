@@ -1,10 +1,12 @@
 /** @type {import('next').NextConfig} */
-const withBundleAnalyzer = require('@next/bundle-analyzer')({
+import bundleAnalyzer from '@next/bundle-analyzer';
+const withBundleAnalyzer = bundleAnalyzer({
   enabled: process.env.ANALYZE === 'true',
   openAnalyzer: process.env.OPEN_ANALYZER === 'true',
 });
 
-const withPWA = require('@ducanh2912/next-pwa').default({
+import nextPwa from '@ducanh2912/next-pwa';
+const withPWA = nextPwa({
   dest: 'public',
   disable: process.env.NODE_ENV === 'development',
   register: true,
@@ -294,4 +296,4 @@ const nextConfig = {
   },
 };
 
-module.exports = withPWA(withBundleAnalyzer(nextConfig));
+export default withPWA(withBundleAnalyzer(nextConfig));
