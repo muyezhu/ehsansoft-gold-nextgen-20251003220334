@@ -69,10 +69,11 @@ export const authOptions: NextAuthOptions = {
         // Extract role from Auth0 token
         if (account?.id_token) {
           try {
-            // Get user roles from Auth0 namespace claim
+            // Get user roles and permissions from Auth0 namespace claims
             const namespace = process.env.AUTH0_NAMESPACE || "https://melligold.com";
             const auth0Roles = (user as any)[`${namespace}/roles`] || [];
-            
+            const auth0Permissions = (user as any)[`${namespace}/permissions`] || [];
+
             // Map Auth0 roles to application roles
             if (auth0Roles.includes("admin")) {
               token.role = UserRole.ADMIN;
@@ -81,16 +82,17 @@ export const authOptions: NextAuthOptions = {
             } else {
               token.role = UserRole.USER;
             }
-            
-            // Store original Auth0 roles
+
+            // Store original Auth0 claims
             token.auth0Roles = auth0Roles;
+            token.auth0Permissions = auth0Permissions;
           } catch (error) {
             console.error("Error extracting role from Auth0 token:", error);
             token.role = UserRole.USER; // Default to user role
           }
         }
       }
-      
+
       return token;
     },
     
@@ -111,7 +113,8 @@ export const authOptions: NextAuthOptions = {
         session.user.id = token.sub as string;
         session.user.role = token.role as UserRole;
         session.user.auth0Roles = token.auth0Roles as string[];
-        
+        session.user.permissions = token.auth0Permissions as string[];
+
         // Add access token for API calls if needed
         if (token.accessToken) {
           session.accessToken = token.accessToken as string;
@@ -180,6 +183,7 @@ declare module "next-auth" {
       image?: string | null;
       role?: UserRole;
       auth0Roles?: string[];
+      permissions?: string[];
       requiresTwoFactor?: boolean;
     };
     accessToken?: string;
@@ -190,6 +194,7 @@ declare module "next-auth/jwt" {
   interface JWT {
     role?: UserRole;
     auth0Roles?: string[];
+    auth0Permissions?: string[];
     accessToken?: string;
     requiresTwoFactor?: boolean;
     otpVerified?: boolean;
@@ -208,6 +213,18 @@ export function hasRole(user: Session['user'] | null | undefined, role: UserRole
 // Helper to check if user has admin role
 export function isAdmin(user: Session['user'] | null | undefined): boolean {
   return hasRole(user, UserRole.ADMIN);
+}
+
+// Helper to check if user has a specific permission
+export function hasPermission(
+  user: Session['user'] | null | undefined,
+  permission: string
+): boolean {
+  if (!user) return false;
+
+  return Array.isArray(user.permissions)
+    ? user.permissions.includes(permission)
+    : false;
 }
 
 // Helper to get user's name or email for display
