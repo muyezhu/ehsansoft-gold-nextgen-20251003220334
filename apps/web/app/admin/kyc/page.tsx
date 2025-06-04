@@ -5,6 +5,7 @@ import { useApiClient, AdminKycRequestListItem, AdminKycDetail, AdminKycUpdatePa
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import { Loader2, RefreshCw } from 'lucide-react';
+import { Pagination } from '@/packages/ui/src/pagination';
 // Import KycRequestTable and KycDetailModal (to be created)
 // For now, we'll define simplified versions or placeholders inline if complex.
 
@@ -178,6 +179,10 @@ export default function AdminKycPage() {
     }
   };
 
+  const handlePageChange = (page: number) => {
+    setPagination(prev => ({ ...prev, current_page: page }));
+  };
+
   if (isLoadingSession && !isAuthenticated) {
       return <div className="flex justify-center items-center h-screen"><Loader2 className="h-16 w-16 animate-spin text-primary" /></div>;
   }
@@ -204,25 +209,14 @@ export default function AdminKycPage() {
         onViewDetails={handleViewDetails}
       />
 
-      {/* TODO: Add Pagination Controls here based on pagination state */}
       {pagination.total_pages > 1 && (
-        <div className="flex justify-center items-center space-x-2 rtl:space-x-reverse mt-6">
-            <Button
-                onClick={() => fetchPendingRequests(pagination.current_page - 1, pagination.page_size)}
-                disabled={pagination.current_page <= 1 || isLoading}
-                variant="outline"
-            >
-                Previous
-            </Button>
-            <span>Page {pagination.current_page} of {pagination.total_pages}</span>
-            <Button
-                onClick={() => fetchPendingRequests(pagination.current_page + 1, pagination.page_size)}
-                disabled={pagination.current_page >= pagination.total_pages || isLoading}
-                variant="outline"
-            >
-                Next
-            </Button>
-        </div>
+        <Pagination
+          totalItems={pagination.total_count}
+          itemsPerPage={pagination.page_size}
+          currentPage={pagination.current_page}
+          onPageChange={handlePageChange}
+          className="mt-6"
+        />
       )}
 
       <KycDetailModal
