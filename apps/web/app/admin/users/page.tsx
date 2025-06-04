@@ -3,7 +3,6 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation'; // Import useRouter
 import Link from 'next/link';
-import AdminLayout from '../../../components/layout/AdminLayout';
 import { useToast } from '../../../components/ui/use-toast';
 import UserActions from './UserActions';
 import { Button } from '@/components/ui/button'; // Import Button
@@ -120,8 +119,7 @@ export default function UsersPage() {
   };
 
   return (
-    <AdminLayout>
-      <div className="rounded-lg bg-white p-6 shadow-md">
+    <div className="rounded-lg bg-white p-6 shadow-md">
         <h1 className="mb-6 text-2xl font-bold">User Management</h1>
         
         <div className="mb-4 flex items-center justify-between">
@@ -250,6 +248,5 @@ export default function UsersPage() {
           </div>
         </div>
       </div>
-    </AdminLayout>
   );
 }
