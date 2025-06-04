@@ -1,6 +1,10 @@
 import { createInstance } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import resourcesToBackend from 'i18next-resources-to-backend';
+import { cookies } from 'next/headers';
+import path from 'path';
+import fs from 'fs';
+import { LANGUAGE_COOKIE } from '@/middleware/i18n';
 import { format as formatDate, formatDistance, formatRelative } from 'date-fns';
 import { enUS, faIR } from 'date-fns/locale';
 import i18n from 'i18next';
@@ -176,14 +180,28 @@ export function useClientTranslation() {
     }
   }, []);
   
-  // Use a dummy implementation for server-side
+  // When invoked on the server, initialize i18next with filesystem backend
   if (!isClient) {
+    const cookieStore = cookies();
+    const cookieLocale = cookieStore.get(LANGUAGE_COOKIE)?.value as AppLocale | undefined;
+    const locale = cookieLocale && locales.includes(cookieLocale) ? cookieLocale : 'en';
+
+    const translationPath = path.join(process.cwd(), 'public', 'locales', locale, 'common.json');
+    const resources = {
+      [locale]: { translation: JSON.parse(fs.readFileSync(translationPath, 'utf8')) }
+    } as any;
+
+    const serverI18n = createInstance();
+    serverI18n.use(initReactI18next).init({
+      resources,
+      lng: locale,
+      fallbackLng: 'en',
+      interpolation: { escapeValue: false },
+    });
+
     return {
-      t: (key: string, options?: any) => key,
-      i18n: {
-        language: 'en',
-        changeLanguage: () => Promise.resolve()
-      }
+      t: (key: string, options?: any) => serverI18n.t(key, options),
+      i18n: serverI18n,
     };
   }
   
@@ -195,8 +213,10 @@ export function useClientTranslation() {
 }
 
 // Helper for server components to load translations
-export async function getServerTranslation(locale: AppLocale, namespace: string = 'common') {
-  return useTranslation(locale, namespace);
+export async function getServerTranslation(locale?: AppLocale, namespace: string = 'common') {
+  const cookieLocale = cookies().get(LANGUAGE_COOKIE)?.value as AppLocale | undefined;
+  const resolvedLocale = locale || (cookieLocale && locales.includes(cookieLocale) ? cookieLocale : 'en');
+  return useTranslation(resolvedLocale, namespace);
 }
 
 // Get locale from path or context for server components
