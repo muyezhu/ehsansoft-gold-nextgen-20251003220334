@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from 'react'; // Added useCallback
+import { useRouter } from 'next/navigation';
 import { WidgetConfig, useDashboard } from '@/lib/dashboard/dashboard-context';
 import { Settings as SettingsIcon, X as XIcon, ChevronDown as ChevronDownIcon, ChevronUp as ChevronUpIcon, LineChart as LineChartIcon, BarChart as BarChartIcon, Loader2 } from 'lucide-react'; // Added Loader2
 import { WidgetConfigModal } from './WidgetConfigModal';
@@ -371,11 +372,6 @@ function IrtWalletWidget({ widget }: { widget: WidgetConfig }) {
     </>
   );
 }
-
-function GoldWalletWidget({ widget }: { widget: WidgetConfig }) {
-  const { getWallet, isAuthenticated, isLoadingSession } = useApiClient();
-  const [xauWallet, setXauWallet] = useState<WalletItem | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
 
 function GoldWalletWidget({ widget }: { widget: WidgetConfig }) {
   const { getWallet, isAuthenticated, isLoadingSession, buyGold, sellGold } = useApiClient();
@@ -783,6 +779,7 @@ function PortfolioChartWidget({ widget }: { widget: WidgetConfig }) {
 }
 
 function QuickActionsWidget({ widget }: { widget: WidgetConfig }) {
+  const router = useRouter();
   const actions = widget.settings?.actions || ['buy', 'sell', 'deposit', 'withdraw'];
   
   const getActionLabel = (action: string) => {
@@ -796,18 +793,18 @@ function QuickActionsWidget({ widget }: { widget: WidgetConfig }) {
   };
   
   const handleAction = (action: string) => {
-    switch(action) {
+    switch (action) {
       case 'buy':
-        window.location.href = '/trading/buy';
+        router.push('/trading/buy');
         break;
       case 'sell':
-        window.location.href = '/trading/sell';
+        router.push('/trading/sell');
         break;
       case 'deposit':
-        window.location.href = '/funds/deposit';
+        router.push('/funds/deposit');
         break;
       case 'withdraw':
-        window.location.href = '/funds/withdraw';
+        router.push('/funds/withdraw');
         break;
       default:
         console.log(`Action ${action} not implemented`);
