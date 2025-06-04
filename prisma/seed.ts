@@ -65,9 +65,9 @@ async function main() {
       emailVerified: new Date(),
       is_active: true,
       twoFactorEnabled: true,
-      twoFactorSecret: 'JBSWY3DPEHPK3PXP', // Example secret - would be encrypted in production
+      twoFactorSecret: await bcrypt.hash('JBSWY3DPEHPK3PXP', 10),
       twoFactorMethod: TwoFactorMethod.APP,
-      twoFactorRecoveryCodes: ['1234-5678', '8765-4321'], // Example codes - would be hashed in production
+      twoFactorRecoveryCodes: await Promise.all(['1234-5678', '8765-4321'].map(c => bcrypt.hash(c, 10))),
       profile: {
         create: {
           fullName: 'Demo User',
