@@ -49,6 +49,15 @@ async function main() {
           })
         }
       }
+      ,notificationPreference: {
+        create: {
+          email: true,
+          push: true,
+          sms: false,
+          marketing: false,
+          security: true
+        }
+      }
     }
   });
 
@@ -90,6 +99,15 @@ async function main() {
               { id: 'orders', title: 'Recent Orders', type: 'order-list' }
             ]
           })
+        }
+      }
+      ,notificationPreference: {
+        create: {
+          email: true,
+          push: true,
+          sms: false,
+          marketing: true,
+          security: true
         }
       }
     }
