@@ -234,6 +234,8 @@ model User {
   transactions        Transaction[]
   orders              Order[]
   autoOrders          AutoOrder[]
+
+  priceAlerts        PriceAlert[]
   
   // Relation to UserProfile for PII data
   profile             UserProfile?
@@ -559,7 +561,52 @@ model AutoOrder {
   @@index([isActive])
   @@index([nextExecutionAt])
   @@map("auto_orders")
-  
+
   // Check constraint to ensure quantity is positive
   @@check(quantity > 0)
-} 
+}
+
+enum AlertCondition {
+  ABOVE
+  BELOW
+  PERCENT_CHANGE_UP
+  PERCENT_CHANGE_DOWN
+}
+
+enum AlertStatus {
+  ACTIVE
+  TRIGGERED
+  EXPIRED
+  DELETED
+}
+
+enum NotificationMethod {
+  APP
+  EMAIL
+  SMS
+  PUSH
+}
+
+model PriceAlert {
+  id                String            @id @default(cuid())
+  userId            Int
+  asset             String
+  targetPrice       Decimal           @db.Decimal(18, 8)
+  condition         AlertCondition
+  percentThreshold  Decimal?          @db.Decimal(8, 4)
+  status            AlertStatus       @default(ACTIVE)
+  notificationMethod NotificationMethod @default(APP)
+  isRepeating       Boolean           @default(false)
+  cooldownMinutes   Int               @default(1440)
+  lastTriggered     DateTime?
+  expiresAt         DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([asset])
+  @@index([status])
+  @@map("price_alerts")
+}
