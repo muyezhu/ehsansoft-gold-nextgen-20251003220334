@@ -54,6 +54,46 @@ async function main() {
 
   console.log('Created admin user:', adminUser.id);
 
+  // Seed default roles
+  const adminRole = await prisma.role.upsert({
+    where: { name: 'Admin' },
+    update: {},
+    create: {
+      name: 'Admin',
+      description: 'Administrator with full access'
+    }
+  });
+
+  await prisma.role.upsert({
+    where: { name: 'Manager' },
+    update: {},
+    create: {
+      name: 'Manager',
+      description: 'Management role with elevated permissions'
+    }
+  });
+
+  await prisma.role.upsert({
+    where: { name: 'Customer' },
+    update: {},
+    create: {
+      name: 'Customer',
+      description: 'Standard customer access'
+    }
+  });
+
+  // Assign admin user to Admin role
+  await prisma.userRole.upsert({
+    where: {
+      userId_roleId: { userId: adminUser.id, roleId: adminRole.id }
+    },
+    update: {},
+    create: {
+      userId: adminUser.id,
+      roleId: adminRole.id
+    }
+  });
+
   // Create demo user
   const demoUser = await prisma.user.upsert({
     where: { email: 'demo@example.com' },
