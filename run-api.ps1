@@ -194,4 +194,4 @@ else {
         Write-Host "Falling back to direct Invoke-Expression" -ForegroundColor Yellow
         Invoke-Expression $command
     }
-} 
+}

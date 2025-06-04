@@ -73,4 +73,4 @@ if __name__ == "__main__":
     logger.info("=== Minimal API Runner ===")
     
     exit_code = run_server()
-    sys.exit(exit_code) 
+    sys.exit(exit_code)
