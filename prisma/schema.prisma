@@ -486,6 +486,25 @@ model WalletTransaction {
   @@check(amount > 0)
 }
 
+// Balance snapshots for historical reporting (converted to TimescaleDB hypertable via migration)
+model BalanceSnapshot {
+  id         String   @id @default(cuid())
+  userId     Int
+  walletId   String
+  balance    Decimal  @db.Decimal(18, 8)
+  balanceUsd Decimal  @db.Decimal(18, 8)
+  timestamp  DateTime @default(now())
+  metadata   Json?
+
+  user   User   @relation(fields: [userId], references: [id])
+  wallet Wallet @relation(fields: [walletId], references: [id])
+
+  @@index([userId])
+  @@index([walletId])
+  @@index([timestamp])
+  @@map("balance_snapshots")
+}
+
 // Order types
 enum OrderType {
   BUY
