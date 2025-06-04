@@ -172,46 +172,42 @@ This document tracks the progress of implementing the recommendations from the `
 
 ## In Progress Tasks
 
-- 🔄 **Academy Articles:** Replacing placeholder content with real content from CMS or markdown files.
+* ✅ **Academy Articles:** Replaced placeholder content with markdown-based articles using Contentlayer.
 
-- 🔄 **Auth0 Integration:** Continuing to align all components to use the unified Auth0 approach.
+* 🔄 **Auth0 Integration:** Continuing to align all components to use the unified Auth0 approach.
 
-- 🔄 **Type Consistency:** Improving TypeScript type definitions across the codebase:
+* 🔄 **Type Consistency:** Improving TypeScript type definitions across the codebase:
+  * Updated the `ChartData` interface in `AdminAnalyticsDashboard.tsx` to use `string | number` instead of `any` for dynamic properties
+  * Improved the `ChartDataPoint` interface in `UserActivityMetrics.tsx` to use more specific types
+  * Added proper type annotations to formatter functions in chart components to eliminate implicit `any` types
+  * Enhanced the filter object type in the price alerts API (`apps/web/app/api/price-alerts/route.ts`) with a specific interface instead of using `any`
+  * Improved type safety in the AdminAnalyticsDashboard by adding explicit number types to all Tooltip formatter functions, removing the need for type assertions
+  * Enhanced error handling in `PriceAlertContext.tsx` by properly typing catch blocks with `unknown` type and adding proper type narrowing
+  * Improved error handling in `CreatePriceAlertForm.tsx` by explicitly typing the catch block with `unknown`
+  * Added explicit `unknown` type to error handling in price alerts page (`apps/web/app/trading/price-alerts/page.tsx`)
+  * Currently searching for additional opportunities to improve type definitions
 
-  - Updated the `ChartData` interface in `AdminAnalyticsDashboard.tsx` to use `string | number` instead of `any` for dynamic properties
-  - Improved the `ChartDataPoint` interface in `UserActivityMetrics.tsx` to use more specific types
-  - Added proper type annotations to formatter functions in chart components to eliminate implicit `any` types
-  - Enhanced the filter object type in the price alerts API (`apps/web/app/api/price-alerts/route.ts`) with a specific interface instead of using `any`
-  - Improved type safety in the AdminAnalyticsDashboard by adding explicit number types to all Tooltip formatter functions, removing the need for type assertions
-  - Enhanced error handling in `PriceAlertContext.tsx` by properly typing catch blocks with `unknown` type and adding proper type narrowing
-  - Improved error handling in `CreatePriceAlertForm.tsx` by explicitly typing the catch block with `unknown`
-  - Added explicit `unknown` type to error handling in price alerts page (`apps/web/app/trading/price-alerts/page.tsx`)
-  - Currently searching for additional opportunities to improve type definitions
+* 🔄 **Integration Tests (API):** Developing integration tests for critical API endpoints:
+  * Creating test suite for wallet transactions endpoints
+  * Implementing tests for authentication flows
+  * Setting up a test database environment for integration testing
 
-- 🔄 **Integration Tests (API):** Developing integration tests for critical API endpoints:
+* 🔄 **E2E Test Expansion:** Expanding end-to-end test coverage:
+  * Adding more scenarios to Playwright tests
+  * Implementing test cases for high-value transactions
+  * Creating tests for the withdrawal flow with verification
 
-  - Creating test suite for wallet transactions endpoints
-  - Implementing tests for authentication flows
-  - Setting up a test database environment for integration testing
+* 🔄 **Test Configuration Fixes:** Resolving test configuration issues:
+  * Fixing TypeScript and JSX parsing errors in test files
+  * Updating Jest configuration to properly handle TypeScript and React components
+  * Resolving syntax errors in existing test files
+  * Ensuring proper setup for mocks and testing utilities
 
-- 🔄 **E2E Test Expansion:** Expanding end-to-end test coverage:
-
-  - Adding more scenarios to Playwright tests
-  - Implementing test cases for high-value transactions
-  - Creating tests for the withdrawal flow with verification
-
-- 🔄 **Test Configuration Fixes:** Resolving test configuration issues:
-
-  - Fixing TypeScript and JSX parsing errors in test files
-  - Updating Jest configuration to properly handle TypeScript and React components
-  - Resolving syntax errors in existing test files
-  - Ensuring proper setup for mocks and testing utilities
-
-- ✅ **Parallelize Data Fetching:** Improving server-side performance:
-  - Updated server components to fetch data in parallel using `Promise.all`
-  - Implemented efficient loading patterns with concurrent queries
-  - Added React Suspense boundaries where applicable
-  - Updated API endpoints to support concurrent requests
+* 🔄 **Parallelize Data Fetching:** Improving server-side performance:
+  * Updating server components to fetch data in parallel
+  * Implementing efficient data loading patterns
+  * Using React Suspense for improved loading states
+  * Updating API endpoints to support concurrent requests
 
 ## Next Implementation Tasks
 
