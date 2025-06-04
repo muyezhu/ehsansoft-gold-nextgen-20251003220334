@@ -21,58 +21,13 @@ export async function GET(req: NextRequest) {
       );
     }
     
-    // Try to get from backend API
-    try {
-      const response = await axios.get(`${API_BASE_URL}/payment-methods`, {
-        headers: {
-          Authorization: `Bearer ${authToken}`
-        }
-      });
-      
-      return NextResponse.json(response.data);
-    } catch (error: any) {
-      // If backend API is not available or returns an error,
-      // fall back to hard-coded payment methods
-      console.warn('Error fetching payment methods from API, using fallback:', error.message);
-      
-      return NextResponse.json([
-        {
-          id: 'zarinpal',
-          name: 'زرین‌پال',
-          description: 'پرداخت امن از طریق درگاه زرین‌پال',
-          logoUrl: '/images/payment/zarinpal.svg',
-          isActive: true
-        },
-        {
-          id: 'sadad',
-          name: 'سداد (بانک ملی)',
-          description: 'پرداخت مستقیم از طریق درگاه بانک ملی',
-          logoUrl: '/images/payment/sadad.svg',
-          isActive: true
-        },
-        {
-          id: 'mellat',
-          name: 'به‌پرداخت (بانک ملت)',
-          description: 'پرداخت مستقیم از طریق درگاه بانک ملت',
-          logoUrl: '/images/payment/mellat.svg',
-          isActive: true
-        },
-        {
-          id: 'sep',
-          name: 'سپ (بانک سامان)',
-          description: 'پرداخت مستقیم از طریق درگاه بانک سامان',
-          logoUrl: '/images/payment/sep.svg',
-          isActive: true
-        },
-        {
-          id: 'idpay',
-          name: 'آیدی پی',
-          description: 'پرداخت امن از طریق درگاه آیدی پی',
-          logoUrl: '/images/payment/idpay.svg',
-          isActive: true
-        }
-      ]);
-    }
+    const response = await axios.get(`${API_BASE_URL}/payment-methods`, {
+      headers: {
+        Authorization: `Bearer ${authToken}`
+      }
+    });
+
+    return NextResponse.json(response.data);
   } catch (error: any) {
     console.error('Error in payment methods route:', error);
     

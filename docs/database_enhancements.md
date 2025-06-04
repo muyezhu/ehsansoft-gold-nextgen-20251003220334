@@ -115,6 +115,7 @@ The TimescaleDB setup is implemented in the Alembic migration `20250415_add_bala
 3. Sets up compression and retention policies
 4. Creates a continuous aggregate view for daily summaries
 5. Implements a trigger to automatically record balance changes
+6. The Prisma `BalanceSnapshot` model mirrors this table and is converted to a hypertable during migration
 
 ### Querying Time-Series Data
 

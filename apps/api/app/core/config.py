@@ -112,8 +112,8 @@ class Settings(BaseSettings):
     # Auth0 settings
     AUTH0_DOMAIN: str = Field(env="AUTH0_DOMAIN", default="melligold-dev.auth0.com")
     AUTH0_API_AUDIENCE: str = Field(env="AUTH0_API_AUDIENCE", default="https://api.melligold.com")
-    AUTH0_CLIENT_ID: str = Field(env="AUTH0_CLIENT_ID", default="YOUR_CLIENT_ID")
-    AUTH0_CLIENT_SECRET: str = Field(env="AUTH0_CLIENT_SECRET", default="YOUR_CLIENT_SECRET")
+    AUTH0_CLIENT_ID: str = Field(env="AUTH0_CLIENT_ID")
+    AUTH0_CLIENT_SECRET: str = Field(env="AUTH0_CLIENT_SECRET")
     FRONTEND_URL: str = Field(env="FRONTEND_URL", default="http://localhost:3000")
 
     # SumSub KYC integration
