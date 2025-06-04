@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { validateAdminAccess } from '@/lib/api/admin-auth';
+import prisma from '@/lib/prisma';
+import { OrderStatus } from '@prisma/client';
 
 // GET /api/admin/dashboard/stats - Retrieve admin dashboard statistics
 export async function GET() {
@@ -8,20 +10,51 @@ export async function GET() {
     const authResponse = await validateAdminAccess();
     if (authResponse) return authResponse;
     
-    // In a real application, these stats would be fetched from various services
-    // For demo purposes, we're using static data
+    const now = new Date();
+    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const last24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+
+    const [
+      totalUsers,
+      activeUsers,
+      recentRegistrations,
+      totalOrders,
+      completedOrdersToday,
+      pendingOrdersCount,
+      pendingKyc,
+      volumeLast24h,
+      averageOrderSize,
+      activeTraders
+    ] = await Promise.all([
+      prisma.user.count(),
+      prisma.user.count({ where: { is_active: true } }),
+      prisma.user.count({ where: { createdAt: { gte: last24h } } }),
+      prisma.order.count(),
+      prisma.order.count({
+        where: { status: OrderStatus.COMPLETED, createdAt: { gte: startOfDay } }
+      }),
+      prisma.order.count({ where: { status: OrderStatus.PENDING } }),
+      prisma.kYCVerification.count({ where: { status: 'PENDING' } }),
+      prisma.order.aggregate({
+        _sum: { totalAmount: true },
+        where: { status: OrderStatus.COMPLETED, createdAt: { gte: last24h } }
+      }).then(r => r._sum.totalAmount || 0),
+      prisma.order.aggregate({ _avg: { totalAmount: true } }).then(r => r._avg.totalAmount || 0),
+      prisma.order.count({ where: { createdAt: { gte: last24h } }, distinct: ['userId'] })
+    ]);
+
     const dashboardStats = {
-      totalUsers: 12843,
-      activeUsers: 3271,
-      totalOrders: 29457,
-      pendingKyc: 48,
-      revenueToday: 875432000, // in IRR
-      systemAlerts: 2,
-      recentRegistrations: 127, // last 24 hours
-      completedOrdersToday: 342,
-      pendingOrdersCount: 53,
-      activeTraders: 487, // users who traded in the last 24 hours
-      averageOrderSize: 12500000, // in IRR
+      totalUsers,
+      activeUsers,
+      totalOrders,
+      pendingKyc,
+      revenueToday: volumeLast24h,
+      systemAlerts: 0,
+      recentRegistrations,
+      completedOrdersToday,
+      pendingOrdersCount,
+      activeTraders,
+      averageOrderSize,
       systemStatus: {
         api: 'healthy',
         database: 'healthy',
