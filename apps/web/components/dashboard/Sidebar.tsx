@@ -17,7 +17,11 @@ export function Sidebar() {
     <div className="h-full bg-white border-l border-gray-200">
       <div className="flex flex-col h-full">
         <div className="flex-1 flex flex-col pt-5 pb-4 overflow-y-auto">
-          <nav className="mt-5 flex-1 px-2 space-y-1">
+          <nav
+            className="mt-5 flex-1 px-2 space-y-1"
+            role="navigation"
+            aria-label="Dashboard sidebar"
+          >
             {navigation.map((item) => {
               const isActive = pathname === item.href;
               const Icon = item.icon;
@@ -29,7 +33,8 @@ export function Sidebar() {
                     isActive
                       ? "bg-gray-100 text-gray-900"
                       : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
-                  }`}
+                  } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1`}
+                  aria-current={isActive ? 'page' : undefined}
                 >
                   <Icon
                     className={`ml-3 flex-shrink-0 h-6 w-6 ${

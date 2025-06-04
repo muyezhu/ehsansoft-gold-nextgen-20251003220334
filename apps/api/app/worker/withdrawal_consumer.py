@@ -228,67 +228,56 @@ async def initiate_bank_transfer(
     description: str,
     currency: str,
     user_name: str,
-    reference_id: str
+    reference_id: str,
 ) -> tuple[bool, Dict]:
-    """
-    Initiate a bank transfer through the banking API.
-    
-    In a production environment, this would call the actual banking API.
-    For now, it's a mock implementation that succeeds most of the time.
-    
-    Args:
-        amount: The amount to transfer
-        destination: The destination bank account
-        description: The transfer description
-        currency: The currency code
-        user_name: The user's name
-        reference_id: The reference ID for the transfer
-        
-    Returns:
-        Tuple of (success, transfer_details)
-    """
-    try:
-        logger.info(f"Initiating bank transfer: {amount} {currency} to {destination}")
-        
-        # In a real implementation, call the banking API
-        # This is a mock implementation that succeeds 95% of the time
-        
-        # Simulate a banking API call delay
-        await asyncio.sleep(2)
-        
-        # Randomly fail 5% of transfers (for testing)
-        import random
-        if random.random() < 0.05:
-            logger.warning(f"Simulated banking API failure for {reference_id}")
-            return False, {
-                "success": False,
-                "error": "Bank rejected the transfer request",
-                "error_code": "BANK_REJECTED",
-                "reference_id": reference_id
-            }
-        
-        # Return success response
-        return True, {
-            "success": True,
-            "transfer_id": f"BANK-{datetime.utcnow().strftime('%Y%m%d')}-{reference_id[:8]}",
-            "amount": str(amount),
-            "currency": currency,
-            "destination": destination,
-            "description": description,
-            "user_name": user_name,
+    """Initiate a bank transfer using the configured banking API."""
+
+    if not settings.BANK_TRANSFER_API_URL:
+        logger.error("Bank transfer service is not configured")
+        return False, {
+            "success": False,
+            "error": "Bank transfer service not configured",
             "reference_id": reference_id,
-            "timestamp": datetime.utcnow().isoformat(),
-            "estimated_completion": "1-2 business days" if currency == "IRT" else "10-30 minutes"
         }
-        
-    except Exception as e:
-        logger.error(f"Error in bank transfer API: {str(e)}")
+
+    payload = {
+        "amount": str(amount),
+        "account_number": destination,
+        "account_holder": user_name,
+        "description": description,
+        "currency": currency,
+    }
+
+    headers = {}
+    if settings.BANK_TRANSFER_API_KEY:
+        headers["Authorization"] = f"Bearer {settings.BANK_TRANSFER_API_KEY}"
+
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.post(
+                settings.BANK_TRANSFER_API_URL,
+                json=payload,
+                headers=headers,
+            )
+            response.raise_for_status()
+
+        data = response.json()
+        return True, data
+
+    except httpx.HTTPError as exc:
+        logger.error(f"Bank transfer API error: {exc}")
+        return False, {
+            "success": False,
+            "error": str(exc),
+            "reference_id": reference_id,
+        }
+    except Exception as exc:
+        logger.error(f"Unexpected error calling bank API: {exc}")
         logger.error(traceback.format_exc())
         return False, {
             "success": False,
-            "error": str(e),
-            "error_code": "API_ERROR",
-            "reference_id": reference_id
+            "error": str(exc),
+            "reference_id": reference_id,
         }
 
 async def process_queue():

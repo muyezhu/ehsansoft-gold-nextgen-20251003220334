@@ -237,12 +237,26 @@ pnpm db:studio
 
 ### Demo Credentials
 
-After seeding the database with `pnpm db:seed`, you can log into the application using the following accounts:
+To try the application locally with the seed data:
 
-- **Admin:** `admin@example.com`
-- **Demo User:** `demo@example.com`
+1. Seed the database:
 
-The default password for these accounts is `password`.
+   ```bash
+   pnpm db:seed
+   ```
+
+2. Start the development server:
+
+   ```bash
+   pnpm dev
+   ```
+
+3. Visit `http://localhost:3000` and log in using one of the accounts seeded by the script:
+
+   - **Admin:** `admin@example.com`
+   - **Demo User:** `demo@example.com`
+
+   The default password for both accounts is `password`.
 
 ### Schema Overview
 

@@ -80,7 +80,10 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="w-[280px] h-screen bg-white border-l border-gray-200 fixed right-0 top-0 pt-16 overflow-y-auto">
+    <aside
+      className="w-[280px] h-screen bg-white border-l border-gray-200 fixed right-0 top-0 pt-16 overflow-y-auto"
+      aria-label="Sidebar navigation"
+    >
       <div className="p-4">
         <ul className="space-y-1">
           {menuItems.map((item) => (

@@ -11,7 +11,7 @@ import { TransactionHistory } from "@/components/wallet/TransactionHistory";
 import { useWalletBalance } from "@/hooks/useWallet";
 import { formatMoney, formatWeight } from "@/lib/utils";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import LivePriceUpdate from "./LivePriceUpdate";
+const LivePriceUpdate = dynamic(() => import('./LivePriceUpdate'), { ssr: false });
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";

@@ -277,6 +277,84 @@ async function main() {
       rejection_reason: 'Document expired'
     }
   });
+
+  // Demo user with KYC in review
+  const kycInReviewUser = await prisma.user.create({
+    data: {
+      email: 'kyc-inreview@example.com',
+      name: 'KYC In Review',
+      username: 'kyc-inreview',
+      emailVerified: new Date(),
+      is_active: true,
+      profile: {
+        create: {
+          fullName: 'KYC In Review',
+          country: 'US',
+          isKycVerified: false,
+          kycLevel: 0
+        }
+      },
+      notificationPreference: {
+        create: {
+          email: true,
+          push: true,
+          sms: false,
+          marketing: false,
+          security: true
+        }
+      }
+    }
+  });
+
+  await prisma.kYCVerification.create({
+    data: {
+      user_id: kycInReviewUser.id,
+      status: 'IN_REVIEW',
+      document_type: 'PASSPORT',
+      document_front: '/docs/kyc-inreview/front.jpg',
+      document_back: '/docs/kyc-inreview/back.jpg',
+      selfie: '/docs/kyc-inreview/selfie.jpg'
+    }
+  });
+
+  // Demo user with no KYC submitted yet
+  const kycNotSubmittedUser = await prisma.user.create({
+    data: {
+      email: 'kyc-not-submitted@example.com',
+      name: 'KYC Not Submitted',
+      username: 'kyc-not-submitted',
+      emailVerified: new Date(),
+      is_active: true,
+      profile: {
+        create: {
+          fullName: 'KYC Not Submitted',
+          country: 'US',
+          isKycVerified: false,
+          kycLevel: 0
+        }
+      },
+      notificationPreference: {
+        create: {
+          email: true,
+          push: true,
+          sms: false,
+          marketing: false,
+          security: true
+        }
+      }
+    }
+  });
+
+  await prisma.kYCVerification.create({
+    data: {
+      user_id: kycNotSubmittedUser.id,
+      status: 'NOT_SUBMITTED',
+      document_type: 'PASSPORT',
+      document_front: '/docs/kyc-not-submitted/front.jpg',
+      document_back: '/docs/kyc-not-submitted/back.jpg',
+      selfie: '/docs/kyc-not-submitted/selfie.jpg'
+    }
+  });
   
   // Create wallets for demo user
   const goldWallet = await prisma.wallet.upsert({

@@ -5,6 +5,34 @@ import { prisma } from '@/lib/prisma';
 import { AccountDeletionStatus } from '@prisma/client';
 
 /**
+ * GET /api/user/account
+ * Retrieve the current account deletion request for the authenticated user
+ */
+export async function GET(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+
+  if (!session?.user?.id) {
+    return NextResponse.json(
+      { error: 'Authentication required' },
+      { status: 401 }
+    );
+  }
+
+  const userId = session.user.id;
+
+  const request = await prisma.accountDeletionRequest.findFirst({
+    where: { userId },
+    orderBy: { requestedAt: 'desc' },
+  });
+
+  if (!request) {
+    return NextResponse.json({ request: null });
+  }
+
+  return NextResponse.json({ request });
+}
+
+/**
  * DELETE /api/user/account
  * Request account deletion for the authenticated user
  */
@@ -38,13 +66,29 @@ export async function DELETE(req: NextRequest) {
       );
     }
     
+    // Check if a request already exists
+    const existing = await prisma.accountDeletionRequest.findFirst({
+      where: { userId, status: AccountDeletionStatus.PENDING },
+      orderBy: { requestedAt: 'desc' },
+    });
+
+    if (existing) {
+      return NextResponse.json(
+        {
+          error: 'Account deletion request already exists',
+          data: { requestId: existing.id, status: existing.status },
+        },
+        { status: 400 }
+      );
+    }
+
     // Create an account deletion request
     // In a real application, we would usually:
     // 1. Mark the account for deletion rather than immediately deleting it
     // 2. Schedule deletion for a future date (e.g., 30 days)
     // 3. Send confirmation email with option to cancel deletion
     // 4. Anonymize user data on deletion date if request wasn't canceled
-    
+
     const deletionRequest = await prisma.accountDeletionRequest.create({
       data: {
         userId,

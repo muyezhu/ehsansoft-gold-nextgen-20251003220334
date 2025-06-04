@@ -12,19 +12,26 @@ export function DashboardHeader() {
           {/* Right side - User menu & notifications */}
           <div className="flex items-center gap-4">
             {/* Notifications */}
-            <button className="p-2 text-gray-600 hover:text-gray-900 relative">
-              <Bell className="h-6 w-6" />
-              <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500"></span>
+            <button
+              className="p-2 text-gray-600 hover:text-gray-900 relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
+              aria-label="View notifications"
+            >
+              <Bell className="h-6 w-6" aria-hidden="true" />
+              <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500" aria-hidden="true"></span>
             </button>
 
             {/* User Menu */}
             <div className="relative">
-              <button className="flex items-center gap-2 text-gray-700 hover:text-gray-900">
-                <div className="h-8 w-8 rounded-full bg-gray-200 flex items-center justify-center">
+              <button
+                className="flex items-center gap-2 text-gray-700 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
+                aria-label="User menu"
+                aria-haspopup="true"
+              >
+                <div className="h-8 w-8 rounded-full bg-gray-200 flex items-center justify-center" aria-hidden="true">
                   <User className="h-5 w-5" />
                 </div>
                 <span className="hidden sm:block">کاربر گرامی</span>
-                <ChevronDown className="h-4 w-4" />
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
               </button>
 
               {/* Dropdown menu - can be implemented with state management */}
