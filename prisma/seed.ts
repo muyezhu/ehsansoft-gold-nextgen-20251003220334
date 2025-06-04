@@ -166,6 +166,23 @@ async function main() {
 
   console.log('Created wallets for demo user');
 
+  // Seed balance snapshots for the demo user
+  const now = new Date();
+  for (let i = 0; i < 5; i++) {
+    const ts = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
+    await prisma.balanceSnapshot.create({
+      data: {
+        userId: demoUser.id,
+        walletId: usdWallet.id,
+        balance: 5000 - i * 100,
+        balanceUsd: 5000 - i * 100,
+        timestamp: ts,
+        metadata: {}
+      }
+    });
+  }
+  console.log('Seeded balance snapshots for demo user');
+
   // Create some sample content
   const blogPost = await prisma.content.upsert({
     where: { slug: 'introduction-to-gold-investment' },
