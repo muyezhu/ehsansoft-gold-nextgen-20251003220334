@@ -15,6 +15,13 @@ echo -e "${CYAN}  MelliGold NextGen Database Setup  ${NC}"
 echo -e "${CYAN}====================================${NC}"
 echo ""
 
+# Required secrets can be supplied via environment variables. The placeholders
+# below are used if the variables are not set and should be replaced with real
+# values in your local environment before running this script.
+POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-CHANGE_ME_DB_PASSWORD}"
+JWT_SECRET_KEY="${JWT_SECRET_KEY:-CHANGE_ME_JWT_SECRET}"
+SECRET_KEY="${SECRET_KEY:-CHANGE_ME_SECRET_KEY}"
+
 # Check if .env file exists in apps/api directory
 ENV_PATH="apps/api/.env"
 if [ ! -f "$ENV_PATH" ]; then
@@ -32,14 +39,14 @@ ENVIRONMENT=dev
 DEBUG=true
 VERSION=0.1.0
 API_V1_STR=/api/v1
-SECRET_KEY=qwtqwubYA0pN1GMmKsFKHMw_WCbboJvdTAgM9Fq-UyM
+SECRET_KEY=${SECRET_KEY}
 
 # Server Settings
 SERVER_HOST=http://localhost:8000
 
 # Database Settings - PostgreSQL
-DATABASE_URI=postgresql+psycopg://postgres:102030@localhost:5432/gold-nextgen
-DATABASE_URL=postgresql://postgres:102030@localhost:5432/gold-nextgen?schema=public
+DATABASE_URI=postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@localhost:5432/gold-nextgen
+DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@localhost:5432/gold-nextgen?schema=public
 DB_POOL_SIZE=5
 DB_MAX_OVERFLOW=10
 DB_ECHO=false
@@ -53,7 +60,7 @@ REDIS_URL=redis://localhost
 REDIS_MAX_CONNECTIONS=10
 
 # JWT Configuration
-JWT_SECRET_KEY=09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7
+JWT_SECRET_KEY=${JWT_SECRET_KEY}
 JWT_ALGORITHM=HS256
 JWT_ACCESS_TOKEN_EXPIRE_MINUTES=30
 JWT_REFRESH_TOKEN_EXPIRE_DAYS=7
@@ -112,7 +119,9 @@ import psycopg
 
 try:
     # Connect to the default postgres database
-    conn = psycopg.connect("host=localhost port=5432 user=postgres password=102030 dbname=postgres")
+    import os
+    password = os.getenv("POSTGRES_PASSWORD", "CHANGE_ME_DB_PASSWORD")
+    conn = psycopg.connect(f"host=localhost port=5432 user=postgres password={password} dbname=postgres")
     conn.autocommit = True
     cursor = conn.cursor()
     
@@ -152,7 +161,9 @@ import psycopg
 
 try:
     # Connect to our database
-    conn = psycopg.connect("host=localhost port=5432 user=postgres password=102030 dbname=gold-nextgen")
+    import os
+    password = os.getenv("POSTGRES_PASSWORD", "CHANGE_ME_DB_PASSWORD")
+    conn = psycopg.connect(f"host=localhost port=5432 user=postgres password={password} dbname=gold-nextgen")
     conn.autocommit = True
     cursor = conn.cursor()
     
