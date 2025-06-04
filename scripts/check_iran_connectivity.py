@@ -40,14 +40,12 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# List of Iranian IPs/proxies to test from (these are examples, replace with actual proxies)
-# Note: In a real application, you would use actual Iranian proxies
-IRAN_PROXIES = [
-    {"ip": "78.109.193.10", "port": 3128, "location": "Tehran", "isp": "AsiaTech"},
-    {"ip": "185.235.40.40", "port": 3128, "location": "Shiraz", "isp": "Pars Online"},
-    {"ip": "185.51.65.50", "port": 3128, "location": "Mashhad", "isp": "Afranet"},
-    {"ip": "188.0.240.205", "port": 8080, "location": "Isfahan", "isp": "MobinNet"},
-]
+# List of Iranian proxies can be supplied via environment variable as a JSON string
+proxy_config = os.getenv("IRAN_PROXIES", "[]")
+try:
+    IRAN_PROXIES = json.loads(proxy_config)
+except json.JSONDecodeError:
+    IRAN_PROXIES = []
 
 # External service endpoints to test (these are the services our app depends on)
 EXTERNAL_SERVICES = [

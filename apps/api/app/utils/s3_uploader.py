@@ -84,45 +84,4 @@ async def upload_to_s3(
         raise Exception(f"An unexpected error occurred during S3 upload: {e}")
 
 if __name__ == '__main__':
-    # Example usage (requires AWS credentials and bucket to be configured)
-    # This is a placeholder for testing and might require async setup to run.
-    async def main():
-        try:
-            # Replace with your actual test data and credentials
-            test_content = b"Hello, S3!"
-            test_filename = "test.txt"
-            test_bucket_name = "your-s3-bucket-name" # Replace
-            test_object_key = f"test-uploads/{test_filename}"
-            # Ensure these are set in your environment or replace them directly for testing ONLY
-            # It's better to use environment variables for credentials
-            test_aws_access_key_id = "YOUR_AWS_ACCESS_KEY_ID"
-            test_aws_secret_access_key = "YOUR_AWS_SECRET_ACCESS_KEY"
-            test_aws_region = "us-east-1" # Replace with your bucket's region
-
-            # Check if credentials and bucket name are placeholders
-            if any(val.startswith("YOUR_") or val == "your-s3-bucket-name" for val in [test_bucket_name, test_aws_access_key_id, test_aws_secret_access_key]):
-                print("Placeholder values detected. Skipping S3 upload example to prevent errors.")
-                print("Please configure actual AWS credentials and bucket name to test S3 uploader.")
-                return
-
-            print(f"Attempting to upload {test_filename} to S3 bucket {test_bucket_name} in region {test_aws_region}...")
-
-            s3_url = await upload_to_s3(
-                file_content=test_content,
-                filename=test_filename,
-                bucket_name=test_bucket_name,
-                object_key=test_object_key,
-                aws_access_key_id=test_aws_access_key_id,
-                aws_secret_access_key=test_aws_secret_access_key,
-                aws_region=test_aws_region,
-            )
-            print(f"File uploaded successfully. URL: {s3_url}")
-        except Exception as e:
-            print(f"Upload failed: {e}")
-
-    # To run this example, you would typically use:
-    # import asyncio
-    # asyncio.run(main())
-    # However, running this directly might require specific AWS setup.
-    # The main guard is for illustration and direct testing if needed.
-    pass
+    print("This module is intended to be imported, not executed directly.")
