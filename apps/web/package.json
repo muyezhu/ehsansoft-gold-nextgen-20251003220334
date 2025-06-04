@@ -19,7 +19,8 @@
     "test:e2e:admin": "playwright test --grep admin",
     "analyze": "cross-env ANALYZE=true next build",
     "analyze:open": "cross-env ANALYZE=true OPEN_ANALYZER=true next build",
-    "analyze:report": "node scripts/analyze-bundle.js"
+    "analyze:report": "node scripts/analyze-bundle.js",
+    "a11y:audit": "node scripts/a11y-audit.cjs"
   },
   "dependencies": {
     "@auth0/auth0-react": "^2.3.0",

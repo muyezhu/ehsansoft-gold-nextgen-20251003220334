@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
-import type { Notification, NotificationsState, NotificationType } from '../types/notification';
+import type { Notification, NotificationsState, NotificationType } from '../types/notification-unified';
 
 // Initial state for notifications
 const initialState: NotificationsState = {

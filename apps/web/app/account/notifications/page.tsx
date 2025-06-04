@@ -31,12 +31,11 @@ import {
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { notificationService } from '@/lib/notifications/service';
-import { 
-  NotificationChannel, 
-  NotificationType, 
-  NotificationPreferences,
-  NotificationPreferenceSettings
-} from '@/lib/notifications/types';
+import {
+  NotificationChannel,
+  NotificationType,
+  NotificationPreferences
+} from '@/types/notification-unified';
 
 export default function NotificationsPage() {
   const [activeTab, setActiveTab] = useState('all');

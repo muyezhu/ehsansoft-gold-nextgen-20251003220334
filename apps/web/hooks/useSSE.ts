@@ -13,7 +13,7 @@ interface SSEOptions {
  * @param options Options for the EventSource
  * @returns An object containing the last event, connection status, and error
  */
-export function useSSE<T = any>(url: string, options: SSEOptions = {}) {
+export function useSSE<T = unknown>(url: string, options: SSEOptions = {}) {
   const [data, setData] = useState<T | null>(null);
   const [status, setStatus] = useState<'connecting' | 'open' | 'closed'>('connecting');
   const [error, setError] = useState<Event | null>(null);
@@ -65,11 +65,11 @@ export function useSSE<T = any>(url: string, options: SSEOptions = {}) {
       // Listen for message events
       eventSource.addEventListener('message', (event: MessageEvent) => {
         try {
-          const parsedData = JSON.parse(event.data);
+          const parsedData = JSON.parse(event.data) as T;
           setData(parsedData);
         } catch (e) {
           // If not JSON, use raw data
-          setData(event.data as any);
+          setData(event.data as unknown as T);
         }
       });
 
@@ -81,7 +81,7 @@ export function useSSE<T = any>(url: string, options: SSEOptions = {}) {
     } catch (err) {
       console.error('Error creating EventSource:', err);
       setStatus('closed');
-      setError(err as any);
+      setError(err as unknown as Event);
       
       // Try to reconnect if we haven't exceeded max retries
       if (retryCount < maxRetries) {

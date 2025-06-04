@@ -118,7 +118,7 @@ export function useWebSocket<T = any>(url: string, options: WebSocketOptions = {
           }
         } catch (e) {
           // If not JSON, use raw data
-          setLastMessage(event.data as any);
+          setLastMessage(event.data as unknown as T);
           
           // Call user-provided onMessage handler
           if (mergedOptions.onMessage) {
@@ -166,7 +166,7 @@ export function useWebSocket<T = any>(url: string, options: WebSocketOptions = {
     } catch (err) {
       console.error('Error creating WebSocket:', err);
       setConnectionState('closed');
-      setError(err as any);
+      setError(err as unknown as Event);
       
       // Try to reconnect if not at max reconnect attempts
       if (reconnectCount < mergedOptions.reconnectAttempts) {

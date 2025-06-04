@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { 
   Table, 
   TableBody, 
@@ -279,7 +280,7 @@ export function DocumentManagement() {
       </div>
       
       {/* Filters */}
-      <div className="flex flex-col md:flex-row gap-4">
+      <div className="flex flex-col md:flex-row gap-4 bg-muted/50 dark:bg-muted/40 p-4 rounded-md transition-colors">
         <div className="relative flex-1">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
@@ -340,18 +341,26 @@ export function DocumentManagement() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredDocuments.map((document) => (
-                  <TableRow key={document.id}>
-                    <TableCell className="font-medium">{document.documentName}</TableCell>
-                    <TableCell>{document.userName}</TableCell>
-                    <TableCell>{document.documentType}</TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <div className="flex items-center">
-                        <Calendar className="mr-2 h-4 w-4 text-muted-foreground" />
-                        {formatDate(document.submittedAt)}
-                      </div>
-                    </TableCell>
-                    <TableCell>
+                <AnimatePresence initial={false}>
+                  {filteredDocuments.map((document) => (
+                    <motion.tr
+                      key={document.id}
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.2 }}
+                      className="border-b transition-colors hover:bg-muted/50"
+                    >
+                      <TableCell className="font-medium">{document.documentName}</TableCell>
+                      <TableCell>{document.userName}</TableCell>
+                      <TableCell>{document.documentType}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <div className="flex items-center">
+                          <Calendar className="mr-2 h-4 w-4 text-muted-foreground" />
+                          {formatDate(document.submittedAt)}
+                        </div>
+                      </TableCell>
+                      <TableCell>
                       {document.status === 'pending' && (
                         <Badge variant="outline" className="bg-yellow-100 text-yellow-800 hover:bg-yellow-100">
                           <Clock className="mr-1 h-3 w-3" />
@@ -368,19 +377,20 @@ export function DocumentManagement() {
                           Rejected
                         </Badge>
                       )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleViewDocument(document)}
-                      >
-                        <Eye className="mr-1 h-4 w-4" />
-                        View
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleViewDocument(document)}
+                        >
+                          <Eye className="mr-1 h-4 w-4" />
+                          View
+                        </Button>
+                      </TableCell>
+                    </motion.tr>
+                  ))}
+                </AnimatePresence>
               )}
             </TableBody>
           </Table>

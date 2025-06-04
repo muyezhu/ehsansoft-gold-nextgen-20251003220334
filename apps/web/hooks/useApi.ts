@@ -40,7 +40,7 @@ async function fetchApi<T>(
   // Handle non-OK responses
   if (!response.ok) {
     // Try to parse error response
-    let errorData;
+  let errorData: Record<string, unknown>;
     try {
       errorData = await response.json();
     } catch (e) {
@@ -48,8 +48,9 @@ async function fetchApi<T>(
     }
     
     // Create custom error with additional properties
-    const error: Error & { status?: number; data?: any } = new Error(
-      errorData.message || `API error ${response.status}`
+    const message = (errorData as { message?: string }).message;
+    const error: Error & { status?: number; data?: Record<string, unknown> } = new Error(
+      message || `API error ${response.status}`
     );
     error.status = response.status;
     error.data = errorData;

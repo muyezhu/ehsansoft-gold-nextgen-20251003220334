@@ -109,6 +109,14 @@ export interface NotificationsByDate {
 }
 
 /**
+ * Grouped notifications used by the UI components
+ */
+export interface NotificationGroup {
+  date: string;
+  notifications: Notification[];
+}
+
+/**
  * Notification statistics
  */
 export interface NotificationStats {
