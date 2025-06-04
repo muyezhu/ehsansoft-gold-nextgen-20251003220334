@@ -1,35 +1,27 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LineChart, Line, PieChart, Pie, Cell } from 'recharts';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  PieChart,
+  Pie,
+  Cell
+} from 'recharts';
 
-// Sample data for demonstration
-const sampleTradingVolume = [
-  { name: 'Jan', volume: 1200000 },
-  { name: 'Feb', volume: 1800000 },
-  { name: 'Mar', volume: 2200000 },
-  { name: 'Apr', volume: 2800000 },
-  { name: 'May', volume: 3100000 },
-  { name: 'Jun', volume: 2600000 },
-  { name: 'Jul', volume: 3500000 },
-];
-
-const sampleUserGrowth = [
-  { name: 'Jan', users: 2400 },
-  { name: 'Feb', users: 2800 },
-  { name: 'Mar', users: 3200 },
-  { name: 'Apr', users: 4000 },
-  { name: 'May', users: 4800 },
-  { name: 'Jun', users: 5400 },
-  { name: 'Jul', users: 6200 },
-];
-
-const sampleProductDistribution = [
-  { name: 'Gold', value: 60 },
-  { name: 'Silver', value: 25 },
-  { name: 'Platinum', value: 10 },
-  { name: 'Other', value: 5 },
-];
+interface ChartDataResponse {
+  tradingVolume: { month: string; volume: number }[];
+  userGrowth: { month: string; users: number }[];
+  productDistribution: { name: string; value: number }[];
+}
 
 const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042'];
 
@@ -65,14 +57,24 @@ const StatCard = ({ title, value, change, changeType }: {
 
 export default function AdminDashboard() {
   const [isLoading, setIsLoading] = useState(true);
-  
-  // Simulate data loading
+  const [chartData, setChartData] = useState<ChartDataResponse | null>(null);
+
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsLoading(false);
-    }, 1500);
-    
-    return () => clearTimeout(timer);
+    async function loadData() {
+      setIsLoading(true);
+      try {
+        const res = await fetch('/api/admin/dashboard/chart-data');
+        if (!res.ok) throw new Error('Failed to fetch chart data');
+        const data: ChartDataResponse = await res.json();
+        setChartData(data);
+      } catch (e) {
+        console.error('Failed to load chart data', e);
+        setChartData(null);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+    loadData();
   }, []);
   
   if (isLoading) {
@@ -136,7 +138,7 @@ export default function AdminDashboard() {
           <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
-                data={sampleTradingVolume}
+                data={chartData?.tradingVolume || []}
                 margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
               >
                 <CartesianGrid strokeDasharray="3 3" />
@@ -171,7 +173,7 @@ export default function AdminDashboard() {
           <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart
-                data={sampleUserGrowth}
+                data={chartData?.userGrowth || []}
                 margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
               >
                 <CartesianGrid strokeDasharray="3 3" />
@@ -199,7 +201,7 @@ export default function AdminDashboard() {
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
-                data={sampleProductDistribution}
+                data={chartData?.productDistribution || []}
                 cx="50%"
                 cy="50%"
                 labelLine={false}
@@ -208,7 +210,7 @@ export default function AdminDashboard() {
                 dataKey="value"
                 label={({ name, percent }) => `${name}: ${(percent * 100).toFixed(0)}%`}
               >
-                {sampleProductDistribution.map((entry, index) => (
+                {(chartData?.productDistribution || []).map((entry, index) => (
                   <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                 ))}
               </Pie>

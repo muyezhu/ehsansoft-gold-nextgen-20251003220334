@@ -12,8 +12,11 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Get database connection string from environment variables or use default
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:102030@localhost:5432/gold-nextgen")
+# Get database connection string from environment variables
+DATABASE_URL = os.getenv("DATABASE_URL")
+if not DATABASE_URL:
+    logger.error("DATABASE_URL environment variable is not set")
+    sys.exit(1)
 # Remove schema parameter if it exists
 if "?schema=" in DATABASE_URL:
     DATABASE_URL = DATABASE_URL.split("?schema=")[0]
