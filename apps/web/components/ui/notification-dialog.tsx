@@ -1,9 +1,10 @@
 "use client";
 
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X, Bell, CheckCheck } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { createFocusTrap } from '../../lib/a11y-utils';
 
 interface Notification {
   id: string;
@@ -29,6 +30,19 @@ export function NotificationDialog({
   onClose,
   isOpen
 }: NotificationDialogProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const focusTrapRef = useRef<ReturnType<typeof createFocusTrap> | null>(null);
+
+  useEffect(() => {
+    if (isOpen && dialogRef.current) {
+      focusTrapRef.current = createFocusTrap('notification-dialog');
+      focusTrapRef.current.activate();
+      const first = dialogRef.current.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+      first?.focus();
+      return () => focusTrapRef.current?.deactivate();
+    }
+    return () => focusTrapRef.current?.deactivate();
+  }, [isOpen]);
   return (
     <DialogPrimitive.Root open={isOpen} onOpenChange={onClose}>
       <DialogPrimitive.Portal>
@@ -36,13 +50,18 @@ export function NotificationDialog({
           className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm transition-all duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out data-[state=open]:fade-in"
         />
         <DialogPrimitive.Content
+          id="notification-dialog"
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="notification-dialog-title"
           className="fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-lg max-h-[90vh] overflow-hidden"
         >
           <div className="flex flex-col h-full max-h-[80vh]">
             <div className="flex items-center justify-between border-b pb-4">
               <div className="flex items-center gap-2">
                 <Bell className="h-5 w-5 text-primary" />
-                <DialogPrimitive.Title className="text-lg font-semibold">
+                <DialogPrimitive.Title id="notification-dialog-title" className="text-lg font-semibold">
                   اعلان‌ها
                 </DialogPrimitive.Title>
               </div>
