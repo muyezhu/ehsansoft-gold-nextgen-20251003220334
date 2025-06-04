@@ -1,6 +1,6 @@
 import { useTransactionHistory } from '@/hooks/useWallet';
 import { Transaction } from '@/lib/api/wallet';
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { format } from 'date-fns';
 import {
   Table,
@@ -27,7 +27,7 @@ interface TransactionHistoryProps {
   className?: string;
 }
 
-export function TransactionHistory({ pageSize = 5, className }: TransactionHistoryProps) {
+export const TransactionHistory = memo(function TransactionHistory({ pageSize = 5, className }: TransactionHistoryProps) {
   const [currentPage, setCurrentPage] = useState(1);
   const { data, isLoading, isError, error, totalPages, hasNextPage, hasPreviousPage } = 
     useTransactionHistory(currentPage, pageSize);
@@ -166,4 +166,4 @@ export function TransactionHistory({ pageSize = 5, className }: TransactionHisto
       )}
     </div>
   );
-} 
+});

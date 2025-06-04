@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
+import { OptimizedImage } from '@/components/ui/optimized-image';
 import { Search, Clock, ChevronLeft, BookOpen, Video, FileText, TrendingUp, Users, Filter } from 'lucide-react';
 import { allAcademyArticles } from 'contentlayer/generated';
 
@@ -236,7 +236,7 @@ export default function AcademyPage() {
               <Link key={article.id} href={article.url || `/academy/${article.slug}`} className="group">
                 <div className="bg-white rounded-lg shadow-md overflow-hidden transition-transform group-hover:shadow-lg group-hover:-translate-y-1 duration-300">
                   <div className="relative h-48">
-                    <Image
+                    <OptimizedImage
                       src={article.coverImage}
                       alt={article.title}
                       fill
@@ -307,7 +307,7 @@ export default function AcademyPage() {
               <Link key={article.id} href={article.url || `/academy/${article.slug}`} className="group">
                 <div className="bg-white rounded-lg shadow-md overflow-hidden transition-transform group-hover:shadow-lg group-hover:-translate-y-1 duration-300">
                   <div className="relative h-48">
-                    <Image
+                    <OptimizedImage
                       src={article.coverImage}
                       alt={article.title}
                       fill

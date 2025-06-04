@@ -3,7 +3,8 @@ import { RealtimeTransactions } from '@/components/wallet/RealtimeTransactions';
 import DashboardLayout from '@/components/layouts/DashboardLayout';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/card';
-import { TransactionHistory } from '@/components/wallet/TransactionHistory';
+import dynamic from 'next/dynamic';
+const TransactionHistory = dynamic(() => import('@/components/wallet/TransactionHistory').then(m => m.TransactionHistory), { ssr: false });
 
 export const metadata: Metadata = {
   title: 'Transactions | MelliGold',
