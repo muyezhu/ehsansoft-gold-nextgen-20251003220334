@@ -58,18 +58,38 @@ const StatCard = ({ title, value, change, changeType }: {
 export default function AdminDashboard() {
   const [isLoading, setIsLoading] = useState(true);
   const [chartData, setChartData] = useState<ChartDataResponse | null>(null);
+  const [stats, setStats] = useState<any | null>(null);
+  const [activity, setActivity] = useState<any[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadData() {
       setIsLoading(true);
+      setError(null);
       try {
-        const res = await fetch('/api/admin/dashboard/chart-data');
-        if (!res.ok) throw new Error('Failed to fetch chart data');
-        const data: ChartDataResponse = await res.json();
-        setChartData(data);
-      } catch (e) {
-        console.error('Failed to load chart data', e);
+        const [chartRes, statsRes, activityRes] = await Promise.all([
+          fetch('/api/admin/dashboard/chart-data'),
+          fetch('/api/admin/dashboard/stats'),
+          fetch('/api/admin/audit-logs?limit=5')
+        ]);
+
+        if (!chartRes.ok) throw new Error('Failed to fetch chart data');
+        if (!statsRes.ok) throw new Error('Failed to fetch stats');
+        if (!activityRes.ok) throw new Error('Failed to fetch activity');
+
+        const chart: ChartDataResponse = await chartRes.json();
+        const statsData = await statsRes.json();
+        const activityData = await activityRes.json();
+
+        setChartData(chart);
+        setStats(statsData);
+        setActivity(activityData.logs || []);
+      } catch (e: any) {
+        console.error('Failed to load dashboard data', e);
+        setError(e.message);
         setChartData(null);
+        setStats(null);
+        setActivity([]);
       } finally {
         setIsLoading(false);
       }
@@ -97,6 +117,14 @@ export default function AdminDashboard() {
       </div>
     );
   }
+
+  if (error) {
+    return (
+      <div className="p-6 max-w-7xl mx-auto text-red-500">
+        {error}
+      </div>
+    );
+  }
   
   return (
     <div className="p-6 max-w-7xl mx-auto">
@@ -104,29 +132,29 @@ export default function AdminDashboard() {
       
       {/* Stats Overview */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-        <StatCard 
-          title="Total Trading Volume" 
-          value="$17,200,000" 
-          change="12.5%" 
-          changeType="positive" 
+        <StatCard
+          title="Total Trading Volume"
+          value={stats ? `${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(stats.revenueToday)}` : '--'}
+          change="-"
+          changeType="neutral"
         />
-        <StatCard 
-          title="Active Users" 
-          value="6,248" 
-          change="8.3%" 
-          changeType="positive" 
+        <StatCard
+          title="Active Users"
+          value={stats ? stats.activeUsers.toLocaleString() : '--'}
+          change="-"
+          changeType="neutral"
         />
-        <StatCard 
-          title="Avg. Transaction Size" 
-          value="$2,850" 
-          change="3.2%" 
-          changeType="positive" 
+        <StatCard
+          title="Avg. Transaction Size"
+          value={stats ? `${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(stats.averageOrderSize)}` : '--'}
+          change="-"
+          changeType="neutral"
         />
-        <StatCard 
-          title="Pending KYC" 
-          value="123" 
-          change="5.1%" 
-          changeType="negative" 
+        <StatCard
+          title="Pending KYC"
+          value={stats ? String(stats.pendingKyc) : '--'}
+          change="-"
+          changeType="neutral"
         />
       </div>
       
@@ -237,32 +265,26 @@ export default function AdminDashboard() {
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
               </tr>
             </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
-              {[
-                { id: 1, time: '2025-04-14 09:23', user: 'john.doe', activity: 'Purchase', amount: '$1,250.00', status: 'Completed' },
-                { id: 2, time: '2025-04-14 08:17', user: 'sarah.smith', activity: 'Withdrawal', amount: '$780.50', status: 'Processing' },
-                { id: 3, time: '2025-04-14 08:05', user: 'mike.johnson', activity: 'Deposit', amount: '$2,500.00', status: 'Completed' },
-                { id: 4, time: '2025-04-14 07:52', user: 'emily.wilson', activity: 'KYC Submission', amount: '-', status: 'Pending Review' },
-                { id: 5, time: '2025-04-14 07:30', user: 'david.brown', activity: 'Purchase', amount: '$875.25', status: 'Completed' },
-              ].map((activity) => (
-                <tr key={activity.id}>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{activity.time}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{activity.user}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{activity.activity}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{activity.amount}</td>
+                          <tbody className="bg-white divide-y divide-gray-200">
+              {activity.map((log) => (
+                <tr key={log.id}>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                    {new Date(log.timestamp).toLocaleString()}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                    {log.user?.email || 'System'}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{log.action}</td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{log.amount ?? '-'}</td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm">
-                    <span 
-                      className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full 
-                        ${activity.status === 'Completed' ? 'bg-green-100 text-green-800' : 
-                          activity.status === 'Processing' ? 'bg-yellow-100 text-yellow-800' : 
-                          'bg-blue-100 text-blue-800'}`}
-                    >
-                      {activity.status}
+                    <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-blue-100 text-blue-800">
+                      {log.status || 'Info'}
                     </span>
                   </td>
                 </tr>
               ))}
-            </tbody>
+              </tbody>
+
           </table>
         </div>
       </div>
