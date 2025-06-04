@@ -69,7 +69,7 @@ export default function WithdrawalHistoryPage() {
         if (filters.dateFrom) params.set('from_date', filters.dateFrom);
         if (filters.dateTo) params.set('to_date', filters.dateTo);
 
-        const response = await fetch(`/api/proxy/withdrawals?${params.toString()}`, {
+        const response = await fetch(`/api/funds/withdraw?${params.toString()}`, {
           headers: { 'Authorization': `Bearer ${token}` },
         });
 
