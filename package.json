@@ -24,7 +24,7 @@
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "a11y:audit": "node apps/web/scripts/a11y-audit.cjs",
-    "test": "pnpm -r test --if-present"
+    "test": "pnpm -r --if-present test"
   },
   "devDependencies": {
     "@playwright/test": "^1.52.0",
