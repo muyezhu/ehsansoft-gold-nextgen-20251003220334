@@ -11,6 +11,7 @@ import {
   AlertDialogTitle
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button'; // For consistent styling
+import { createFocusTrap } from '@/lib/a11y-utils';
 
 interface SessionWarningModalProps {
   isOpen: boolean;
@@ -28,6 +29,8 @@ export default function SessionWarningModal({
   const [timeLeft, setTimeLeft] = useState(warningDurationSeconds);
   const [currentDir, setCurrentDir] = useState<'rtl' | 'ltr'>('ltr');
   const [currentLang, setCurrentLang] = useState<string>('en');
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const focusTrapRef = useRef<ReturnType<typeof createFocusTrap> | null>(null);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -54,6 +57,20 @@ export default function SessionWarningModal({
     return () => clearInterval(intervalId);
   }, [isOpen, timeLeft, onLogout, warningDurationSeconds]);
 
+  // Focus management when modal opens
+  useEffect(() => {
+    if (isOpen && dialogRef.current) {
+      focusTrapRef.current = createFocusTrap('session-warning-dialog');
+      focusTrapRef.current.activate();
+      const firstButton = dialogRef.current.querySelector('button');
+      (firstButton as HTMLElement | null)?.focus();
+      return () => focusTrapRef.current?.deactivate();
+    }
+    return () => {
+      focusTrapRef.current?.deactivate();
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const title = currentLang === 'fa' ? 'هشدار پایان جلسه' : 'Session Timeout Warning';
@@ -70,7 +87,11 @@ export default function SessionWarningModal({
     // However, AlertDialog typically doesn't allow closing via Esc/outside click if controlled and no AlertDialogCancel is used.
     // We are using Buttons, so this onOpenChange might not be strictly necessary if modal is always closed via button actions.
     <AlertDialog open={isOpen} onOpenChange={(openState) => { if(!openState) onLogout(); }}>
-      <AlertDialogContent dir={currentDir}>
+      <AlertDialogContent
+        dir={currentDir}
+        id="session-warning-dialog"
+        ref={dialogRef}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>

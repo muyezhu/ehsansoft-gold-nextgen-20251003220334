@@ -23,6 +23,8 @@ export default function Navbar() {
   const userMenuButtonRef = useRef<HTMLButtonElement>(null);
   const userMenuPanelRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
+  const mobileMenuTrapRef = useRef<ReturnType<typeof createFocusTrap> | null>(null);
 
   const handleSearchClick = () => {
     if (showSearchInput && searchQuery.trim()) {
@@ -122,9 +124,34 @@ export default function Navbar() {
     }
   }, [showUserMenu]);
 
+  // Manage focus trap for mobile menu
+  useEffect(() => {
+    if (isMobileMenuOpen && mobileMenuRef.current) {
+      mobileMenuTrapRef.current = createFocusTrap('mobile-menu-panel');
+      mobileMenuTrapRef.current.activate();
+      const handleEscape = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          setIsMobileMenuOpen(false);
+        }
+      };
+      document.addEventListener('keydown', handleEscape);
+      return () => {
+        mobileMenuTrapRef.current?.deactivate();
+        document.removeEventListener('keydown', handleEscape);
+      };
+    }
+    return () => {
+      mobileMenuTrapRef.current?.deactivate();
+    };
+  }, [isMobileMenuOpen]);
+
 
   return (
-    <nav className="bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 py-3 px-6 transition-colors">
+    <nav
+      className="bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 py-3 px-6 transition-colors"
+      role="navigation"
+      aria-label="Main"
+    >
       <div className="max-w-6xl mx-auto">
         <div className="flex items-center justify-between">
           {/* Logo & Brand & Mobile Menu Toggle */}
@@ -341,7 +368,12 @@ export default function Navbar() {
 
       {/* Mobile Menu Panel */}
       {isMobileMenuOpen && (
-        <div className="md:hidden absolute top-full left-0 w-full bg-white dark:bg-gray-800 shadow-lg py-2 z-20 border-t border-gray-200 dark:border-gray-700">
+        <div
+          id="mobile-menu-panel"
+          ref={mobileMenuRef}
+          className="md:hidden absolute top-full left-0 w-full bg-white dark:bg-gray-800 shadow-lg py-2 z-20 border-t border-gray-200 dark:border-gray-700"
+          role="menu"
+        >
           <Link
             href="/dashboard"
             aria-label={t('nav.dashboard')}
