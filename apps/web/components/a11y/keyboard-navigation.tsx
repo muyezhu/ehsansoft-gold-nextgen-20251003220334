@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, createContext, useContext } from 'react';
+import { useLiveAnnouncer } from './live-announcer';
 
 interface KeyboardNavigationContextType {
   isKeyboardUser: boolean;
@@ -38,6 +39,7 @@ interface KeyboardNavigationProps {
  */
 export function KeyboardNavigation({ children }: KeyboardNavigationProps) {
   const [isKeyboardUser, setIsKeyboardUser] = useState(false);
+  const { announce } = useLiveAnnouncer();
   
   // Add keyboard navigation detection
   useEffect(() => {
@@ -51,6 +53,8 @@ export function KeyboardNavigation({ children }: KeyboardNavigationProps) {
       if (e.key === 'Tab') {
         setIsKeyboardUser(true);
         document.body.classList.add('keyboard-user');
+        document.body.setAttribute('data-keyboard-user', 'true');
+        announce?.('Keyboard navigation enabled', 'polite');
       }
     };
     
@@ -58,6 +62,8 @@ export function KeyboardNavigation({ children }: KeyboardNavigationProps) {
     const handleMouseDown = () => {
       setIsKeyboardUser(false);
       document.body.classList.remove('keyboard-user');
+      document.body.setAttribute('data-keyboard-user', 'false');
+      announce?.('Keyboard navigation disabled', 'polite');
     };
     
     // Add event listeners

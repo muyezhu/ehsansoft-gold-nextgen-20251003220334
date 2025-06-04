@@ -18,7 +18,8 @@
     "db:push": "prisma db push",
     "db:reset": "prisma migrate reset --force",
     "db:seed": "prisma db seed",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "a11y:audit": "node apps/web/scripts/a11y-audit.cjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.52.0",
