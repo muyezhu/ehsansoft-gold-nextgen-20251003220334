@@ -348,10 +348,9 @@ export default function GiftCardPage() {
                                 : "border-gray-200 hover:border-gray-300"
                             }`}
                           >
-                            <div className="relative h-36">
-                              {/* TODO: Add 'images.unsplash.com' to next.config.js image domains */}
+                          <div className="relative h-36">
                               <Image
-                                src={template.image} 
+                                src={template.image}
                                 alt={template.name}
                                 fill
                                 style={{ objectFit: 'cover' }}
@@ -498,9 +497,8 @@ export default function GiftCardPage() {
                       <div key={card.id} className="border border-gray-100 rounded-xl overflow-hidden">
                         <div className="flex flex-col md:flex-row">
                           <div className="relative md:w-1/3 h-48 md:h-auto">
-                            {/* TODO: Add 'images.unsplash.com' to next.config.js image domains */}
                             <Image
-                              src={templates.find(t => t.id === card.template_id)?.image || templates[0].image} 
+                              src={templates.find(t => t.id === card.template_id)?.image || templates[0].image}
                               alt={templates.find(t => t.id === card.template_id)?.name || 'Gift Card Design'}
                               fill
                               style={{ objectFit: 'cover' }}

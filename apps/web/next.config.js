@@ -165,6 +165,8 @@ const nextConfig = {
       'melligold.ir',
       'assets.melligold.ir',
       'melligold-storage.s3.eu-central-1.amazonaws.com',
+      'images.unsplash.com',
+      'api.qrserver.com',
     ],
     formats: ['image/avif', 'image/webp'],
     deviceSizes: [640, 750, 828, 1080, 1200, 1920, 2048, 3840],
