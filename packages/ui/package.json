@@ -16,7 +16,7 @@
     "./utils": "./src/utils.ts"
   },
   "scripts": {
-    "lint": "eslint .",
+    "lint": "pnpm exec eslint .",
     "generate:component": "turbo gen react-component"
   },
   "devDependencies": {
