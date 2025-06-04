@@ -171,6 +171,14 @@ The project now includes a fully configured Prisma ORM setup with schema definit
 2. Node.js 18 or newer
 3. pnpm package manager
 
+Before running the setup script, define the database password and JWT secret as
+environment variables:
+
+```bash
+export POSTGRES_PASSWORD=your_postgres_password
+export JWT_SECRET_KEY=your_jwt_secret
+```
+
 ### Setting up the Database
 
 **On Windows:**
