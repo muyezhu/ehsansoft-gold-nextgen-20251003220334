@@ -562,4 +562,42 @@ model AutoOrder {
   
   // Check constraint to ensure quantity is positive
   @@check(quantity > 0)
-} 
+}
+
+enum EntityType {
+  USER_DATA
+  TRANSACTION
+  KYC_DOCUMENT
+  AUDIT_LOG
+  SESSION_DATA
+  COMMUNICATION
+  ANALYTICS
+  LOG
+  BACKUP
+}
+
+enum RetentionPeriod {
+  ONE_MONTH
+  THREE_MONTHS
+  SIX_MONTHS
+  ONE_YEAR
+  TWO_YEARS
+  THREE_YEARS
+  FIVE_YEARS
+  SEVEN_YEARS
+  TEN_YEARS
+  INDEFINITE
+}
+
+model DataRetentionPolicy {
+  id               String          @id @default(cuid())
+  name             String          @unique
+  entityType       EntityType
+  retentionPeriod  RetentionPeriod
+  requiresApproval Boolean         @default(false)
+  legalBasis       String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@map("data_retention_policies")
+}
