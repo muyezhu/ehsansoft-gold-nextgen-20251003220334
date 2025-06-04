@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, memo } from 'react';
+import React, { useState, memo, useEffect } from 'react';
 import { 
   ArrowUp, ArrowDown, Wallet, Package, BarChart3, TrendingUp
 } from "lucide-react";
@@ -23,14 +23,6 @@ export interface PriceData {
   price: number;
 }
 
-// Mock price history data (will be replaced with API data later)
-const mockPriceHistory: PriceData[] = [
-  { date: "1402/01/01", price: 3650000 },
-  { date: "1402/01/02", price: 3680000 },
-  { date: "1402/01/03", price: 3720000 },
-  // ... keep other price history items
-  { date: "1402/01/30", price: 4200000 },
-];
 
 // Memoized custom tooltip for the price chart
 const CustomTooltip = memo(({ active, payload, label }: {
@@ -125,14 +117,18 @@ const BalanceSection = memo(({ isLoading, error, goldBalance, goldValue }: {
 });
 
 // Chart Section component
-const ChartSection = memo(({ 
-  timeFrame, 
-  setTimeFrame, 
-  timeFrameData 
-}: { 
-  timeFrame: "1d" | "1w" | "1m" | "3m" | "6m" | "1y", 
+const ChartSection = memo(({
+  timeFrame,
+  setTimeFrame,
+  timeFrameData,
+  loading,
+  error,
+}: {
+  timeFrame: "1d" | "1w" | "1m" | "3m" | "6m" | "1y",
   setTimeFrame: (timeframe: "1d" | "1w" | "1m" | "3m" | "6m" | "1y") => void,
-  timeFrameData: PriceData[]
+  timeFrameData: PriceData[],
+  loading: boolean,
+  error: string | null
 }) => (
   <Card>
     <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -187,22 +183,32 @@ const ChartSection = memo(({
     </CardHeader>
     <CardContent>
       <div className="h-[300px]">
-        <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={timeFrameData} margin={{ top: 5, right: 5, left: 5, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="date" />
-            <YAxis domain={['auto', 'auto']} />
-            <Tooltip content={<CustomTooltip />} />
-            <Line
-              type="monotone"
-              dataKey="price"
-              stroke="#10b981"
-              strokeWidth={2}
-              dot={false}
-              activeDot={{ r: 6 }}
-            />
-          </LineChart>
-        </ResponsiveContainer>
+        {loading ? (
+          <div className="flex items-center justify-center h-full">
+            <Skeleton className="h-8 w-8 rounded-full animate-spin" />
+          </div>
+        ) : error ? (
+          <div className="flex items-center justify-center h-full text-sm text-red-500">
+            {error}
+          </div>
+        ) : (
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={timeFrameData} margin={{ top: 5, right: 5, left: 5, bottom: 5 }}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="date" />
+              <YAxis domain={['auto', 'auto']} />
+              <Tooltip content={<CustomTooltip />} />
+              <Line
+                type="monotone"
+                dataKey="price"
+                stroke="#10b981"
+                strokeWidth={2}
+                dot={false}
+                activeDot={{ r: 6 }}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        )}
       </div>
     </CardContent>
   </Card>
@@ -213,25 +219,53 @@ export default function GoldWalletPage() {
   const { data: walletData, isLoading: isWalletLoading, error: walletError } = useWalletBalance();
   
   const [timeFrame, setTimeFrame] = useState<"1d" | "1w" | "1m" | "3m" | "6m" | "1y">("1m");
-  
-  // Get filtered price data based on time frame
-  const timeFrameData = useMemo(() => {
-    switch (timeFrame) {
-      case "1d":
-        return mockPriceHistory.slice(-1);
-      case "1w":
-        return mockPriceHistory.slice(-7);
-      case "1m":
-        return mockPriceHistory.slice(-30);
-      case "3m":
-        return mockPriceHistory.slice(-90);
-      case "6m":
-        return mockPriceHistory.slice(-180);
-      case "1y":
-        return mockPriceHistory;
-      default:
-        return mockPriceHistory;
+  const [timeFrameData, setTimeFrameData] = useState<PriceData[]>([]);
+  const [historyLoading, setHistoryLoading] = useState<boolean>(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const periodMap: Record<string, string> = {
+      "1d": "day",
+      "1w": "week",
+      "1m": "month",
+      "3m": "month",
+      "6m": "year",
+      "1y": "year",
+    };
+
+    async function fetchHistory() {
+      setHistoryLoading(true);
+      setHistoryError(null);
+      try {
+        const period = periodMap[timeFrame] || "month";
+        const res = await fetch(`/api/market/gold-price?period=${period}`);
+        if (!res.ok) {
+          throw new Error(`Failed to fetch price history: ${res.status}`);
+        }
+        const result = await res.json();
+        const data = result.data || [];
+        const formatted = data.map((item: any) => {
+          const d = new Date(item.timestamp);
+          let formattedDate: string;
+          if (timeFrame === "1d") {
+            formattedDate = new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit" }).format(d);
+          } else if (timeFrame === "1w") {
+            formattedDate = new Intl.DateTimeFormat("fa-IR", { weekday: "short" }).format(d);
+          } else {
+            formattedDate = new Intl.DateTimeFormat("fa-IR", { year: "numeric", month: "short", day: "numeric" }).format(d);
+          }
+          return { date: formattedDate, price: item.price } as PriceData;
+        });
+        setTimeFrameData(formatted);
+      } catch (err) {
+        console.error("Error loading price history:", err);
+        setHistoryError(err instanceof Error ? err.message : "Error fetching data");
+      } finally {
+        setHistoryLoading(false);
+      }
     }
+
+    fetchHistory();
   }, [timeFrame]);
 
   // Get the current gold price from the live price update (would be better passed as prop)
@@ -300,10 +334,12 @@ export default function GoldWalletPage() {
       
       <div className="mt-8 grid grid-cols-1 gap-6">
         {/* Gold price chart */}
-        <ChartSection 
-          timeFrame={timeFrame} 
-          setTimeFrame={setTimeFrame} 
-          timeFrameData={timeFrameData} 
+        <ChartSection
+          timeFrame={timeFrame}
+          setTimeFrame={setTimeFrame}
+          timeFrameData={timeFrameData}
+          loading={historyLoading}
+          error={historyError}
         />
         
         {/* Transaction history */}

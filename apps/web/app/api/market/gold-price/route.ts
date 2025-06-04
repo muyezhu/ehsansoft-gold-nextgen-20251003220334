@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     const period = searchParams.get('period') || 'day';
     
     // Call backend API for gold price data
-    const apiUrl = `${process.env.API_URL}/market/gold-price?period=${period}`;
+    const apiUrl = `${getBaseUrl()}/api/market/gold-price?period=${period}`;
     
     const response = await fetch(apiUrl, {
       headers: {
