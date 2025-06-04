@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { useSupabase } from "../../../../../../hooks/useSupabase";
+import { useAuth } from "../../../../../../hooks/useAuth";
 import { ArrowLeft, Loader2, Search, Clock, AlertCircle, Filter, Download, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import Navbar from "../../../../../../components/Navbar";
@@ -26,7 +26,7 @@ type Transaction = {
 
 export default function WithdrawalHistoryPage() {
   const router = useRouter();
-  const { supabase } = useSupabase();
+  const { getToken } = useAuth();
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   
@@ -56,44 +56,47 @@ export default function WithdrawalHistoryPage() {
       try {
         setIsLoading(true);
         
-        const { data: { session } } = await supabase.auth.getSession();
-        
-        if (!session) {
+        const token = await getToken();
+        if (!token) {
           router.push('/account/login');
           return;
         }
-        
-        // Mock data for development
-        const mockTransactions: Transaction[] = Array.from({ length: 28 }).map((_, index) => {
-          const isWithdrawal = index % 3 !== 0;
-          const amount = isWithdrawal ? Math.floor(Math.random() * 5000000) + 500000 : Math.floor(Math.random() * 10000000) + 1000000;
-          const fee = isWithdrawal ? Math.floor(amount * 0.01) : 0;
-          
-          const statuses: Array<"pending" | "completed" | "failed" | "cancelled"> = ["pending", "completed", "failed", "cancelled"];
-          const randomStatus = statuses[Math.floor(Math.random() * (index === 0 ? 1 : statuses.length))]; // Make sure first one is pending
-          
-          const daysAgo = index * 2;
-          const date = new Date();
-          date.setDate(date.getDate() - daysAgo);
-          
-          return {
-            id: `trx-${1000 + index}`,
-            amount,
-            fee,
-            net_amount: amount - fee,
-            status: randomStatus,
-            type: isWithdrawal ? "withdrawal" : "deposit",
-            payment_method: isWithdrawal ? "bank_transfer" : (index % 2 === 0 ? "online_payment" : "bank_transfer"),
-            reference_id: `REF${100000 + index}`,
-            description: isWithdrawal ? "برداشت وجه به حساب بانکی" : "واریز وجه به کیف پول",
-            created_at: date.toISOString(),
-            updated_at: date.toISOString(),
-            destination: isWithdrawal ? "IR000000000000000000000" + index : undefined
-          };
+
+        const params = new URLSearchParams();
+        params.set('page', String(currentPage));
+        params.set('page_size', String(itemsPerPage));
+        if (filters.status !== 'all') params.set('status', filters.status);
+        if (filters.dateFrom) params.set('from_date', filters.dateFrom);
+        if (filters.dateTo) params.set('to_date', filters.dateTo);
+
+        const response = await fetch(`/api/proxy/withdrawals?${params.toString()}`, {
+          headers: { 'Authorization': `Bearer ${token}` },
         });
-        
-        setTransactions(mockTransactions);
-        setTotalPages(Math.ceil(mockTransactions.length / itemsPerPage));
+
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({}));
+          throw new Error(errData.message || 'Failed to fetch withdrawals');
+        }
+
+        const data = await response.json();
+
+        const withdrawals: Transaction[] = (data.withdrawals || []).map((w: any) => ({
+          id: w.transaction_id,
+          amount: w.amount,
+          fee: w.fee,
+          net_amount: w.net_amount,
+          status: w.status,
+          type: 'withdrawal',
+          payment_method: w.bank_details?.bank_name || 'bank_transfer',
+          reference_id: w.transaction_id,
+          description: w.description || '',
+          created_at: w.created_at,
+          updated_at: w.completed_at || w.created_at,
+          destination: w.bank_details?.account_number,
+        }));
+
+        setTransactions(withdrawals);
+        setTotalPages(Math.ceil((data.total || withdrawals.length) / itemsPerPage));
       } catch (err) {
         console.error('Error loading transactions:', err);
         setError('خطا در بارگذاری تراکنش‌ها');
@@ -101,9 +104,9 @@ export default function WithdrawalHistoryPage() {
         setIsLoading(false);
       }
     }
-    
+
     loadTransactions();
-  }, [supabase, router]);
+  }, [getToken, router, currentPage, filters]);
   
   // Handle filter change
   const handleFilterChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
