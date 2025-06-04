@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
 import { TrendingUp } from 'lucide-react';
-import { 
-  ResponsiveContainer, 
-  LineChart, 
-  Line, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
-  Legend 
-} from 'recharts';
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend
+} from '@/lib/dynamic-recharts';
 import type { PriceMessage } from '@/lib/services/websocket';
 
 interface ChartData {
