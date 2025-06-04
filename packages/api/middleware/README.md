@@ -8,9 +8,10 @@ The `rate_limit.py` file provides a robust rate limiting solution based on Redis
 
 ### Features
 
-- IP-based rate limiting
-- Configurable limits per minute, hour, and day
-- Burst allowance for short traffic spikes
+- IP-based rate limiting with per-path overrides
+- Configurable default limits for minute, hour and day windows
+- Optional burst limits to handle short traffic spikes
+- Exclusion rules for specific paths
 - Header-based rate limit information (compatible with RFC standards)
 - Trusted IP configuration to bypass rate limits
 - Customizable responses for rate-limited requests
@@ -32,11 +33,9 @@ app = FastAPI()
 # Create a rate limit configuration
 rate_limit_config = RateLimitConfig(
     redis_url="redis://localhost:6379/0",
-    minute_limit=60,      # 60 requests per minute
-    hour_limit=1000,      # 1000 requests per hour
-    day_limit=10000,      # 10000 requests per day
-    burst_limit=5,        # Allow 5 burst requests
-    trusted_ips=["127.0.0.1", "10.0.0.0/8"],  # IPs that bypass rate limiting
+    default_limits=[60, 1000, 10000],  # minute, hour, day
+    burst_limits=[100, 2000, 20000],   # temporary higher limits
+    trusted_ips=["127.0.0.1", "10.0.0.0/8"],
 )
 
 # Add the middleware to your FastAPI application
@@ -69,12 +68,9 @@ python scripts/test_rate_limits.py --url http://localhost:8000/api/v1/health --r
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `redis_url` | URL for the Redis server | `"redis://localhost:6379/0"` |
-| `minute_limit` | Maximum requests per minute | `60` |
-| `hour_limit` | Maximum requests per hour | `1000` |
-| `day_limit` | Maximum requests per day | `10000` |
-| `burst_limit` | Number of burst requests allowed | `5` |
-| `trusted_ips` | List of IPs or CIDR ranges to exclude from rate limiting | `[]` |
-| `include_paths` | List of path prefixes to include in rate limiting (if empty, all paths are included) | `[]` |
-| `exclude_paths` | List of path prefixes to exclude from rate limiting | `[]` |
-| `redis_key_prefix` | Prefix for Redis keys | `"ratelimit:"` |
-| `backend_enabled` | Whether rate limiting is enabled | `True` | 
+| `default_limits` | `[minute, hour, day]` request limits | `[60, 1000, 10000]` |
+| `burst_limits` | Temporary higher limits for bursts | `[0, 0, 0]` |
+| `path_limits` | Per-path overrides for rate limits | `{}` |
+| `excluded_paths` | Paths excluded from rate limiting | `[]` |
+| `trusted_ips` | IPs or CIDR ranges that bypass rate limiting | `[]` |
+| `expiry` | Redis key expiration in seconds | `86400` |
