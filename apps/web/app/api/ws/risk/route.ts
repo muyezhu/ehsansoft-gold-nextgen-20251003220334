@@ -1,68 +1,25 @@
 import { NextRequest } from 'next/server';
 import { createSubscriber } from '@/lib/redis';
 import { getSession } from '@/lib/auth';
+import { Ratelimit } from '@upstash/ratelimit';
+import { Redis } from '@upstash/redis';
 
 // Store active connections
 const activeConnections = new Set<string>();
 
-// Mock risk alert types
-type RiskAlertType = 'large_withdrawal' | 'price_feed_gap' | 'failed_transaction' | 'suspicious_activity';
-type RiskSeverity = 'low' | 'medium' | 'high' | 'critical';
+// Rate limiter for risk WebSocket connections
+const redis = new Redis({
+  url: process.env.UPSTASH_REDIS_REST_URL || '',
+  token: process.env.UPSTASH_REDIS_REST_TOKEN || '',
+});
 
-// Mock function to simulate random risk alerts for demonstration
-function simulateRiskAlert(adminId: string) {
-  const types: RiskAlertType[] = ['large_withdrawal', 'price_feed_gap', 'failed_transaction', 'suspicious_activity'];
-  const severities: RiskSeverity[] = ['low', 'medium', 'high', 'critical'];
-  
-  const type = types[Math.floor(Math.random() * types.length)];
-  const severity = severities[Math.floor(Math.random() * severities.length)];
-  
-  let message = '';
-  let details: any = {};
-  
-  switch (type) {
-    case 'large_withdrawal':
-      const amount = Math.floor((Math.random() * 10 + 1) * 1000000000); // 1-10 billion IRT
-      message = `Large withdrawal of ${(amount / 10000).toLocaleString()} تومان detected`;
-      details = {
-        userId: `user-${Math.floor(Math.random() * 1000)}`,
-        userName: `User ${Math.floor(Math.random() * 100)}`,
-        amount,
-        currency: 'IRT',
-        transactionId: `tx-${Date.now()}`
-      };
-      break;
-    case 'price_feed_gap':
-      const duration = Math.floor(Math.random() * 300 + 60); // 1-5 minute gap
-      message = `Price feed gap detected for ${Math.floor(duration / 60)} minutes`;
-      details = { duration };
-      break;
-    case 'failed_transaction':
-      message = 'Transaction failed multiple times';
-      details = {
-        userId: `user-${Math.floor(Math.random() * 1000)}`,
-        transactionId: `tx-${Date.now()}`
-      };
-      break;
-    case 'suspicious_activity':
-      message = 'Suspicious login attempts detected';
-      details = {
-        userId: `user-${Math.floor(Math.random() * 1000)}`,
-        userName: `User ${Math.floor(Math.random() * 100)}`
-      };
-      break;
-  }
-  
-  return {
-    id: `alert-${Date.now()}`,
-    type,
-    severity,
-    timestamp: new Date().toISOString(),
-    message,
-    details,
-    status: 'new'
-  };
-}
+const wsLimiter = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(10, '1 m'),
+  analytics: true,
+  prefix: 'ratelimit:ws:risk',
+});
+
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -73,48 +30,46 @@ export async function GET(req: NextRequest) {
   }
   
   const adminId = session.user.id.toString();
-  
+
+  // Rate limit connections by user and IP
+  const ip = req.ip || req.headers.get('x-forwarded-for') || 'unknown';
+  const identifier = `${adminId}:${ip}`;
+  const limitCheck = await wsLimiter.limit(identifier);
+  if (!limitCheck.success) {
+    return new Response('Too Many Requests', { status: 429 });
+  }
+
   // Add active connection
   activeConnections.add(adminId);
-  
+
+  const subscriber = createSubscriber();
+  await subscriber.subscribe('risk_alerts');
+
   // Create stream
   const stream = new ReadableStream({
     start(controller) {
-      // Helper function to send SSE messages
       const sendMessage = (data: any) => {
         controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(data)}\n\n`));
       };
-      
-      // Send initial connection message
+
       sendMessage({
         event: 'connected',
         data: { adminId, timestamp: new Date().toISOString() }
       });
-      
-      // Send a simulated risk alert within 3 seconds of connection
-      const initialAlertTimeout = setTimeout(() => {
-        const alert = simulateRiskAlert(adminId);
-        sendMessage({
-          event: 'risk_alert',
-          data: { type: 'risk_alert', alert }
-        });
-      }, Math.random() * 2000 + 1000); // 1-3 seconds
-      
-      // Setup periodic alerts for demonstration
-      const intervalId = setInterval(() => {
-        if (Math.random() > 0.7) { // 30% chance of a new alert
-          const alert = simulateRiskAlert(adminId);
-          sendMessage({
-            event: 'risk_alert',
-            data: { type: 'risk_alert', alert }
-          });
+
+      subscriber.on('message', (channel, message) => {
+        if (channel !== 'risk_alerts') return;
+        try {
+          const alert = JSON.parse(message);
+          sendMessage({ event: 'risk_alert', data: alert });
+        } catch (err) {
+          console.error('Error parsing risk alert:', err);
         }
-      }, 20000); // every 20 seconds
-      
-      // Setup cleanup on client disconnect
+      });
+
       req.signal.addEventListener('abort', () => {
-        clearTimeout(initialAlertTimeout);
-        clearInterval(intervalId);
+        subscriber.unsubscribe();
+        subscriber.quit();
         activeConnections.delete(adminId);
         controller.close();
       });
