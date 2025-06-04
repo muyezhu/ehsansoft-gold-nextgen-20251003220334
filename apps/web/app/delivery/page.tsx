@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Navbar from "../../components/Navbar";
 import Sidebar from "../../components/Sidebar";
-import { useSupabase } from "../../hooks/useSupabase";
+
 import { 
   Package, 
   Truck, 
@@ -19,7 +19,6 @@ import {
 import Link from "next/link";
 
 export default function DeliveryTrackingPage() {
-  const { supabase } = useSupabase();
   const [loading, setLoading] = useState(true);
   const [orders, setOrders] = useState<any[]>([]);
   const [activeOrder, setActiveOrder] = useState<any>(null);
@@ -28,118 +27,33 @@ export default function DeliveryTrackingPage() {
 
   // Mock delivery statuses for demonstration
   const DELIVERY_STATUSES = {
-    PROCESSING: "processing",
-    PACKAGING: "packaging",
-    SHIPPED: "shipped",
-    DELIVERED: "delivered",
-    CANCELED: "canceled"
+    PROCESSING: "PROCESSING",
+    PACKAGING: "PACKAGING",
+    SHIPPED: "SHIPPED",
+    DELIVERED: "DELIVERED",
+    CANCELED: "CANCELED"
   };
 
   useEffect(() => {
     const fetchOrders = async () => {
       setLoading(true);
       try {
-        // In a real implementation, this would fetch from Supabase
-        // const { data, error } = await supabase
-        //   .from('orders')
-        //   .select('*')
-        //   .order('created_at', { ascending: false });
-        
-        // if (error) throw error;
-        
-        // Mock data for demonstration
-        const mockOrders = [
-          {
-            id: "ORD-12345",
-            created_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-            tracking_code: "TRK-12345",
-            gold_amount: 10.5,
-            status: DELIVERY_STATUSES.SHIPPED,
-            estimated_delivery: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
-            updates: [
-              { 
-                timestamp: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
-                status: DELIVERY_STATUSES.PROCESSING,
-                note: "سفارش شما دریافت شد و در حال پردازش است."
-              },
-              {
-                timestamp: new Date(Date.now() - 1.5 * 24 * 60 * 60 * 1000).toISOString(),
-                status: DELIVERY_STATUSES.PACKAGING,
-                note: "سفارش شما در حال بسته‌بندی است."
-              },
-              {
-                timestamp: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString(), 
-                status: DELIVERY_STATUSES.SHIPPED,
-                note: "سفارش شما ارسال شد. کد رهگیری: TRK-12345"
-              }
-            ]
-          },
-          {
-            id: "ORD-12346",
-            created_at: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
-            tracking_code: "TRK-12346",
-            gold_amount: 5.2,
-            status: DELIVERY_STATUSES.DELIVERED,
-            estimated_delivery: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-            delivery_date: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-            updates: [
-              { 
-                timestamp: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
-                status: DELIVERY_STATUSES.PROCESSING,
-                note: "سفارش شما دریافت شد و در حال پردازش است."
-              },
-              {
-                timestamp: new Date(Date.now() - 9 * 24 * 60 * 60 * 1000).toISOString(),
-                status: DELIVERY_STATUSES.PACKAGING,
-                note: "سفارش شما در حال بسته‌بندی است."
-              },
-              {
-                timestamp: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(), 
-                status: DELIVERY_STATUSES.SHIPPED,
-                note: "سفارش شما ارسال شد. کد رهگیری: TRK-12346"
-              },
-              {
-                timestamp: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(), 
-                status: DELIVERY_STATUSES.DELIVERED,
-                note: "سفارش شما با موفقیت تحویل داده شد."
-              }
-            ]
-          },
-          {
-            id: "ORD-12347",
-            created_at: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
-            tracking_code: "TRK-12347",
-            gold_amount: 2.0,
-            status: DELIVERY_STATUSES.PACKAGING,
-            estimated_delivery: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString(),
-            updates: [
-              { 
-                timestamp: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
-                status: DELIVERY_STATUSES.PROCESSING,
-                note: "سفارش شما دریافت شد و در حال پردازش است."
-              },
-              {
-                timestamp: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-                status: DELIVERY_STATUSES.PACKAGING,
-                note: "سفارش شما در حال بسته‌بندی است."
-              }
-            ]
-          }
-        ];
-        
-        setOrders(mockOrders);
-        if (mockOrders.length > 0) {
-          setActiveOrder(mockOrders[0]);
+        const res = await fetch('/api/delivery/orders');
+        if (!res.ok) throw new Error('Failed to load orders');
+        const data = await res.json();
+        setOrders(data.orders);
+        if (data.orders.length > 0) {
+          setActiveOrder(data.orders[0]);
         }
       } catch (error) {
-        console.error("Error fetching orders:", error);
+        console.error('Error fetching orders:', error);
       } finally {
         setLoading(false);
       }
     };
 
     fetchOrders();
-  }, [supabase]);
+  }, []);
 
   const handleTrackOrder = (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,8 +64,8 @@ export default function DeliveryTrackingPage() {
       return;
     }
     
-    const foundOrder = orders.find(order => 
-      order.tracking_code.toLowerCase() === trackingCode.toLowerCase() ||
+    const foundOrder = orders.find(order =>
+      order.trackingCode?.toLowerCase() === trackingCode.toLowerCase() ||
       order.id.toLowerCase() === trackingCode.toLowerCase()
     );
     
@@ -321,7 +235,7 @@ export default function DeliveryTrackingPage() {
                                 </span>
                               </div>
                               <span className="text-dark-300 text-sm">
-                                {formatDate(order.created_at)}
+                                {formatDate(order.createdAt)}
                               </span>
                             </div>
                             
@@ -329,7 +243,7 @@ export default function DeliveryTrackingPage() {
                               <div>
                                 <p className="text-sm text-dark-400">سفارش: {order.id}</p>
                                 <p className="text-sm text-dark-300">
-                                  {order.gold_amount} گرم طلا
+                                  {order.goldAmount} گرم طلا
                                 </p>
                               </div>
                               
@@ -337,7 +251,7 @@ export default function DeliveryTrackingPage() {
                                 className="bg-gray-100 p-2 rounded-lg hover:bg-gray-200 transition"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  copyTrackingCode(order.tracking_code);
+                                  copyTrackingCode(order.trackingCode ?? '');
                                 }}
                                 title="کپی کد رهگیری"
                               >
@@ -358,7 +272,7 @@ export default function DeliveryTrackingPage() {
                           <div>
                             <h2 className="font-bold text-xl text-dark-500">سفارش {activeOrder.id}</h2>
                             <p className="text-dark-300 mt-1">
-                              تاریخ سفارش: {formatDate(activeOrder.created_at)}
+                              تاریخ سفارش: {formatDate(activeOrder.createdAt)}
                             </p>
                           </div>
                           <div className="mt-4 sm:mt-0">
@@ -381,15 +295,15 @@ export default function DeliveryTrackingPage() {
                             <div className="space-y-2">
                               <div className="flex justify-between">
                                 <span className="text-dark-300">مقدار طلا:</span>
-                                <span className="text-dark-500 font-bold">{activeOrder.gold_amount} گرم</span>
+                                <span className="text-dark-500 font-bold">{activeOrder.goldAmount} گرم</span>
                               </div>
                               <div className="flex justify-between">
                                 <span className="text-dark-300">کد رهگیری:</span>
                                 <div className="flex items-center">
-                                  <span className="text-dark-500">{activeOrder.tracking_code}</span>
+                                  <span className="text-dark-500">{activeOrder.trackingCode}</span>
                                   <button 
                                     className="mr-2 text-primary"
-                                    onClick={() => copyTrackingCode(activeOrder.tracking_code)}
+                                    onClick={() => copyTrackingCode(activeOrder.trackingCode ?? '')}
                                   >
                                     <ClipboardCheck className="w-4 h-4" />
                                   </button>
@@ -405,14 +319,14 @@ export default function DeliveryTrackingPage() {
                                 <div className="flex justify-between">
                                   <span className="text-dark-300">تاریخ تحویل:</span>
                                   <span className="text-success font-bold">
-                                    {formatDate(activeOrder.delivery_date)}
+                                    {formatDate(activeOrder.deliveryDate)}
                                   </span>
                                 </div>
                               ) : (
                                 <div className="flex justify-between">
                                   <span className="text-dark-300">تاریخ تخمینی تحویل:</span>
                                   <span className="text-primary font-bold">
-                                    {formatDate(activeOrder.estimated_delivery)}
+                                    {formatDate(activeOrder.estimatedDelivery)}
                                   </span>
                                 </div>
                               )}

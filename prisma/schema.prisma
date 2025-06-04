@@ -796,3 +796,32 @@ model AccountDeletionRequest {
   @@index([status])
   @@map("account_deletion_requests")
 }
+
+enum DeliveryStatus {
+  PROCESSING
+  PACKAGING
+  SHIPPED
+  DELIVERED
+  CANCELED
+}
+
+model DeliveryOrder {
+  id                String         @id @default(cuid())
+  userId            Int
+  orderId           String?
+  trackingCode      String?        @unique
+  goldAmount        Decimal        @db.Decimal(18, 8)
+  status            DeliveryStatus @default(PROCESSING)
+  estimatedDelivery DateTime?
+  deliveryDate      DateTime?
+  updates           Json?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order Order? @relation(fields: [orderId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@map("delivery_orders")
+}
