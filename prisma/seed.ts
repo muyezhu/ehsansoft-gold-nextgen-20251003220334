@@ -1,4 +1,10 @@
-import { PrismaClient, CurrencyType, TwoFactorMethod } from '@prisma/client';
+import {
+  PrismaClient,
+  CurrencyType,
+  TwoFactorMethod,
+  EntityType,
+  RetentionPeriod
+} from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 
@@ -310,6 +316,20 @@ As part of a diversified portfolio, gold can provide stability and act as insura
   });
 
   console.log('Created sample audit logs');
+
+  await prisma.dataRetentionPolicy.upsert({
+    where: { name: 'Transaction Records' },
+    update: {},
+    create: {
+      name: 'Transaction Records',
+      entityType: EntityType.TRANSACTION,
+      retentionPeriod: RetentionPeriod.SEVEN_YEARS,
+      requiresApproval: false,
+      legalBasis: 'Financial regulations'
+    }
+  });
+
+  console.log('Created data retention policy');
 
   console.log('Database seeding complete');
 }
