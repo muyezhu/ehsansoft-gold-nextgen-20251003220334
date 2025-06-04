@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import Navbar from "../../../components/Navbar";
 import Sidebar from "../../../components/Sidebar";
 import { CreditCard, CheckCircle, AlertCircle, Loader2, ArrowDown, Filter, ChevronDown, Search } from "lucide-react";
-import { useSupabase } from "../../../hooks/useSupabase";
+import { useApiClient } from "../../../hooks/useApiClient";
 
 // Example notification interface - adjust based on actual implementation
 type Notification = {
@@ -44,7 +44,7 @@ type PaymentMethod = {
 };
 
 export default function DepositPage() {
-  const { supabase } = useSupabase();
+  const { getTransactions, depositCash } = useApiClient();
   const { addNotification } = useNotifications();
   const [amount, setAmount] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -92,124 +92,54 @@ export default function DepositPage() {
   useEffect(() => {
     async function fetchTransactions() {
       setIsLoadingTransactions(true);
-      
       try {
-        // In a real implementation, fetch from Supabase
-        // const { data, error } = await supabase
-        //   .from('transactions')
-        //   .select('*')
-        //   .eq('type', 'deposit')
-        //   .order('created_at', { ascending: false })
-        //   .limit(10);
-        
-        // Mock data
-        const mockTransactions: Transaction[] = [
-          {
-            id: "tx1",
-            amount: 5000000,
-            created_at: "2024-04-13T10:15:30Z",
-            status: "completed",
-            payment_method: "zarinpal",
-            description: "افزایش موجودی کیف پول",
-            tracking_code: "ZP123456789"
-          },
-          {
-            id: "tx2",
-            amount: 2000000,
-            created_at: "2024-04-10T14:22:45Z",
-            status: "completed",
-            payment_method: "mellat",
-            description: "افزایش موجودی کیف پول",
-            tracking_code: "BEH987654321"
-          },
-          {
-            id: "tx3",
-            amount: 1000000,
-            created_at: "2024-04-05T09:30:15Z",
-            status: "completed",
-            payment_method: "zarinpal",
-            description: "افزایش موجودی کیف پول",
-            tracking_code: "ZP567891234"
-          },
-          {
-            id: "tx4",
-            amount: 3000000,
-            created_at: "2024-03-28T16:45:22Z",
-            status: "completed",
-            payment_method: "idpay",
-            description: "افزایش موجودی کیف پول",
-            tracking_code: "IDP543216789"
-          },
-          {
-            id: "tx5",
-            amount: 500000,
-            created_at: "2024-03-20T11:10:05Z",
-            status: "failed",
-            payment_method: "sep",
-            description: "افزایش موجودی کیف پول"
-          }
-        ];
-        
-        setTransactions(mockTransactions);
+        const data = await getTransactions({ type: 'deposit', limit: 10 });
+        if (data) setTransactions(data);
       } catch (err) {
-        console.error("Error fetching transactions:", err);
+        console.error('Error fetching transactions:', err);
       } finally {
         setIsLoadingTransactions(false);
       }
     }
-    
+
     fetchTransactions();
-  }, []);
+  }, [getTransactions]);
   
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setIsSubmitting(true);
-    
+
     try {
       // Get selected payment method
       const paymentMethod = paymentMethods.find(p => p.id === selectedPaymentMethod);
-      
-      // In a real implementation, redirect to a payment gateway
       addNotification({
         type: 'info',
         title: 'هدایت به درگاه پرداخت',
         message: `در حال اتصال به درگاه پرداخت ${paymentMethod?.name}...`,
         duration: 5000
       });
-      
-      // Simulate successful transaction
-      setTimeout(() => {
-        // Generate tracking code
-        const trackingCode = paymentMethod?.id.toUpperCase() + Math.floor(Math.random() * 1000000).toString().padStart(9, '0');
-        
-        // Add new transaction to list
-        const newTransaction: Transaction = {
-          id: "tx" + Date.now().toString(),
-          amount: parseInt(amount.replace(/,/g, '')),
-          created_at: new Date().toISOString(),
-          status: "completed",
-          payment_method: selectedPaymentMethod,
-          description: "افزایش موجودی کیف پول",
-          tracking_code: trackingCode
-        };
-        
-        setTransactions([newTransaction, ...transactions]);
-        
+
+      const amountNumber = parseInt(amount.replace(/,/g, ''));
+      const result = await depositCash(amountNumber, undefined);
+
+      if (result && result.payment_url) {
+        window.location.href = result.payment_url;
+      } else {
         addNotification({
-          type: 'success',
-          title: 'پرداخت موفق',
-          message: 'مبلغ مورد نظر با موفقیت به کیف پول شما افزوده شد.',
-          duration: 5000
+          type: 'error',
+          title: 'خطا',
+          message: result?.message || 'خطا در ثبت درخواست افزایش موجودی',
+          duration: 8000
         });
-        
-        setIsSubmitting(false);
-        setAmount("");
-      }, 2000);
+      }
+
+      setIsSubmitting(false);
+      setAmount('');
     } catch (err: any) {
       console.error('Error in handleSubmit:', err);
       setError(err.message || 'خطا در ثبت درخواست افزایش موجودی');
-      
+
       addNotification({
         type: 'error',
         title: 'خطا',

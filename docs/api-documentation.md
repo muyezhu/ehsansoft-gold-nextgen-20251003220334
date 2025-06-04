@@ -541,6 +541,42 @@ Streams real-time notifications. Requires authentication cookie.
 }
 ```
 
+### System Health
+
+#### Get System Health
+
+```
+GET /health
+```
+
+Returns the status of core services.
+
+**Response**:
+```json
+{
+  "status": "healthy",
+  "version": "1.0.0",
+  "timestamp": 1700000000,
+  "environment": "production",
+  "components": {
+    "database": {"status": "healthy"},
+    "redis": {"status": "healthy"},
+    "external_services": {
+      "status": "healthy",
+      "services": {
+        "price_api": {"status": "healthy", "latency_ms": 12.5},
+        "sumsub_kyc": {"status": "healthy", "latency_ms": 10.2},
+        "email_service": {
+          "status": "healthy",
+          "latency_ms": 5.1,
+          "enabled": true
+        }
+      }
+    }
+  }
+}
+```
+
 ## Error Handling
 
 All API endpoints return standard HTTP status codes. Error responses follow this format:

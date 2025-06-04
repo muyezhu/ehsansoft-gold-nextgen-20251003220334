@@ -139,23 +139,44 @@ export default function Navbar() {
                 {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
               </button>
             </div>
-            <Link href="/" className="flex items-center focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"> {/* Added focus to Link wrapper */}
+            <Link
+              href="/"
+              aria-label={t('nav.home')}
+              className="flex items-center focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
+            >
               <span className="text-primary font-bold text-2xl ml-2">{t('app.name')}</span>
             </Link>
           </div>
 
           {/* Desktop Navigation Links */}
           <div className="hidden md:flex items-center space-x-6 space-x-reverse">
-            <Link href="/dashboard" className="text-gray-700 hover:text-primary">
+            <Link
+              href="/dashboard"
+              aria-label={t('nav.dashboard')}
+              aria-current={pathname === '/dashboard' ? 'page' : undefined}
+              className="text-gray-700 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
+            >
               {t('nav.dashboard')}
             </Link>
-            <Link href="/fast-buy" className="text-gray-700 hover:text-primary">
-              {t('trading.buy')} {/* Assuming "Fast Buy" is a form of buying */}
+            <Link
+              href="/fast-buy"
+              aria-label={t('trading.buy')}
+              className="text-gray-700 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
+            >
+              {t('trading.buy')}
             </Link>
-            <Link href="/trading" className="text-gray-700 hover:text-primary">
+            <Link
+              href="/trading"
+              aria-label={t('nav.trading')}
+              className="text-gray-700 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
+            >
               {t('nav.trading')}
             </Link>
-            <Link href="/wallet/gold" className="text-gray-700 hover:text-primary">
+            <Link
+              href="/wallet/gold"
+              aria-label={t('nav.wallet')}
+              className="text-gray-700 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
+            >
               {t('nav.wallet')}
             </Link>
           </div>
@@ -195,7 +216,6 @@ export default function Navbar() {
                       onClick={handleClearSearch}
                       className="absolute left-8 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 focus-visible:ring-1 focus-visible:ring-primary rounded-sm"
                       aria-label={t('common.clearSearch')}
-                      className="absolute left-8 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
                     >
                       <X className="w-4 h-4" aria-hidden="true" />
                     </button>
@@ -204,18 +224,14 @@ export default function Navbar() {
                     onClick={handleSearchClick}
                     className="absolute left-2 top-1/2 transform -translate-y-1/2 text-primary focus-visible:ring-1 focus-visible:ring-primary rounded-sm"
                     aria-label={t('common.submitSearch')}
-                    className="absolute left-2 top-1/2 transform -translate-y-1/2 text-primary"
                   >
                     <Search className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </div>
               ) : (
-                <button 
-                  onClick={() => setShowSearchInput(true)}
-                  className="p-2 text-gray-600 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
                 <button
                   onClick={handleSearchClick}
-                  className="p-2 text-gray-600 hover:text-primary focus:outline-none"
+                  className="p-2 text-gray-600 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
                   aria-label={t('common.search')}
                 >
                   <Search className="w-5 h-5" aria-hidden="true" />
@@ -277,7 +293,6 @@ export default function Navbar() {
                 id="user-menu-button"
                 onClick={() => setShowUserMenu(!showUserMenu)}
                 className="flex items-center space-x-2 space-x-reverse focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md p-1"
-                className="flex items-center space-x-2 space-x-reverse focus:outline-none"
                 aria-label={t('user.userMenu')}
                 aria-expanded={showUserMenu}
                 aria-controls="user-menu-panel"
@@ -310,9 +325,10 @@ export default function Navbar() {
                     {t('nav.help')}
                   </Link>
                   <hr className="my-1 border-gray-200" />
-                  <button className="w-full text-right px-4 py-2 text-sm text-red-600 hover:bg-gray-100 flex items-center focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-red-500 rounded-md">
-                    <LogOut className="w-4 h-4 ml-2" />
-                  <button role="menuitem" className="w-full text-right px-4 py-2 text-sm text-red-600 hover:bg-gray-100 flex items-center">
+                  <button
+                    role="menuitem"
+                    className="w-full text-right px-4 py-2 text-sm text-red-600 hover:bg-gray-100 flex items-center focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-red-500 rounded-md"
+                  >
                     <LogOut className="w-4 h-4 ml-2" aria-hidden="true" />
                     {t('nav.logout')}
                   </button>
@@ -328,28 +344,32 @@ export default function Navbar() {
         <div className="md:hidden absolute top-full left-0 w-full bg-white dark:bg-gray-800 shadow-lg py-2 z-20 border-t border-gray-200 dark:border-gray-700">
           <Link
             href="/dashboard"
-            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary"
+            aria-label={t('nav.dashboard')}
+            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
             onClick={() => setIsMobileMenuOpen(false)}
           >
             {t('nav.dashboard')}
           </Link>
           <Link
             href="/fast-buy"
-            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary"
+            aria-label={t('trading.buy')}
+            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
             onClick={() => setIsMobileMenuOpen(false)}
           >
             {t('trading.buy')}
           </Link>
           <Link
             href="/trading"
-            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary"
+            aria-label={t('nav.trading')}
+            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
             onClick={() => setIsMobileMenuOpen(false)}
           >
             {t('nav.trading')}
           </Link>
           <Link
             href="/wallet/gold"
-            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary"
+            aria-label={t('nav.wallet')}
+            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
             onClick={() => setIsMobileMenuOpen(false)}
           >
             {t('nav.wallet')}

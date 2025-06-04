@@ -327,7 +327,6 @@ export default function MediaPage() {
                   >
                     {item.imageUrl && (
                       <div className="relative h-48 md:h-64 overflow-hidden"> {/* Added relative */}
-                        {/* TODO: Add 'images.unsplash.com' to next.config.js image domains */}
                         <Image
                           src={item.imageUrl}
                           alt={item.title}

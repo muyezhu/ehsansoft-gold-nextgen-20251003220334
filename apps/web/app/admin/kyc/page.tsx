@@ -82,6 +82,7 @@ const KycDetailModal: React.FC<{
 };
 
 
+
 export default function AdminKycPage() {
   const {
     getAdminPendingKycRequests,

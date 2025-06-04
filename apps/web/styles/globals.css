@@ -141,6 +141,12 @@
     outline-offset: 2px;
     box-shadow: 0 0 0 4px rgba(230, 157, 0, 0.1);
   }
+
+  a:focus-visible,
+  button:focus-visible {
+    outline: 2px solid hsl(var(--primary));
+    outline-offset: 2px;
+  }
   
   /* Remove default focus style for mouse users */
   *:focus:not(:focus-visible) {

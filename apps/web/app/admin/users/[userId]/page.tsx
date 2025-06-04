@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import AdminLayout from '../../../../components/layout/AdminLayout';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import Link from 'next/link';
@@ -27,7 +26,6 @@ interface User {
 
 import { useParams } from 'next/navigation';
 import { apiEndpoints, ApiError, handleApiError } from '@/lib/api';
-import AdminLayout from '../../../../components/layout/AdminLayout'; // Adjusted path
 // Assuming a toast hook is available, similar to other admin pages
 // import { useToast } from '@/components/ui/use-toast'; // Placeholder, might need adjustment
 
@@ -97,9 +95,7 @@ export default function UserDetailPage() {
   };
 
   if (isLoading) {
-    return (
-      <AdminLayout>
-        <div className="flex h-full items-center justify-center">
+    return (        <div className="flex h-full items-center justify-center">
           
   const userId = params.userId as string;
 
@@ -159,32 +155,24 @@ export default function UserDetailPage() {
   };
 
   if (!userId) {
-    return (
-      <AdminLayout>
-        <div className="p-6">
+    return (        <div className="p-6">
           <h1 className="text-2xl font-semibold mb-4">User Details</h1>
           <p>User ID is missing.</p>
         </div>
-      </AdminLayout>
-    );
+          );
   }
 
   if (isLoading) {
-    return (
-      <AdminLayout>
-        <div className="p-6">
+    return (        <div className="p-6">
           <h1 className="text-2xl font-semibold mb-4">User Details</h1>
  main
           <p>Loading user details...</p>
         </div>
-      </AdminLayout>
-    );
+          );
   }
 
   if (error) {
-    return (
-      <AdminLayout>
-        <div className="rounded-lg bg-white p-6 shadow-md">
+    return (        <div className="rounded-lg bg-white p-6 shadow-md">
           <div className="mb-4 flex items-center justify-between">
             <h1 className="text-2xl font-bold text-red-600">Error</h1>
             <Link href="/admin/users">
@@ -198,14 +186,11 @@ export default function UserDetailPage() {
           <p className="text-red-500">Error: {error}</p>
  main
         </div>
-      </AdminLayout>
-    );
+          );
   }
 
   if (!user) {
-    return (
-      <AdminLayout>
-        <div className="rounded-lg bg-white p-6 shadow-md">
+    return (        <div className="rounded-lg bg-white p-6 shadow-md">
            <div className="mb-4 flex items-center justify-between">
             <h1 className="text-2xl font-bold">User Not Found</h1>
             <Link href="/admin/users">
@@ -219,8 +204,7 @@ export default function UserDetailPage() {
           <p>User not found.</p>
  main
         </div>
-      </AdminLayout>
-    );
+          );
   }
 
   // Helper to display data or a placeholder
@@ -258,9 +242,7 @@ export default function UserDetailPage() {
   };
 
 
-  return (
-    <AdminLayout>
-      <div className="rounded-lg bg-white p-6 shadow-md">
+  return (      <div className="rounded-lg bg-white p-6 shadow-md">
         <div className="mb-6 flex items-center justify-between">
           <h1 className="text-3xl font-bold">
             User Profile: {displayField(user.firstName && user.lastName ? `${user.firstName} ${user.lastName}` : user.name)}
@@ -320,9 +302,7 @@ export default function UserDetailPage() {
             </Button>
           </div>
 
-  return (
-    <AdminLayout>
-      <div className="p-6">
+  return (      <div className="p-6">
         <h1 className="text-2xl font-semibold mb-6">User Details</h1>
 
         <div className="space-y-4">
@@ -373,6 +353,5 @@ export default function UserDetailPage() {
  main
         </div>
       </div>
-    </AdminLayout>
-  );
+      );
 }

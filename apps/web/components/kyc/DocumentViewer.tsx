@@ -21,6 +21,7 @@ import {
   Maximize,
   Minimize,
 } from 'lucide-react';
+import { Image } from '@/components/ui/image';
 
 interface DocumentViewerProps {
   documentUrl: string;
@@ -161,11 +162,13 @@ export function DocumentViewer({
               }}
               className="overflow-auto max-h-[500px] flex items-center justify-center"
             >
-              <img
+              <Image
                 src={documentUrl}
                 alt={documentName}
+                width={800}
+                height={600}
                 className="max-w-full"
-                style={{ 
+                style={{
                   display: 'block',
                   objectFit: 'contain'
                 }}

@@ -432,10 +432,9 @@ export default function ProfileSecurityTab() {
                         
                         <div className="flex flex-col items-center my-6">
                           <div className="bg-white border border-gray-200 rounded-xl p-4 mb-4">
-                            {/* TODO: If twoFactorQRCode can be an external URL, add domain to next.config.js */}
                             <Image
-                              src={twoFactorQRCode} 
-                              alt="QR Code for 2FA" 
+                              src={twoFactorQRCode}
+                              alt="QR Code for 2FA"
                               width={192} // from w-48 (48*4=192)
                               height={192} // from h-48
                               className="w-48 h-48" // Kept for any additional styling

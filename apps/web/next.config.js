@@ -1,10 +1,12 @@
 /** @type {import('next').NextConfig} */
-const withBundleAnalyzer = require('@next/bundle-analyzer')({
+import bundleAnalyzer from '@next/bundle-analyzer';
+const withBundleAnalyzer = bundleAnalyzer({
   enabled: process.env.ANALYZE === 'true',
   openAnalyzer: process.env.OPEN_ANALYZER === 'true',
 });
 
-const withPWA = require('@ducanh2912/next-pwa').default({
+import nextPwa from '@ducanh2912/next-pwa';
+const withPWA = nextPwa({
   dest: 'public',
   disable: process.env.NODE_ENV === 'development',
   register: true,
@@ -165,6 +167,8 @@ const nextConfig = {
       'melligold.ir',
       'assets.melligold.ir',
       'melligold-storage.s3.eu-central-1.amazonaws.com',
+      'images.unsplash.com',
+      'api.qrserver.com',
     ],
     formats: ['image/avif', 'image/webp'],
     deviceSizes: [640, 750, 828, 1080, 1200, 1920, 2048, 3840],
@@ -292,4 +296,4 @@ const nextConfig = {
   },
 };
 
-module.exports = withPWA(withBundleAnalyzer(nextConfig));
+export default withPWA(withBundleAnalyzer(nextConfig));

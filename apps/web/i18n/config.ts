@@ -77,14 +77,14 @@ export function formatDistanceTime(
 }
 
 // Create i18n instance with enhanced configuration
-const createI18nInstance = (locale: AppLocale, namespace: string) => {
+const createI18nInstance = async (locale: AppLocale, namespace: string) => {
   const i18nInstance = createInstance();
-  
-  i18nInstance
+
+  await i18nInstance
     .use(initReactI18next)
     .use(
       resourcesToBackend(
-        (language: string, ns: string) => 
+        (language: string, ns: string) =>
           import(`../public/locales/${language}/${ns}.json`)
       )
     )
@@ -116,12 +116,12 @@ const createI18nInstance = (locale: AppLocale, namespace: string) => {
         useSuspense: false,
       }
     });
-  
+
   return i18nInstance;
 };
 
-export function useTranslation(locale: AppLocale, namespace: string = 'common') {
-  const i18n = createI18nInstance(locale, namespace);
+export async function useTranslation(locale: AppLocale, namespace: string = 'common') {
+  const i18n = await createI18nInstance(locale, namespace);
   
   // Enhanced translation function with formatting support
   const t = (key: string, options?: Record<string, any>) => {
@@ -192,6 +192,11 @@ export function useClientTranslation() {
     t: (key: string, options?: any) => i18n.t(key, options),
     i18n
   };
+}
+
+// Helper for server components to load translations
+export async function getServerTranslation(locale: AppLocale, namespace: string = 'common') {
+  return useTranslation(locale, namespace);
 }
 
 // Get locale from path or context for server components

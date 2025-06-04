@@ -29,6 +29,7 @@ class Environment(StrEnum):
     dev = "dev"
     prod = "prod"
 
+
 class Paths:
     # api
     ROOT_DIR: Path = Path(__file__).parent.parent.parent
@@ -47,7 +48,9 @@ class Settings(BaseSettings):
     DOCS_URL: Optional[str] = "/docs"
     OPENAPI_URL: Optional[str] = "/openapi.json"
     API_V1_STR: str = "/api/v1"
-    SECRET_KEY: str = "qwtqwubYA0pN1GMmKsFKHMw_WCbboJvdTAgM9Fq-UyM"  # Default for local development
+    SECRET_KEY: str = (
+        "qwtqwubYA0pN1GMmKsFKHMw_WCbboJvdTAgM9Fq-UyM"  # Default for local development
+    )
     DEBUG: bool = True  # Default to true for local development
     AUTH_TOKEN_LIFETIME_SECONDS: int = 3600
     SERVER_HOST: AnyHttpUrl = "http://localhost:8000"  # type:ignore
@@ -62,14 +65,18 @@ class Settings(BaseSettings):
     REDIS_URL: RedisDsn = "redis://localhost"  # Default for local development
 
     # Database configuration
-    DATABASE_URI: PostgresDsn = "postgresql+psycopg://postgres:102030@localhost:5432/gold-nextgen"  # Default for local development
+    DATABASE_URI: PostgresDsn = (
+        "postgresql+psycopg://postgres:102030@localhost:5432/gold-nextgen"  # Default for local development
+    )
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 10
     DB_ECHO: bool = False
     DB_SSL_MODE: Optional[str] = None
 
     # JWT configuration for token authentication
-    JWT_SECRET_KEY: str = "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7"  # Default for local development
+    JWT_SECRET_KEY: str = (
+        "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7"  # Default for local development
+    )
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
@@ -77,11 +84,19 @@ class Settings(BaseSettings):
     PRIMARY_PRICE_API_URL: Optional[str] = "https://api.metals.dev/v1/spot"
     PRIMARY_PRICE_API_KEY: Optional[str] = os.environ.get("PRIMARY_PRICE_API_KEY", "")
     SECONDARY_PRICE_API_URL: Optional[str] = "https://api.goldapi.io/api/XAU/USD"
-    SECONDARY_PRICE_API_KEY: Optional[str] = os.environ.get("SECONDARY_PRICE_API_KEY", "")
+    SECONDARY_PRICE_API_KEY: Optional[str] = os.environ.get(
+        "SECONDARY_PRICE_API_KEY", ""
+    )
     TERTIARY_PRICE_API_URL: Optional[str] = "https://api.metalpriceapi.com/v1/latest"
     TERTIARY_PRICE_API_KEY: Optional[str] = os.environ.get("TERTIARY_PRICE_API_KEY", "")
 
-    BACKEND_CORS_ORIGINS: List[AnyHttpUrl] = ["http://localhost:3000"]  # Default for local development
+    # Banking API configuration for real transfers
+    BANK_TRANSFER_API_URL: Optional[str] = os.environ.get("BANK_TRANSFER_API_URL", "")
+    BANK_TRANSFER_API_KEY: Optional[str] = os.environ.get("BANK_TRANSFER_API_KEY", "")
+
+    BACKEND_CORS_ORIGINS: List[AnyHttpUrl] = [
+        "http://localhost:3000"
+    ]  # Default for local development
 
     @validator("BACKEND_CORS_ORIGINS", pre=True)
     def assemble_cors_origins(cls, v: Union[str, List[str]]) -> Union[List[str], str]:
@@ -106,14 +121,18 @@ class Settings(BaseSettings):
             and values.get("DEFAULT_FROM_EMAIL")
         )
 
-    FIRST_SUPERUSER_EMAIL: EmailStr = "admin@example.com"  # Default for local development
+    FIRST_SUPERUSER_EMAIL: EmailStr = (
+        "admin@example.com"  # Default for local development
+    )
     FIRST_SUPERUSER_PASSWORD: str = "password"  # Default for local development
 
     # Auth0 settings
     AUTH0_DOMAIN: str = Field(env="AUTH0_DOMAIN", default="melligold-dev.auth0.com")
-    AUTH0_API_AUDIENCE: str = Field(env="AUTH0_API_AUDIENCE", default="https://api.melligold.com")
-    AUTH0_CLIENT_ID: str = Field(env="AUTH0_CLIENT_ID", default="YOUR_CLIENT_ID")
-    AUTH0_CLIENT_SECRET: str = Field(env="AUTH0_CLIENT_SECRET", default="YOUR_CLIENT_SECRET")
+    AUTH0_API_AUDIENCE: str = Field(
+        env="AUTH0_API_AUDIENCE", default="https://api.melligold.com"
+    )
+    AUTH0_CLIENT_ID: str = Field(env="AUTH0_CLIENT_ID")
+    AUTH0_CLIENT_SECRET: str = Field(env="AUTH0_CLIENT_SECRET")
     FRONTEND_URL: str = Field(env="FRONTEND_URL", default="http://localhost:3000")
 
     # SumSub KYC integration
@@ -121,19 +140,25 @@ class Settings(BaseSettings):
     SUMSUB_APP_TOKEN: str = os.getenv("SUMSUB_APP_TOKEN", "")
     SUMSUB_SECRET_KEY: str = os.getenv("SUMSUB_SECRET_KEY", "")
     SUMSUB_WEBHOOK_SECRET: str = os.getenv("SUMSUB_WEBHOOK_SECRET", "")
-    SUMSUB_TIMEOUT: int = int(os.getenv("SUMSUB_TIMEOUT", "30")) # Added SumSub timeout
+    SUMSUB_TIMEOUT: int = int(os.getenv("SUMSUB_TIMEOUT", "30"))  # Added SumSub timeout
 
     # Add encryption settings
-    ENCRYPTION_KEY = os.environ.get("ENCRYPTION_KEY", "default-dev-key-please-change-in-production")
+    ENCRYPTION_KEY = os.environ.get(
+        "ENCRYPTION_KEY", "default-dev-key-please-change-in-production"
+    )
     if not ENCRYPTION_KEY and ENVIRONMENT == "production":
-        raise ValueError("ENCRYPTION_KEY environment variable must be set in production")
+        raise ValueError(
+            "ENCRYPTION_KEY environment variable must be set in production"
+        )
 
     # Encryption settings
     ENCRYPTION_KEY: str = ENCRYPTION_KEY
-    ENCRYPTION_KEY_ROTATION_DAYS: int = int(os.environ.get("ENCRYPTION_KEY_ROTATION_DAYS", "90"))
+    ENCRYPTION_KEY_ROTATION_DAYS: int = int(
+        os.environ.get("ENCRYPTION_KEY_ROTATION_DAYS", "90")
+    )
 
     # KYC document upload directory
-    KYC_UPLOAD_DIR: str = "temp_kyc_uploads" # Default local directory
+    KYC_UPLOAD_DIR: str = "temp_kyc_uploads"  # Default local directory
     # S3 settings
     AWS_ACCESS_KEY_ID: Optional[str] = None
     AWS_SECRET_ACCESS_KEY: Optional[str] = None
@@ -152,7 +177,7 @@ class Settings(BaseSettings):
         """
         if self.ENVIRONMENT != Environment.prod:
             return
-            
+
         default_secrets = {
             "SECRET_KEY": "qwtqwubYA0pN1GMmKsFKHMw_WCbboJvdTAgM9Fq-UyM",
             "JWT_SECRET_KEY": "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7",
@@ -172,13 +197,13 @@ class Settings(BaseSettings):
             "AWS_S3_REGION": None,
             # SUMSUB_TIMEOUT is not a secret, has a default, so not included in critical secret check.
         }
-        
+
         errors = []
         for key, default_value in default_secrets.items():
             current_value = getattr(self, key)
             if current_value == default_value:
                 errors.append(f"Production environment using default value for {key}")
-                
+
         if errors:
             error_message = "CRITICAL SECURITY ERROR: Cannot start in production mode with default secrets\n"
             error_message += "\n".join(f"- {err}" for err in errors)

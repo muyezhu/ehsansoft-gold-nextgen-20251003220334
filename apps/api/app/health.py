@@ -14,6 +14,11 @@ from .users.models import User
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.redis import redis_client
+import httpx
+from app.services.price import get_price_service
+from app.services.email import email_service
+from app.services.email.health import EmailHealthCheck
+from app.ext_services.kyc_provider import KYCProviderClient
 
 router = APIRouter(prefix="/health")
 
@@ -247,15 +252,46 @@ async def check_external_services() -> Dict[str, Any]:
         "sumsub_kyc": {"status": STATUS_HEALTHY},
         "email_service": {"status": STATUS_HEALTHY},
     }
-    
-    # Price API health is currently mocked
-    # TODO: Implement real health check for Price API
-    
-    # SumSub KYC health is currently mocked
-    # TODO: Implement real health check for SumSub API
-    
-    # Email service health is currently mocked
-    # TODO: Implement real health check for email service
+
+    # ----- Price API -----
+    price_start = time.time()
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            headers = {}
+            if settings.PRIMARY_PRICE_API_KEY:
+                headers["x-api-key"] = settings.PRIMARY_PRICE_API_KEY
+            await client.get(settings.PRIMARY_PRICE_API_URL, headers=headers)
+    except Exception as e:
+        services["price_api"]["status"] = STATUS_UNHEALTHY
+        services["price_api"]["error"] = str(e)
+        logger.error(f"Price API health check failed: {e}")
+    services["price_api"]["latency_ms"] = round((time.time() - price_start) * 1000, 2)
+
+    # ----- SumSub KYC -----
+    sumsub_start = time.time()
+    try:
+        async with httpx.AsyncClient(timeout=float(settings.SUMSUB_TIMEOUT)) as client:
+            await client.head(settings.SUMSUB_API_URL)
+    except Exception as e:
+        services["sumsub_kyc"]["status"] = STATUS_UNHEALTHY
+        services["sumsub_kyc"]["error"] = str(e)
+        logger.error(f"SumSub health check failed: {e}")
+    services["sumsub_kyc"]["latency_ms"] = round((time.time() - sumsub_start) * 1000, 2)
+
+    # ----- Email Service -----
+    email_start = time.time()
+    try:
+        checker = EmailHealthCheck(email_service)
+        email_result = await checker.check_service()
+        services["email_service"]["enabled"] = email_result.get("enabled", False)
+        if not email_result.get("status"):
+            services["email_service"]["status"] = STATUS_UNHEALTHY
+            services["email_service"]["error"] = email_result.get("message")
+    except Exception as e:
+        services["email_service"]["status"] = STATUS_UNHEALTHY
+        services["email_service"]["error"] = str(e)
+        logger.error(f"Email service health check failed: {e}")
+    services["email_service"]["latency_ms"] = round((time.time() - email_start) * 1000, 2)
     
     overall_status = STATUS_HEALTHY
     for service, health in services.items():

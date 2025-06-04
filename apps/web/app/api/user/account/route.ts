@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { prisma } from '@/lib/prisma';
+import { AccountDeletionStatus } from '@prisma/client';
 
 /**
  * DELETE /api/user/account
@@ -47,7 +48,7 @@ export async function DELETE(req: NextRequest) {
     const deletionRequest = await prisma.accountDeletionRequest.create({
       data: {
         userId,
-        status: 'PENDING',
+        status: AccountDeletionStatus.PENDING,
         requestedAt: new Date(),
         scheduledDeletionDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days from now
       }
@@ -76,7 +77,7 @@ export async function DELETE(req: NextRequest) {
       message: 'Account deletion request received successfully',
       data: {
         requestId: deletionRequest.id,
-        status: 'PENDING',
+        status: AccountDeletionStatus.PENDING,
         scheduledDeletionDate: deletionRequest.scheduledDeletionDate
       }
     });

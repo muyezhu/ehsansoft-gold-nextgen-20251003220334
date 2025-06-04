@@ -38,12 +38,6 @@ export class BaseApiService {
       return await getTokenSilently();
     } catch (error) {
       console.error('Failed to get Auth0 token:', error);
-      
-      // For development, return a mock token
-      if (process.env.NODE_ENV === 'development') {
-        return 'dev_mode_token';
-      }
-      
       return null;
     }
   }

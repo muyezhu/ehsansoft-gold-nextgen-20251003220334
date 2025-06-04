@@ -1,17 +1,41 @@
 import { NextRequest } from 'next/server';
 import { getSession } from '@/lib/auth';
 import prisma from '@/lib/prisma';
+import { createSubscriber } from '@/lib/redis';
+import { Ratelimit } from '@upstash/ratelimit';
+import { Redis } from '@upstash/redis';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+
+// Initialize rate limiter for SSE connections
+const redis = new Redis({
+  url: process.env.UPSTASH_REDIS_REST_URL || '',
+  token: process.env.UPSTASH_REDIS_REST_TOKEN || '',
+});
+
+const sseLimiter = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(10, '1 m'),
+  analytics: true,
+  prefix: 'ratelimit:sse:orders',
+});
 
 // This is a server-sent events (SSE) endpoint for real-time order updates
 export async function GET(req: NextRequest) {
   // Verify that the user is authenticated and is an admin
   const session = await getSession();
-  
+
   if (!session || !session.user || session.user.role !== 'ADMIN') {
     return new Response('Unauthorized', { status: 401 });
+  }
+
+  // Rate limit connections based on IP and user
+  const ip = req.ip || req.headers.get('x-forwarded-for') || 'unknown';
+  const identifier = `${session.user.id}:${ip}`;
+  const limitCheck = await sseLimiter.limit(identifier);
+  if (!limitCheck.success) {
+    return new Response('Too Many Requests', { status: 429 });
   }
   
   // Set up headers for SSE
@@ -25,12 +49,10 @@ export async function GET(req: NextRequest) {
   const responseStream = new TransformStream();
   const writer = responseStream.writable.getWriter();
   
-  // Sample data for demonstration - In a real app, this would come from a database or message queue
-  const sampleOrders = [
-    { id: '1', customer: 'John Doe', amount: 150.75, status: 'pending', createdAt: new Date().toISOString() },
-    { id: '2', customer: 'Jane Smith', amount: 249.99, status: 'processing', createdAt: new Date().toISOString() },
-    { id: '3', customer: 'Bob Johnson', amount: 599.50, status: 'completed', createdAt: new Date().toISOString() },
-  ];
+
+  // Helper to subscribe to order events from Redis
+  const subscriber = createSubscriber();
+  await subscriber.subscribe('order_events');
   
   // Helper function to send events
   const sendEvent = async (data: any, eventName = 'message') => {
@@ -38,53 +60,34 @@ export async function GET(req: NextRequest) {
       new TextEncoder().encode(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`)
     );
   };
-  
+
   // Send initial connection event
   await sendEvent({ connected: true }, 'connection');
-  
-  // In a real application, you would set up listeners to your message queue or database
-  // For this example, we'll simulate order events with timeouts
-  
-  // Send initial orders
-  setTimeout(async () => {
-    for (const order of sampleOrders) {
-      await sendEvent(order, 'order');
-      // Wait a moment between orders to simulate real-time updates
-      await new Promise(resolve => setTimeout(resolve, 2000));
+
+  // Send latest orders on initial connection
+  const recentOrders = await prisma.order.findMany({
+    orderBy: { createdAt: 'desc' },
+    take: 10,
+  });
+  for (const order of recentOrders) {
+    await sendEvent(order, 'order');
+  }
+
+  // Forward order events from Redis
+  subscriber.on('message', async (channel, message) => {
+    if (channel !== 'order_events') return;
+    try {
+      const data = JSON.parse(message);
+      await sendEvent(data, 'order');
+    } catch (err) {
+      console.error('Error parsing order event:', err);
     }
-  }, 1000);
-  
-  // Simulate new order every 10 seconds
-  const interval = setInterval(async () => {
-    const newOrder = {
-      id: Math.floor(Math.random() * 10000).toString(),
-      customer: `Customer ${Math.floor(Math.random() * 100)}`,
-      amount: parseFloat((Math.random() * 1000).toFixed(2)),
-      status: ['pending', 'processing', 'completed'][Math.floor(Math.random() * 3)],
-      createdAt: new Date().toISOString(),
-    };
-    
-    await sendEvent(newOrder, 'order');
-  }, 10000);
-  
-  // Simulate order status updates every 15 seconds
-  const updateInterval = setInterval(async () => {
-    const statuses = ['pending', 'processing', 'completed'];
-    const orderToUpdate = sampleOrders[Math.floor(Math.random() * sampleOrders.length)];
-    
-    const orderUpdate = {
-      id: orderToUpdate.id,
-      status: statuses[Math.floor(Math.random() * statuses.length)],
-      updatedAt: new Date().toISOString(),
-    };
-    
-    await sendEvent(orderUpdate, 'update');
-  }, 15000);
+  });
   
   // Handle connection closing
   req.signal.addEventListener('abort', () => {
-    clearInterval(interval);
-    clearInterval(updateInterval);
+    subscriber.unsubscribe();
+    subscriber.quit();
     writer.close();
   });
   

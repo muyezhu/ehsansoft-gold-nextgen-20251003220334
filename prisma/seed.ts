@@ -1,4 +1,11 @@
-import { PrismaClient, CurrencyType, TwoFactorMethod } from '@prisma/client';
+import {
+  PrismaClient,
+  CurrencyType,
+  TwoFactorMethod,
+  EntityType,
+  RetentionPeriod,
+  AccountDeletionStatus
+} from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 
@@ -49,10 +56,59 @@ async function main() {
           })
         }
       }
+      ,notificationPreference: {
+        create: {
+          email: true,
+          push: true,
+          sms: false,
+          marketing: false,
+          security: true
+        }
+      }
     }
   });
 
   console.log('Created admin user:', adminUser.id);
+
+  // Seed default roles
+  const adminRole = await prisma.role.upsert({
+    where: { name: 'Admin' },
+    update: {},
+    create: {
+      name: 'Admin',
+      description: 'Administrator with full access'
+    }
+  });
+
+  await prisma.role.upsert({
+    where: { name: 'Manager' },
+    update: {},
+    create: {
+      name: 'Manager',
+      description: 'Management role with elevated permissions'
+    }
+  });
+
+  await prisma.role.upsert({
+    where: { name: 'Customer' },
+    update: {},
+    create: {
+      name: 'Customer',
+      description: 'Standard customer access'
+    }
+  });
+
+  // Assign admin user to Admin role
+  await prisma.userRole.upsert({
+    where: {
+      userId_roleId: { userId: adminUser.id, roleId: adminRole.id }
+    },
+    update: {},
+    create: {
+      userId: adminUser.id,
+      roleId: adminRole.id
+    }
+  });
 
   // Create demo user
   const demoUser = await prisma.user.upsert({
@@ -65,9 +121,9 @@ async function main() {
       emailVerified: new Date(),
       is_active: true,
       twoFactorEnabled: true,
-      twoFactorSecret: 'JBSWY3DPEHPK3PXP', // Example secret - would be encrypted in production
+      twoFactorSecret: await bcrypt.hash('JBSWY3DPEHPK3PXP', 10),
       twoFactorMethod: TwoFactorMethod.APP,
-      twoFactorRecoveryCodes: ['1234-5678', '8765-4321'], // Example codes - would be hashed in production
+      twoFactorRecoveryCodes: await Promise.all(['1234-5678', '8765-4321'].map(c => bcrypt.hash(c, 10))),
       profile: {
         create: {
           fullName: 'Demo User',
@@ -90,6 +146,15 @@ async function main() {
               { id: 'orders', title: 'Recent Orders', type: 'order-list' }
             ]
           })
+        }
+      }
+      ,notificationPreference: {
+        create: {
+          email: true,
+          push: true,
+          sms: false,
+          marketing: true,
+          security: true
         }
       }
     }
@@ -147,6 +212,23 @@ async function main() {
   });
 
   console.log('Created wallets for demo user');
+
+  // Seed balance snapshots for the demo user
+  const now = new Date();
+  for (let i = 0; i < 5; i++) {
+    const ts = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
+    await prisma.balanceSnapshot.create({
+      data: {
+        userId: demoUser.id,
+        walletId: usdWallet.id,
+        balance: 5000 - i * 100,
+        balanceUsd: 5000 - i * 100,
+        timestamp: ts,
+        metadata: {}
+      }
+    });
+  }
+  console.log('Seeded balance snapshots for demo user');
 
   // Create some sample content
   const blogPost = await prisma.content.upsert({
@@ -275,6 +357,32 @@ As part of a diversified portfolio, gold can provide stability and act as insura
   });
 
   console.log('Created sample audit logs');
+
+  await prisma.dataRetentionPolicy.upsert({
+    where: { name: 'Transaction Records' },
+    update: {},
+    create: {
+      name: 'Transaction Records',
+      entityType: EntityType.TRANSACTION,
+      retentionPeriod: RetentionPeriod.SEVEN_YEARS,
+      requiresApproval: false,
+      legalBasis: 'Financial regulations'
+    }
+  });
+
+  console.log('Created data retention policy');
+
+  // Create a sample account deletion request for the demo user
+  await prisma.accountDeletionRequest.create({
+    data: {
+      userId: demoUser.id,
+      status: AccountDeletionStatus.PENDING,
+      requestedAt: new Date(),
+      scheduledDeletionDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    }
+  });
+
+  console.log('Created sample account deletion request');
 
   console.log('Database seeding complete');
 }

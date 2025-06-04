@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card } from "../../../components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../components/ui/tabs";
 import { Button } from "../../../components/ui/button";
@@ -16,7 +16,24 @@ export default function WalletPage() {
   const [withdrawAmount, setWithdrawAmount] = useState("");
   const [buyAmount, setBuyAmount] = useState("");
   const [sellAmount, setSellAmount] = useState("");
-  const [currentGoldPrice] = useState(3500000); // TODO: Get from API
+  const [currentGoldPrice, setCurrentGoldPrice] = useState<number | null>(null);
+  const [priceError, setPriceError] = useState<string | null>(null);
+
+  useEffect(() => {
+    async function fetchPrice() {
+      try {
+        const res = await fetch('/api/market/gold-price?period=day');
+        if (!res.ok) throw new Error('Failed to fetch price');
+        const data = await res.json();
+        const last = data.data?.[data.data.length - 1];
+        setCurrentGoldPrice(last?.price || null);
+      } catch (e: any) {
+        console.error('Failed to fetch gold price', e);
+        setPriceError('خطا در دریافت قیمت طلا');
+      }
+    }
+    fetchPrice();
+  }, []);
 
   // Loading states
   const [isDepositing, setIsDepositing] = useState(false);
@@ -82,7 +99,8 @@ export default function WalletPage() {
       return;
     }
 
-    const totalCost = amount * currentGoldPrice;
+    const price = currentGoldPrice ?? 0;
+    const totalCost = amount * price;
     if (totalCost > walletData.irt_wallet.available_balance) {
       toast.error("موجودی کافی نیست");
       return;
@@ -90,7 +108,7 @@ export default function WalletPage() {
     
     setIsBuying(true);
     try {
-      const result = await buyGold(amount, currentGoldPrice);
+      const result = await buyGold(amount, price);
       if (result.success) {
         setBuyAmount("");
         toast.success("خرید طلا با موفقیت انجام شد");
@@ -118,7 +136,8 @@ export default function WalletPage() {
     
     setIsSelling(true);
     try {
-      const result = await sellGold(amount, currentGoldPrice);
+      const price = currentGoldPrice ?? 0;
+      const result = await sellGold(amount, price);
       if (result.success) {
         setSellAmount("");
         toast.success("فروش طلا با موفقیت انجام شد");
@@ -135,6 +154,9 @@ export default function WalletPage() {
   return (
     <div className="p-6 space-y-6">
       <Toaster position="top-center" expand={true} richColors />
+      {priceError && (
+        <div className="text-red-500 text-center">{priceError}</div>
+      )}
       
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <Card className="p-6">
@@ -246,12 +268,14 @@ export default function WalletPage() {
               </div>
               <div>
                 <p className="text-sm text-gray-500">قیمت هر گرم</p>
-                <p className="font-semibold">{currentGoldPrice.toLocaleString()} ریال</p>
+                <p className="font-semibold">
+                  {currentGoldPrice ? currentGoldPrice.toLocaleString() : '---'} ریال
+                </p>
               </div>
               <div>
                 <p className="text-sm text-gray-500">مبلغ کل</p>
                 <p className="font-semibold">
-                  {(parseFloat(buyAmount || "0") * currentGoldPrice).toLocaleString()} ریال
+                  {(parseFloat(buyAmount || "0") * (currentGoldPrice ?? 0)).toLocaleString()} ریال
                 </p>
               </div>
               <LoadingButton
@@ -280,12 +304,14 @@ export default function WalletPage() {
               </div>
               <div>
                 <p className="text-sm text-gray-500">قیمت هر گرم</p>
-                <p className="font-semibold">{currentGoldPrice.toLocaleString()} ریال</p>
+                <p className="font-semibold">
+                  {currentGoldPrice ? currentGoldPrice.toLocaleString() : '---'} ریال
+                </p>
               </div>
               <div>
                 <p className="text-sm text-gray-500">مبلغ کل</p>
                 <p className="font-semibold">
-                  {(parseFloat(sellAmount || "0") * currentGoldPrice).toLocaleString()} ریال
+                  {(parseFloat(sellAmount || "0") * (currentGoldPrice ?? 0)).toLocaleString()} ریال
                 </p>
               </div>
               <LoadingButton

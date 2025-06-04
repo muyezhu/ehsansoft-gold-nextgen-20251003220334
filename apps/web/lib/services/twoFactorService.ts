@@ -4,6 +4,7 @@ import twilio from 'twilio';
 import { prisma } from '../db';
 import { nanoid } from 'nanoid/async';
 import { TwoFactorMethod } from '@prisma/client';
+import bcrypt from 'bcrypt';
 
 // Configuration
 const ISSUER = 'MelliGold';
@@ -156,14 +157,14 @@ export const twoFactorService = {
   async sendSMSCode(userId: string, phoneNumber: string): Promise<boolean> {
     // Generate a 6-digit code
     const code = Math.floor(100000 + Math.random() * 900000).toString();
-    
-    // Store the code temporarily (in a real implementation, this would be better hashed and stored securely)
-    // This is a simplified version for demonstration
+
+    // Hash the code before storing
+    const hashed = await bcrypt.hash(code, 10);
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes expiry
-    
+
     await prisma.$executeRaw`
-      UPDATE "User" 
-      SET "temporarySMSCode" = ${code}, "temporarySMSCodeExpiry" = ${expiresAt} 
+      UPDATE "User"
+      SET "temporarySMSCode" = ${hashed}, "temporarySMSCodeExpiry" = ${expiresAt}
       WHERE id = ${userId}
     `;
     
@@ -204,7 +205,8 @@ export const twoFactorService = {
     
     if (!temporarySMSCode || !temporarySMSCodeExpiry) return false;
     if (new Date() > new Date(temporarySMSCodeExpiry)) return false;
-    if (temporarySMSCode !== code) return false;
+    const valid = await bcrypt.compare(code, temporarySMSCode);
+    if (!valid) return false;
     
     // Clear the code after successful verification
     await prisma.$executeRaw`

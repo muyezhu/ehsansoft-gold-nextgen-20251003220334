@@ -1,12 +1,12 @@
-'use client';
+"use client";
 
-import React from 'react';
-import AdminLayout from '../../components/layout/AdminLayout';
+import React from "react";
+import AdminLayout from "../../components/layout/AdminLayout";
 
 export default function AdminRootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  return <>{children}</>;
-} 
+  return <AdminLayout>{children}</AdminLayout>;
+}

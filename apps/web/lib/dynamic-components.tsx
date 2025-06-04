@@ -239,4 +239,34 @@ export const DynamicMarketTrendsWidget = dynamic(
     ssr: false,
     loading: () => <ChartSkeleton />
   }
-); 
+); // Dynamically import widgets that are not commonly used
+export const DynamicMarketDataWidget = dynamic(
+  () => import('@/components/widgets/MarketDataWidget').then(mod => mod.MarketDataWidget),
+  { ssr: false, loading: () => <ChartSkeleton /> }
+);
+
+export const DynamicPriceChartWidget = dynamic(
+  () => import('@/components/widgets/PriceChart').then(mod => mod.PriceChartWidget),
+  { ssr: false, loading: () => <ChartSkeleton /> }
+);
+
+export const DynamicPortfolioChartWidget = dynamic(
+  () => import('@/components/widgets/PortfolioChart').then(mod => mod.PortfolioChartWidget),
+  { ssr: false, loading: () => <ChartSkeleton /> }
+);
+
+export const DynamicWalletSummaryWidget = dynamic(
+  () => import('@/components/widgets/WalletSummary').then(mod => mod.WalletSummaryWidget),
+  { ssr: false, loading: () => <DashboardSkeleton /> }
+);
+
+export const DynamicRecentTransactionsWidget = dynamic(
+  () => import('@/components/widgets/RecentTransactions').then(mod => mod.RecentTransactionsWidget),
+  { ssr: false, loading: () => <DashboardSkeleton /> }
+);
+
+export const DynamicNotificationsWidget = dynamic(
+  () => import('@/components/dashboard/widgets/NotificationsWidget').then(mod => mod.NotificationsWidget),
+  { ssr: false, loading: () => <DashboardSkeleton /> }
+);
+
