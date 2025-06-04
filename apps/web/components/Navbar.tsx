@@ -139,23 +139,44 @@ export default function Navbar() {
                 {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
               </button>
             </div>
-            <Link href="/" className="flex items-center focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"> {/* Added focus to Link wrapper */}
+            <Link
+              href="/"
+              aria-label={t('nav.home')}
+              className="flex items-center focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
+            >
               <span className="text-primary font-bold text-2xl ml-2">{t('app.name')}</span>
             </Link>
           </div>
 
           {/* Desktop Navigation Links */}
           <div className="hidden md:flex items-center space-x-6 space-x-reverse">
-            <Link href="/dashboard" className="text-gray-700 hover:text-primary">
+            <Link
+              href="/dashboard"
+              aria-label={t('nav.dashboard')}
+              aria-current={pathname === '/dashboard' ? 'page' : undefined}
+              className="text-gray-700 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
+            >
               {t('nav.dashboard')}
             </Link>
-            <Link href="/fast-buy" className="text-gray-700 hover:text-primary">
-              {t('trading.buy')} {/* Assuming "Fast Buy" is a form of buying */}
+            <Link
+              href="/fast-buy"
+              aria-label={t('trading.buy')}
+              className="text-gray-700 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
+            >
+              {t('trading.buy')}
             </Link>
-            <Link href="/trading" className="text-gray-700 hover:text-primary">
+            <Link
+              href="/trading"
+              aria-label={t('nav.trading')}
+              className="text-gray-700 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
+            >
               {t('nav.trading')}
             </Link>
-            <Link href="/wallet/gold" className="text-gray-700 hover:text-primary">
+            <Link
+              href="/wallet/gold"
+              aria-label={t('nav.wallet')}
+              className="text-gray-700 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
+            >
               {t('nav.wallet')}
             </Link>
           </div>
@@ -323,28 +344,32 @@ export default function Navbar() {
         <div className="md:hidden absolute top-full left-0 w-full bg-white dark:bg-gray-800 shadow-lg py-2 z-20 border-t border-gray-200 dark:border-gray-700">
           <Link
             href="/dashboard"
-            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary"
+            aria-label={t('nav.dashboard')}
+            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
             onClick={() => setIsMobileMenuOpen(false)}
           >
             {t('nav.dashboard')}
           </Link>
           <Link
             href="/fast-buy"
-            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary"
+            aria-label={t('trading.buy')}
+            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
             onClick={() => setIsMobileMenuOpen(false)}
           >
             {t('trading.buy')}
           </Link>
           <Link
             href="/trading"
-            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary"
+            aria-label={t('nav.trading')}
+            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
             onClick={() => setIsMobileMenuOpen(false)}
           >
             {t('nav.trading')}
           </Link>
           <Link
             href="/wallet/gold"
-            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary"
+            aria-label={t('nav.wallet')}
+            className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
             onClick={() => setIsMobileMenuOpen(false)}
           >
             {t('nav.wallet')}
