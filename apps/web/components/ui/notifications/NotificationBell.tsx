@@ -10,7 +10,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { NotificationList } from './NotificationList';
 import { notificationService } from '@/lib/notifications/service';
-import { Notification } from '@/lib/notifications/types';
+import { Notification } from '@/types/notification-unified';
 import { useRouter } from 'next/navigation';
 
 interface NotificationBellProps {

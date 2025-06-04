@@ -28,12 +28,12 @@ interface ExtendedAuth0ContextInterface extends Auth0ContextInterface<{
   sub?: string;
   email_verified?: boolean;
   updated_at?: string;
-  [key: string]: any;
+  [key: string]: unknown;
 }> {
   hasPermission: (permission: string) => boolean;
   hasRole: (role: string) => boolean;
   isAdmin: () => boolean;
-  loginWithReturnTo: (options?: any) => void;
+  loginWithReturnTo: (options?: Record<string, unknown>) => void;
 }
 
 /**
@@ -47,7 +47,7 @@ export function useAuth0(): ExtendedAuth0ContextInterface {
   if (isDevelopment && !auth0.isAuthenticated && !auth0.isLoading) {
     // Create a mock object with the same shape as auth0 but with our mock implementation
     // Use type assertion to avoid TypeScript errors
-    const mockAuth0: any = {
+    const mockAuth0: Partial<ExtendedAuth0ContextInterface> & Record<string, unknown> = {
       ...auth0,
       isAuthenticated: true,
       isLoading: false,
@@ -67,7 +67,7 @@ export function useAuth0(): ExtendedAuth0ContextInterface {
       isAdmin: (): boolean => {
         return MOCK_USER.isAdmin;
       },
-      loginWithReturnTo: (options?: any) => {
+      loginWithReturnTo: (options?: Record<string, unknown>) => {
         console.log('Mock login with return to called', options);
       },
     };
@@ -105,7 +105,7 @@ export function useAuth0(): ExtendedAuth0ContextInterface {
      * Login with redirect and state to return to current page
      * @param options Additional login options
      */
-    loginWithReturnTo: (options?: any) => {
+    loginWithReturnTo: (options?: Record<string, unknown>) => {
       auth0.loginWithRedirect({
         ...options,
         appState: {
