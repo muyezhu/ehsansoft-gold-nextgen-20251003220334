@@ -1,40 +1,59 @@
 "use client";
 
 import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2, User, ArrowRight } from "lucide-react";
 import Navbar from "../../components/Navbar";
 import { useSupabase } from "../../hooks/useSupabase";
 
+// Validation schemas
+const registerFormSchema = z.object({
+  fullName: z.string().min(1, "لطفاً نام و نام خانوادگی خود را وارد کنید"),
+  phoneNumber: z
+    .string()
+    .regex(/^\+?\d{10,15}$/, "لطفاً شماره موبایل معتبر وارد کنید"),
+});
+
+const otpFormSchema = z.object({
+  otp: z.string().length(6, "کد تایید باید ۶ رقم باشد"),
+});
+
+type RegisterFormValues = z.infer<typeof registerFormSchema>;
+type OtpFormValues = z.infer<typeof otpFormSchema>;
+
 export default function RegisterPage() {
   const { supabase } = useSupabase();
   const router = useRouter();
-  const [phoneNumber, setPhoneNumber] = useState("");
-  const [fullName, setFullName] = useState("");
+  const [registeredPhone, setRegisteredPhone] = useState("");
+  const [registeredName, setRegisteredName] = useState("");
   const [step, setStep] = useState<"form" | "otp">("form");
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleFormSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const registerForm = useForm<RegisterFormValues>({
+    resolver: zodResolver(registerFormSchema),
+    defaultValues: { fullName: "", phoneNumber: "" },
+  });
+
+  const otpForm = useForm<OtpFormValues>({
+    resolver: zodResolver(otpFormSchema),
+    defaultValues: { otp: "" },
+  });
+
+  const handleFormSubmit = async (values: RegisterFormValues) => {
     setIsLoading(true);
     setError(null);
-    
+
     try {
-      // Validate inputs
-      if (!fullName.trim()) {
-        throw new Error("لطفاً نام و نام خانوادگی خود را وارد کنید");
-      }
-      
-      if (phoneNumber.length < 10) {
-        throw new Error("لطفاً شماره موبایل معتبر وارد کنید");
-      }
-      
       // Format phone number (ensure it includes country code)
+      const { fullName, phoneNumber } = values;
       const formattedPhone = phoneNumber.startsWith('+') ? phoneNumber : `+98${phoneNumber.startsWith('0') ? phoneNumber.substring(1) : phoneNumber}`;
-      
+
       // Check if user already exists
       const { data, error: checkError } = await supabase
         .from('profiles')
@@ -64,8 +83,10 @@ export default function RegisterPage() {
       // });
 
       // if (error) throw error;
-      
+      setRegisteredPhone(formattedPhone);
+      setRegisteredName(fullName);
       setStep("otp");
+      otpForm.reset();
     } catch (err: any) {
       console.error('Registration error:', err);
       setError(err.message || 'خطا در ارسال کد تایید. لطفا مجددا تلاش کنید.');
@@ -74,15 +95,13 @@ export default function RegisterPage() {
     }
   };
 
-  const handleOtpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleOtpSubmit = async (values: OtpFormValues) => {
     setIsLoading(true);
     setError(null);
-    
+
     try {
-      // Format phone number (ensure it includes country code)
-      const formattedPhone = phoneNumber.startsWith('+') ? phoneNumber : `+98${phoneNumber.startsWith('0') ? phoneNumber.substring(1) : phoneNumber}`;
-      const enteredOtp = otp.join('');
+      const formattedPhone = registeredPhone.startsWith('+') ? registeredPhone : `+98${registeredPhone.startsWith('0') ? registeredPhone.substring(1) : registeredPhone}`;
+      const enteredOtp = values.otp;
 
       // Verify OTP and complete registration via API
       const response = await fetch("/api/auth/phone-register-verify-otp", {
@@ -91,7 +110,7 @@ export default function RegisterPage() {
         body: JSON.stringify({
           phone: formattedPhone,
           otp: enteredOtp,
-          fullName,
+          fullName: registeredName,
         }),
       });
 
@@ -151,10 +170,11 @@ export default function RegisterPage() {
   const handleOtpChange = (index: number, value: string) => {
     // Only allow numbers
     if (value && !/^\d+$/.test(value)) return;
-    
+
     const newOtp = [...otp];
     newOtp[index] = value;
     setOtp(newOtp);
+    otpForm.setValue('otp', newOtp.join(''), { shouldValidate: true });
     
     // Auto-focus next input
     if (value && index < 5) {
@@ -175,7 +195,7 @@ export default function RegisterPage() {
             <p className="mt-2 text-center text-sm text-dark-300">
               {step === "form" 
                 ? "برای ایجاد حساب کاربری، اطلاعات زیر را وارد کنید"
-                : `کد تایید به شماره ${phoneNumber} ارسال شد`
+                : `کد تایید به شماره ${registeredPhone} ارسال شد`
               }
             </p>
           </div>
@@ -188,7 +208,7 @@ export default function RegisterPage() {
           )}
 
           {step === "form" ? (
-            <form className="mt-8 space-y-6" onSubmit={handleFormSubmit}>
+            <form className="mt-8 space-y-6" onSubmit={registerForm.handleSubmit(handleFormSubmit)}>
               <div className="space-y-4">
                 <div>
                   <label htmlFor="fullName" className="text-dark-200 mb-2 block">
@@ -196,38 +216,42 @@ export default function RegisterPage() {
                   </label>
                   <input
                     id="fullName"
-                    name="fullName"
                     type="text"
-                    required
                     className="bg-white w-full border border-[#ccc] rounded-xl h-12 px-4 focus:outline-none text-dark-400 placeholder:text-dark-900 placeholder:text-sm"
                     placeholder="نام و نام خانوادگی خود را وارد کنید"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
+                    {...registerForm.register("fullName")}
                   />
+                  {registerForm.formState.errors.fullName && (
+                    <p className="text-red-600 text-sm mt-1">
+                      {registerForm.formState.errors.fullName.message}
+                    </p>
+                  )}
                 </div>
-                
+
                 <div>
                   <label htmlFor="phoneNumber" className="text-dark-200 mb-2 block">
                     شماره موبایل
                   </label>
                   <input
                     id="phoneNumber"
-                    name="phoneNumber"
                     type="text"
-                    required
                     dir="ltr"
                     className="bg-white w-full border border-[#ccc] rounded-xl h-12 px-4 focus:outline-none text-dark-400 placeholder:text-dark-900 placeholder:text-sm"
                     placeholder="09xxxxxxxxx"
-                    value={phoneNumber}
-                    onChange={(e) => setPhoneNumber(e.target.value)}
+                    {...registerForm.register("phoneNumber")}
                   />
+                  {registerForm.formState.errors.phoneNumber && (
+                    <p className="text-red-600 text-sm mt-1">
+                      {registerForm.formState.errors.phoneNumber.message}
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div>
                 <button
                   type="submit"
-                  disabled={isLoading || !fullName || phoneNumber.length < 10}
+                  disabled={isLoading || !registerForm.formState.isValid}
                   className="bg-primary text-white text-center rounded-xl text-base py-3 w-full disabled:bg-gray-400 flex items-center justify-center"
                 >
                   {isLoading ? (
@@ -251,7 +275,7 @@ export default function RegisterPage() {
               </div>
             </form>
           ) : (
-            <form className="mt-8 space-y-6" onSubmit={handleOtpSubmit}>
+            <form className="mt-8 space-y-6" onSubmit={otpForm.handleSubmit(handleOtpSubmit)}>
               <div>
                 <label htmlFor="otp-0" className="text-dark-200 mb-2 block">
                   کد تایید
@@ -264,17 +288,22 @@ export default function RegisterPage() {
                       type="text"
                       maxLength={1}
                       value={digit}
-                      onChange={(e) => handleOtpChange(index, e.target.value)}
+                    onChange={(e) => handleOtpChange(index, e.target.value)}
                       className="bg-white w-12 h-12 border border-[#ccc] rounded-xl text-center text-xl focus:outline-none text-dark-400"
                     />
                   ))}
                 </div>
+                {otpForm.formState.errors.otp && (
+                  <p className="text-red-600 text-sm mt-1">
+                    {otpForm.formState.errors.otp.message}
+                  </p>
+                )}
               </div>
 
               <div>
                 <button
                   type="submit"
-                  disabled={isLoading || otp.some(d => d === "")}
+                  disabled={isLoading || !otpForm.formState.isValid}
                   className="bg-primary text-white text-center rounded-xl text-base py-3 w-full disabled:bg-gray-400 flex items-center justify-center"
                 >
                   {isLoading ? (
