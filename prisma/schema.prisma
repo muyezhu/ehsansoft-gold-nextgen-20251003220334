@@ -232,6 +232,7 @@ model User {
   // Financial relations
   wallets             Wallet[]
   transactions        Transaction[]
+  paymentMethods      PaymentMethod[]
   orders              Order[]
   autoOrders          AutoOrder[]
 
@@ -389,6 +390,39 @@ model Wallet {
   @@check(balance >= 0)
 }
 
+enum PaymentMethodType {
+  CARD
+  BANK_ACCOUNT
+  CRYPTO
+}
+
+model PaymentMethod {
+  id            String            @id @default(cuid())
+  userId        Int
+  methodType    PaymentMethodType
+  name          String
+  cardNumber    String?
+  cardHolder    String?
+  expiryDate    String?
+  accountNumber String?
+  iban          String?
+  swiftCode     String?
+  walletAddress String?
+  walletNetwork String?
+  isDefault     Boolean          @default(false)
+  isVerified    Boolean          @default(false)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  // Relations
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions  Transaction[]
+  orders        Order[]
+
+  @@index([userId])
+  @@map("payment_methods")
+}
+
 // Transaction types
 enum TransactionType {
   DEPOSIT
@@ -428,9 +462,10 @@ model Transaction {
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   completedAt       DateTime?
-  
+
   // Relations
   user              User              @relation(fields: [userId], references: [id])
+  paymentMethod     PaymentMethod?    @relation(fields: [paymentMethodId], references: [id])
   ledgerEntries     LedgerEntry[]
   
   @@index([userId])
@@ -520,9 +555,10 @@ model Order {
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
   completedAt     DateTime?
-  
+
   // Relations
   user            User        @relation(fields: [userId], references: [id])
+  paymentMethod   PaymentMethod? @relation(fields: [paymentMethodId], references: [id])
   
   @@index([userId])
   @@index([status])
