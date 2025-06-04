@@ -1,16 +1,16 @@
 import { prisma } from '../prisma';
 import { redis } from '../redis';
-import type { 
-  Notification, 
-  NotificationType, 
-  NotificationPriority, 
-  NotificationStatus, 
+import type {
+  Notification,
+  NotificationType,
+  NotificationPriority,
+  NotificationStatus,
   NotificationResponse,
   NotificationFilter,
   NotificationPreferences,
   NotificationChannel,
   NotificationsByDate
-} from './types';
+} from '@/types/notification-unified';
 
 export interface NotificationData {
   userId: string;

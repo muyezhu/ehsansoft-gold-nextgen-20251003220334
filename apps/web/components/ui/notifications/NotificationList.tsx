@@ -2,11 +2,11 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { 
-  Notification, 
+import {
+  Notification,
   NotificationGroup,
-  NotificationStatus 
-} from '@/lib/notifications/types';
+  NotificationStatus
+} from '@/types/notification-unified';
 import { notificationService } from '@/lib/notifications/service';
 import { 
   Loader2, 
