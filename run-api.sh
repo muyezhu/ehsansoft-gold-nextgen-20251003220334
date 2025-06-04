@@ -135,4 +135,4 @@ echo ""
 # Run the command
 COMMAND="python -m uvicorn $APP_MODULE --host $HOST_NAME --port $PORT --log-level $LOG_LEVEL $RELOAD_FLAG"
 echo -e "${YELLOW}Running command: $COMMAND${NC}"
-$COMMAND 
+$COMMAND
