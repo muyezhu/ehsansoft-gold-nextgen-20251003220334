@@ -774,3 +774,25 @@ model PriceAlert {
   @@index([status])
   @@map("price_alerts")
 }
+
+enum AccountDeletionStatus {
+  PENDING
+  CANCELED
+  COMPLETED
+}
+
+model AccountDeletionRequest {
+  id                    String               @id @default(cuid())
+  userId                Int
+  status                AccountDeletionStatus @default(PENDING)
+  requestedAt           DateTime             @default(now())
+  scheduledDeletionDate DateTime
+  completedAt           DateTime?
+  canceledAt            DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@map("account_deletion_requests")
+}
