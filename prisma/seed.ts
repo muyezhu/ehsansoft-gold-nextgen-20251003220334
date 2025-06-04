@@ -3,7 +3,8 @@ import {
   CurrencyType,
   TwoFactorMethod,
   EntityType,
-  RetentionPeriod
+  RetentionPeriod,
+  AccountDeletionStatus
 } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
@@ -370,6 +371,18 @@ As part of a diversified portfolio, gold can provide stability and act as insura
   });
 
   console.log('Created data retention policy');
+
+  // Create a sample account deletion request for the demo user
+  await prisma.accountDeletionRequest.create({
+    data: {
+      userId: demoUser.id,
+      status: AccountDeletionStatus.PENDING,
+      requestedAt: new Date(),
+      scheduledDeletionDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    }
+  });
+
+  console.log('Created sample account deletion request');
 
   console.log('Database seeding complete');
 }
