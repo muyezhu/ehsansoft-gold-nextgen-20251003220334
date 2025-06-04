@@ -335,5 +335,100 @@ class TestWithdrawalAfterDepositRule(unittest.TestCase):
         self.assertIsNone(alert)
 
 
+class TestTransactionVelocityRule(unittest.TestCase):
+    """Test transaction velocity rule evaluation"""
+
+    def setUp(self):
+        """Set up test data"""
+        self.rule = RiskRule(
+            id=str(uuid.uuid4()),
+            name="Test Transaction Velocity Rule",
+            description="Test rule",
+            rule_type=RuleType.VELOCITY,
+            enabled=True,
+            risk_level=RiskLevel.MEDIUM,
+            action=ActionType.FLAG,
+            parameters={
+                "max_count": 3,
+                "window_minutes": 60,
+                "transaction_types": ["withdrawal"]
+            },
+            scope={
+                "user_types": ["individual"],
+                "transaction_types": ["withdrawal"]
+            }
+        )
+
+        self.evaluator = TransactionVelocityRule()
+
+        self.now = datetime.utcnow()
+        self.user_data = {
+            "id": "user123",
+            "user_type": "individual",
+            "created_at": (self.now - timedelta(days=30)).isoformat(),
+            "transactions": [
+                {
+                    "id": "tx-1",
+                    "user_id": "user123",
+                    "transaction_type": "withdrawal",
+                    "amount": 100,
+                    "currency": "USD",
+                    "created_at": (self.now - timedelta(minutes=50)).isoformat(),
+                },
+                {
+                    "id": "tx-2",
+                    "user_id": "user123",
+                    "transaction_type": "withdrawal",
+                    "amount": 200,
+                    "currency": "USD",
+                    "created_at": (self.now - timedelta(minutes=30)).isoformat(),
+                },
+            ],
+        }
+
+    def test_below_threshold(self):
+        """No alert when transaction count stays within limit"""
+        transaction_data = {
+            "id": "tx-new",
+            "user_id": "user123",
+            "transaction_type": "withdrawal",
+            "amount": 50,
+            "currency": "USD",
+            "created_at": self.now.isoformat(),
+        }
+
+        alert = self.evaluator.evaluate(transaction_data, self.user_data, self.rule)
+
+        self.assertIsNone(alert)
+
+    def test_exceeds_threshold(self):
+        """Alert generated when transaction count exceeds limit"""
+        self.user_data["transactions"].append(
+            {
+                "id": "tx-3",
+                "user_id": "user123",
+                "transaction_type": "withdrawal",
+                "amount": 75,
+                "currency": "USD",
+                "created_at": (self.now - timedelta(minutes=10)).isoformat(),
+            }
+        )
+
+        transaction_data = {
+            "id": "tx-new",
+            "user_id": "user123",
+            "transaction_type": "withdrawal",
+            "amount": 50,
+            "currency": "USD",
+            "created_at": self.now.isoformat(),
+        }
+
+        alert = self.evaluator.evaluate(transaction_data, self.user_data, self.rule)
+
+        self.assertIsNotNone(alert)
+        self.assertEqual(alert.risk_level, RiskLevel.MEDIUM)
+        self.assertEqual(alert.threshold_value, Decimal("3"))
+        self.assertEqual(alert.actual_value, Decimal("4"))
+
 if __name__ == "__main__":
     unittest.main() 
