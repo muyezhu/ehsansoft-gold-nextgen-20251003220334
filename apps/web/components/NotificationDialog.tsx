@@ -31,37 +31,24 @@ export function NotificationDialog() {
   // Function to fetch notifications
   const fetchNotifications = async () => {
     try {
-      // In a real implementation, this would fetch from an API
-      // For now, we're using mock data
-      const mockNotifications: Notification[] = [
-        {
-          id: '1',
-          title: 'ارتقای امنیت',
-          message: 'لطفا احراز هویت دو مرحله‌ای را فعال کنید',
-          type: 'security',
-          read: false,
-          timestamp: new Date(Date.now() - 1000 * 60 * 30).toISOString() // 30 minutes ago
-        },
-        {
-          id: '2',
-          title: 'تراکنش موفق',
-          message: 'خرید ۱ گرم طلا با موفقیت انجام شد',
-          type: 'transaction',
-          read: true,
-          timestamp: new Date(Date.now() - 1000 * 60 * 60 * 2).toISOString() // 2 hours ago
-        },
-        {
-          id: '3',
-          title: 'تخفیف ویژه',
-          message: 'کارمزد معاملات به مدت ۲۴ ساعت نیم درصد کاهش یافت',
-          type: 'info',
-          read: false,
-          timestamp: new Date(Date.now() - 1000 * 60 * 60 * 12).toISOString() // 12 hours ago
-        }
-      ];
+      const res = await fetch('/api/notifications?limit=10');
+      const json = await res.json();
 
-      setNotifications(mockNotifications);
-      const newUnreadCount = mockNotifications.filter(n => !n.read).length;
+      if (!res.ok) {
+        throw new Error(json.error || 'Failed to fetch notifications');
+      }
+
+      const items: Notification[] = json.data.map((n: any) => ({
+        id: n.id,
+        title: n.title,
+        message: n.message,
+        type: n.type,
+        read: n.read,
+        timestamp: n.createdAt,
+      }));
+
+      setNotifications(items);
+      const newUnreadCount = items.filter(n => !n.read).length;
       setUnreadCount(newUnreadCount);
     } catch (error) {
       console.error('Error fetching notifications:', error);
