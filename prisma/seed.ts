@@ -161,6 +161,122 @@ async function main() {
   });
 
   console.log('Created demo user:', demoUser.id);
+
+  // Seed example KYC verification requests so the admin dashboard has data
+  const kycPendingUser = await prisma.user.create({
+    data: {
+      email: 'kyc-pending@example.com',
+      name: 'KYC Pending',
+      username: 'kyc-pending',
+      emailVerified: new Date(),
+      is_active: true,
+      profile: {
+        create: {
+          fullName: 'KYC Pending',
+          country: 'US',
+          isKycVerified: false,
+          kycLevel: 0
+        }
+      },
+      notificationPreference: {
+        create: {
+          email: true,
+          push: true,
+          sms: false,
+          marketing: false,
+          security: true
+        }
+      }
+    }
+  });
+
+  await prisma.kYCVerification.create({
+    data: {
+      user_id: kycPendingUser.id,
+      status: 'PENDING',
+      document_type: 'PASSPORT',
+      document_front: '/docs/kyc-pending/front.jpg',
+      document_back: '/docs/kyc-pending/back.jpg',
+      selfie: '/docs/kyc-pending/selfie.jpg'
+    }
+  });
+
+  const kycVerifiedUser = await prisma.user.create({
+    data: {
+      email: 'kyc-verified@example.com',
+      name: 'KYC Verified',
+      username: 'kyc-verified',
+      emailVerified: new Date(),
+      is_active: true,
+      profile: {
+        create: {
+          fullName: 'KYC Verified',
+          country: 'US',
+          isKycVerified: true,
+          kycLevel: 1
+        }
+      },
+      notificationPreference: {
+        create: {
+          email: true,
+          push: true,
+          sms: false,
+          marketing: false,
+          security: true
+        }
+      }
+    }
+  });
+
+  await prisma.kYCVerification.create({
+    data: {
+      user_id: kycVerifiedUser.id,
+      status: 'VERIFIED',
+      document_type: 'DRIVERS_LICENSE',
+      document_front: '/docs/kyc-verified/front.jpg',
+      document_back: '/docs/kyc-verified/back.jpg',
+      selfie: '/docs/kyc-verified/selfie.jpg'
+    }
+  });
+
+  const kycRejectedUser = await prisma.user.create({
+    data: {
+      email: 'kyc-rejected@example.com',
+      name: 'KYC Rejected',
+      username: 'kyc-rejected',
+      emailVerified: new Date(),
+      is_active: true,
+      profile: {
+        create: {
+          fullName: 'KYC Rejected',
+          country: 'US',
+          isKycVerified: false,
+          kycLevel: 0
+        }
+      },
+      notificationPreference: {
+        create: {
+          email: true,
+          push: true,
+          sms: false,
+          marketing: false,
+          security: true
+        }
+      }
+    }
+  });
+
+  await prisma.kYCVerification.create({
+    data: {
+      user_id: kycRejectedUser.id,
+      status: 'REJECTED',
+      document_type: 'ID_CARD',
+      document_front: '/docs/kyc-rejected/front.jpg',
+      document_back: '/docs/kyc-rejected/back.jpg',
+      selfie: '/docs/kyc-rejected/selfie.jpg',
+      rejection_reason: 'Document expired'
+    }
+  });
   
   // Create wallets for demo user
   const goldWallet = await prisma.wallet.upsert({
