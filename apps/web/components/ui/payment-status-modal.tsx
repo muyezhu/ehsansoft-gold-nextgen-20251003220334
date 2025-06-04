@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -10,6 +10,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { createFocusTrap } from '@/lib/a11y-utils';
 import { Loader2, CheckCircle, XCircle, AlertTriangle, Clock, ExternalLink } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { PaymentService, PaymentStatus, TransactionStatus } from '@/lib/services/payment';
@@ -34,6 +35,8 @@ export function PaymentStatusModal({
   const [pollingInterval, setPollingInterval] = useState<NodeJS.Timeout | null>(null);
   const [transactionStatus, setTransactionStatus] = useState<TransactionStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const focusTrapRef = useRef<ReturnType<typeof createFocusTrap> | null>(null);
 
   // Fetch transaction status
   const fetchStatus = async () => {
@@ -98,6 +101,20 @@ export function PaymentStatusModal({
     };
   }, [pollingInterval]);
 
+  // Manage focus trap when dialog is open
+  useEffect(() => {
+    if (open && dialogRef.current) {
+      focusTrapRef.current = createFocusTrap('payment-status-modal');
+      focusTrapRef.current.activate();
+      const firstButton = dialogRef.current.querySelector('button, a');
+      (firstButton as HTMLElement | null)?.focus();
+      return () => focusTrapRef.current?.deactivate();
+    }
+    return () => {
+      focusTrapRef.current?.deactivate();
+    };
+  }, [open]);
+
   // Get status icon based on payment status
   const getStatusIcon = (status: PaymentStatus) => {
     switch (status) {
@@ -134,7 +151,11 @@ export function PaymentStatusModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        className="sm:max-w-md"
+        id="payment-status-modal"
+        ref={dialogRef}
+      >
         <DialogHeader>
           <DialogTitle>Payment Status</DialogTitle>
           <DialogDescription>
