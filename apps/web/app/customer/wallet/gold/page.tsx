@@ -5,7 +5,8 @@ import {
   ArrowUp, ArrowDown, Wallet, Package, BarChart3, TrendingUp
 } from "lucide-react";
 import { useAuth0 } from "@auth0/auth0-react";
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
+// Use dynamic Recharts components to keep initial bundle small
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "@/lib/dynamic-recharts";
 import { TransactionHistory } from "@/components/wallet/TransactionHistory";
 import { useWalletBalance } from "@/hooks/useWallet";
 import { formatMoney, formatWeight } from "@/lib/utils";
