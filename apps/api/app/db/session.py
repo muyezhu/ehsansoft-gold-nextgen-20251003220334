@@ -32,7 +32,11 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
     """
     async with async_session_factory() as session:
         try:
+            # Provide the session to the caller
             yield session
+            # If no exception, commit the transaction
+            await session.commit()
         except Exception:
+            # Roll back on error and re-raise
             await session.rollback()
-            raise 
+            raise
