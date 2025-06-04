@@ -17,19 +17,6 @@ interface UserResponse {
 }
 
 // Define user types
-interface User {
-  id: string;
-  username: string;
-  email: string;
-  fullName: string;
-  role: 'user' | 'admin' | 'support';
-  status: 'active' | 'suspended' | 'pending';
-  createdAt: string;
-  lastLogin: string | null;
-  kycVerified: boolean;
-  goldBalance: number; // in grams
-  irtBalance: number; // in IRR
-}
 
 export async function GET(request: Request) {
   try {
@@ -41,50 +28,67 @@ export async function GET(request: Request) {
     const page = parseInt(searchParams.get('page') || '1', 10);
     const limit = parseInt(searchParams.get('limit') || '10', 10);
     const search = searchParams.get('search') || '';
-    const status = searchParams.get('status') || 'all';
-    const role = searchParams.get('role') || 'all';
-    
-    // Generate mock users data (in a real app, this would be a database query)
-    const allUsers = generateMockUsers(100);
-    
-    // Apply filters
-    let filteredUsers = [...allUsers];
-    
-    // Search filter
-    if (search) {
-      const searchLower = search.toLowerCase();
-      filteredUsers = filteredUsers.filter(user => 
-        user.username.toLowerCase().includes(searchLower) ||
-        user.email.toLowerCase().includes(searchLower) ||
-        user.fullName.toLowerCase().includes(searchLower)
-      );
-    }
-    
-    // Status filter
-    if (status !== 'all') {
-      filteredUsers = filteredUsers.filter(user => user.status === status);
-    }
-    
-    // Role filter
-    if (role !== 'all') {
-      filteredUsers = filteredUsers.filter(user => user.role === role);
-    }
-    
-    // Apply pagination
-    const offset = (page - 1) * limit;
-    const paginatedUsers = filteredUsers.slice(offset, offset + limit);
-    const total = filteredUsers.length;
-    
-    return NextResponse.json({
-      success: true,
-      data: paginatedUsers,
-      pagination: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit)
-      }
-    });
+  const status = searchParams.get('status') || 'all';
+  const role = searchParams.get('role') || 'all';
+
+  const where: any = {};
+
+  if (search) {
+    where.OR = [
+      { username: { contains: search, mode: 'insensitive' } },
+      { email: { contains: search, mode: 'insensitive' } },
+      { name: { contains: search, mode: 'insensitive' } },
+    ];
+  }
+
+  if (status !== 'all') {
+    where.is_active = status === 'active';
+  }
+
+  if (role !== 'all') {
+    where.userRoles = {
+      some: { role: { name: { equals: role, mode: 'insensitive' } } },
+    };
+  }
+
+  const skip = (page - 1) * limit;
+
+  const [total, users] = await prisma.$transaction([
+    prisma.user.count({ where }),
+    prisma.user.findMany({
+      where,
+      skip,
+      take: limit,
+      include: {
+        kyc: { select: { status: true } },
+        profile: { select: { phoneNumber: true } },
+        userRoles: { include: { role: true } },
+      },
+    }),
+  ]);
+
+  const formatted = users.map(u => ({
+    id: String(u.id),
+    name: u.name,
+    email: u.email,
+    phone: u.profile?.phoneNumber || null,
+    role: u.userRoles[0]?.role.name || null,
+    status: u.is_active ? 'active' : 'suspended',
+    createdAt: u.createdAt,
+    lastLogin: u.lastLogin,
+    kycVerification: u.kyc ? { status: u.kyc.status } : null,
+  }));
+
+  return NextResponse.json({
+    success: true,
+    data: formatted,
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    },
+  });
   } catch (error) {
     console.error('Error fetching users:', error);
     return NextResponse.json(
@@ -102,35 +106,47 @@ export async function POST(request: Request) {
     if (authResponse) return authResponse;
     
     const data = await request.json();
-    
-    // Validate required fields
+
     if (!data.username || !data.email || !data.fullName) {
       return NextResponse.json(
         { success: false, error: 'Missing required fields' },
         { status: 400 }
       );
     }
-    
-    // Generate mock user ID and creation date
-    const newUser = {
-      id: `USR-${Date.now()}`,
-      username: data.username,
-      email: data.email,
-      fullName: data.fullName,
-      role: data.role || 'user',
-      status: 'active',
-      createdAt: new Date().toISOString(),
-      lastLogin: null,
-      kycVerified: false,
-      goldBalance: 0,
-      irtBalance: 0,
-      ...data
-    };
-    
+
+    const user = await prisma.user.create({
+      data: {
+        username: data.username,
+        email: data.email,
+        name: data.fullName,
+        is_active: true,
+        profile: {
+          create: {
+            fullName: data.fullName,
+            phoneNumber: data.phone || null,
+          },
+        },
+      },
+      include: {
+        profile: true,
+      },
+    });
+
+    if (data.role) {
+      const role = await prisma.role.findFirst({
+        where: { name: { equals: data.role, mode: 'insensitive' } },
+      });
+      if (role) {
+        await prisma.userRole.create({
+          data: { userId: user.id, roleId: role.id },
+        });
+      }
+    }
+
     return NextResponse.json({
       success: true,
-      data: newUser,
-      message: 'User created successfully'
+      data: { id: String(user.id), name: user.name, email: user.email },
+      message: 'User created successfully',
     });
   } catch (error) {
     console.error('Error creating user:', error);
@@ -148,26 +164,53 @@ export async function PUT(request: Request) {
     const authResponse = await validateAdminAccess();
     if (authResponse) return authResponse;
     
-    const { id, ...data } = await request.json();
-    
+    const { id, role, ...data } = await request.json();
+
     if (!id) {
       return NextResponse.json(
         { success: false, error: 'User ID is required' },
         { status: 400 }
       );
     }
-    
-    // In a real application, this would update the user in the database
-    // For this demo, we'll just return success with the updated data
-    
+
+    const user = await prisma.user.update({
+      where: { id },
+      data: {
+        name: data.fullName,
+        email: data.email,
+        is_active: data.status ? data.status === 'active' : undefined,
+        profile: data.phone
+          ? {
+              update: { phoneNumber: data.phone },
+            }
+          : undefined,
+      },
+      include: { profile: true, userRoles: true },
+    });
+
+    if (role) {
+      const current = user.userRoles[0];
+      const roleRec = await prisma.role.findFirst({
+        where: { name: { equals: role, mode: 'insensitive' } },
+      });
+      if (roleRec) {
+        if (current) {
+          await prisma.userRole.update({
+            where: { id: current.id },
+            data: { roleId: roleRec.id },
+          });
+        } else {
+          await prisma.userRole.create({
+            data: { userId: user.id, roleId: roleRec.id },
+          });
+        }
+      }
+    }
+
     return NextResponse.json({
       success: true,
-      data: {
-        id,
-        ...data,
-        updatedAt: new Date().toISOString()
-      },
-      message: 'User updated successfully'
+      data: { id: String(user.id), name: user.name, email: user.email },
+      message: 'User updated successfully',
     });
   } catch (error) {
     console.error('Error updating user:', error);
@@ -178,36 +221,3 @@ export async function PUT(request: Request) {
   }
 }
 
-// Helper function to generate mock users
-function generateMockUsers(count: number): User[] {
-  const roles = ['user', 'admin', 'support'];
-  const statuses = ['active', 'suspended', 'pending'];
-  const users: User[] = [];
-  
-  for (let i = 0; i < count; i++) {
-    const randomNum = Math.floor(Math.random() * 1000);
-    const isAdmin = i < 5; // Make first 5 users admins for testing
-    
-    const user: User = {
-      id: `USR-${10000 + i}`,
-      username: `user${randomNum}`,
-      email: `user${randomNum}@example.com`,
-      fullName: `User ${randomNum}`,
-      role: isAdmin ? 'admin' : (Math.random() > 0.95 ? 'support' : 'user') as 'user' | 'admin' | 'support',
-      status: Math.random() > 0.9 ? 
-        (Math.random() > 0.5 ? 'suspended' : 'pending') : 
-        'active' as 'active' | 'suspended' | 'pending',
-      createdAt: new Date(Date.now() - Math.floor(Math.random() * 90) * 24 * 60 * 60 * 1000).toISOString(),
-      lastLogin: Math.random() > 0.2 ? 
-        new Date(Date.now() - Math.floor(Math.random() * 10) * 24 * 60 * 60 * 1000).toISOString() : 
-        null,
-      kycVerified: Math.random() > 0.3,
-      goldBalance: parseFloat((Math.random() * 10).toFixed(4)),
-      irtBalance: Math.floor(Math.random() * 100000000)
-    };
-    
-    users.push(user);
-  }
-  
-  return users;
-} 
