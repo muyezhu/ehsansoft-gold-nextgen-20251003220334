@@ -5,12 +5,21 @@ import {
   ArrowUp, ArrowDown, Wallet, Package, BarChart3, TrendingUp
 } from "lucide-react";
 import { useAuth0 } from "@auth0/auth0-react";
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
-import { TransactionHistory } from "@/components/wallet/TransactionHistory";
+import dynamic from 'next/dynamic';
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer
+} from '@/lib/dynamic-recharts';
+const TransactionHistory = dynamic(() => import('@/components/wallet/TransactionHistory').then(m => m.TransactionHistory), { ssr: false });
 import { useWalletBalance } from "@/hooks/useWallet";
 import { formatMoney, formatWeight } from "@/lib/utils";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import LivePriceUpdate from "./LivePriceUpdate";
+const LivePriceUpdate = dynamic(() => import('./LivePriceUpdate'), { ssr: false });
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
