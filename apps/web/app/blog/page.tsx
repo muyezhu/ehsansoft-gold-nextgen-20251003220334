@@ -194,9 +194,8 @@ export default function BlogPage() {
                 {featuredPosts.map((post) => (
                   <div key={post.id} className="bg-white rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
                     <div className="relative h-48 overflow-hidden">
-                      {/* TODO: Add 'images.unsplash.com' to next.config.js image domains */}
                       <Image
-                        src={post.image} 
+                        src={post.image}
                         alt={post.title}
                         fill
                         style={{ objectFit: 'cover' }}
@@ -275,9 +274,8 @@ export default function BlogPage() {
                     filteredPosts.map((post) => (
                       <div key={post.id} className="bg-white rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col md:flex-row">
                         <div className="md:w-1/3 h-48 md:h-auto relative">
-                          {/* TODO: Add 'images.unsplash.com' to next.config.js image domains */}
                           <Image
-                            src={post.image} 
+                            src={post.image}
                             alt={post.title}
                             fill
                             style={{ objectFit: 'cover' }}
@@ -370,9 +368,8 @@ export default function BlogPage() {
                     {blogPosts.slice(0, 4).map((post) => (
                       <div key={post.id} className="flex items-start">
                         <div className="relative w-16 h-16 rounded-lg overflow-hidden shrink-0 ml-3"> {/* Added relative positioning */}
-                          {/* TODO: Add 'images.unsplash.com' to next.config.js image domains */}
                           <Image
-                            src={post.image} 
+                            src={post.image}
                             alt={post.title}
                             fill
                             style={{ objectFit: 'cover' }}

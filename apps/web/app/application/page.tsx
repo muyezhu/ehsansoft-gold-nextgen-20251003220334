@@ -165,7 +165,6 @@ export default function ApplicationPage() {
                         style={{ objectFit: 'cover' }}
                         sizes="(max-width: 768px) 80vw, 50vw"
                         priority // This image is in the hero section
-                        // TODO: Add 'images.unsplash.com' to next.config.js image domains
                       />
                     </div>
                   </div>
@@ -195,7 +194,6 @@ export default function ApplicationPage() {
                       fill
                       style={{ objectFit: 'cover' }}
                       sizes="(max-width: 768px) 90vw, 50vw"
-                       // TODO: Add 'images.unsplash.com' to next.config.js image domains
                     />
                   </div>
                 </div>
@@ -275,7 +273,6 @@ export default function ApplicationPage() {
                           alt="QR Code for MelliGold App Download" // Slightly more descriptive
                           width={112} // w-28 is 112px
                           height={112} // h-28 is 112px
-                          // TODO: Add 'api.qrserver.com' to next.config.js image domains
                         />
                       </div>
                     </div>
@@ -294,7 +291,6 @@ export default function ApplicationPage() {
                         style={{ objectFit: 'contain' }} // 'contain' might be better if actual aspect ratio unknown
                         className="max-w-md"
                         // TODO: Verify actual dimensions and aspect ratio for this image.
-                        // TODO: Add 'images.unsplash.com' to next.config.js image domains
                       />
                     </div>
                   </div>
