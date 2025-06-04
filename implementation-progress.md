@@ -159,7 +159,7 @@ This document tracks the progress of implementing the recommendations from the `
 
 ## In Progress Tasks
 
-* 🔄 **Academy Articles:** Replacing placeholder content with real content from CMS or markdown files.
+* ✅ **Academy Articles:** Replaced placeholder content with markdown-based articles using Contentlayer.
 
 * 🔄 **Auth0 Integration:** Continuing to align all components to use the unified Auth0 approach.
 
