@@ -62,3 +62,82 @@ The following tasks address gaps identified during the audit. Each task lists af
 - **Effort**: M
 - **Depends on**: User auth tokens and proper backend events.
 
+
+## 11. Replace Mock Delivery Data with Real DB Queries
+- **Description**: Replace `DELIVERY_STATUSES` and `mockOrders` in the delivery page with real data loaded via Prisma.
+- **Files**: `apps/web/app/delivery/page.tsx`, `prisma/schema.prisma` (add `DeliveryOrder` model), related API route.
+- **Effort**: M
+- **Depends on**: Delivery tables migration.
+
+## 12. Remove Sample Notification Data
+- **Description**: Query notifications from the database instead of returning `mockNotifications`.
+- **Files**: `apps/web/app/api/notifications/route.ts`, dashboard components.
+- **Effort**: S
+- **Depends on**: Seeded notification records.
+
+## 13. Implement Admin Dashboard Stats via Prisma
+- **Description**: Compute dashboard metrics (total users, orders, volume) using Prisma queries.
+- **Files**: `apps/web/app/api/admin/dashboard/stats/route.ts`, admin dashboard widgets.
+- **Effort**: M
+- **Depends on**: Seeded order and user data.
+
+## 14. Replace Mock User and Order APIs with CRUD
+- **Description**: Remove `generateMockUsers` and `generateMockOrders` logic and implement real CRUD handlers using Prisma.
+- **Files**: `apps/web/app/api/admin/users/route.ts`, `apps/web/app/api/admin/orders/route.ts`.
+- **Effort**: L
+- **Depends on**: Authentication and existing models.
+
+## 15. Wire Withdrawal History to Database
+- **Description**: Fetch withdrawal transactions from the backend instead of using `mockTransactions`.
+- **Files**: `apps/web/app/customer/withdrawal/list/page.tsx`, withdrawal API routes.
+- **Effort**: M
+- **Depends on**: Completed withdrawal endpoints.
+
+## 16. Use Real Gold Price History
+- **Description**: Replace `mockPriceHistory` with data from `/api/market/gold-price`.
+- **Files**: `apps/web/app/customer/wallet/gold/page.tsx`, `apps/web/app/api/market/gold-price/route.ts`.
+- **Effort**: S
+- **Depends on**: Price history API availability.
+
+## 17. Persist Payment Methods
+- **Description**: Store and retrieve user payment methods from the database instead of the `mockCards` array.
+- **Files**: `apps/web/app/api/user/payment-methods/route.ts`, `prisma/schema.prisma`.
+- **Effort**: M
+- **Depends on**: Migration for payment methods table.
+
+## 18. Clean Prisma Schema Merge Markers
+- **Description**: Remove stray merge conflict markers from `prisma/schema.prisma` and regenerate the client.
+- **Files**: `prisma/schema.prisma`.
+- **Effort**: S
+- **Depends on**: None.
+
+## 19. Seed Demo KYC Requests
+- **Description**: Add example KYC requests in `prisma/seed.ts` so the admin dashboard has initial entries.
+- **Files**: `prisma/seed.ts`.
+- **Effort**: S
+- **Depends on**: KYC models.
+
+## 20. Add Zod Validation to Forms
+- **Description**: Ensure all forms use Zod schemas and display validation errors to users.
+- **Files**: various pages under `apps/web/app/customer` and `apps/web/app/admin`.
+- **Effort**: M
+- **Depends on**: ApiClient hooks.
+
+## 21. Enhance Accessibility of Navigation and Modals
+- **Description**: Add ARIA labels and keyboard focus management to navigation and modal components.
+- **Files**: `apps/web/components/Navbar.tsx`, modal components under `apps/web/components`.
+- **Effort**: M
+- **Depends on**: None.
+
+## 22. Dynamically Import Heavy Charts
+- **Description**: Load chart libraries using `next/dynamic` to reduce bundle size.
+- **Files**: chart widgets in `apps/web/components`.
+- **Effort**: M
+- **Depends on**: Next.js bundling.
+
+## 23. Document Environment Variables in README
+- **Description**: Expand `.env.sample` and README with required environment variables and setup instructions.
+- **Files**: `.env.sample`, `README.md`.
+- **Effort**: S
+- **Depends on**: None.
+
