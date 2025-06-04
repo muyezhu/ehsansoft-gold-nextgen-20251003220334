@@ -235,6 +235,15 @@ pnpm db:seed
 pnpm db:studio
 ```
 
+### Demo Credentials
+
+After seeding the database with `pnpm db:seed`, you can log into the application using the following accounts:
+
+- **Admin:** `admin@example.com`
+- **Demo User:** `demo@example.com`
+
+The default password for these accounts is `password`.
+
 ### Schema Overview
 
 The database schema includes models for:
