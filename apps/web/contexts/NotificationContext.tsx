@@ -33,34 +33,30 @@ interface NotificationProviderProps {
 export const NotificationProvider: React.FC<NotificationProviderProps> = ({ children }) => {
   const [state, setState] = useState<NotificationsState>(initialState);
 
-  // Fetch notifications (mock implementation)
+  // Fetch notifications from the API
   const fetchNotifications = async () => {
     setState((prev: NotificationsState) => ({ ...prev, isLoading: true, error: null }));
     try {
-      // This would be replaced with an actual API call
-      const mockNotifications: Notification[] = [
-        {
-          id: generateId(),
-          title: 'Gold purchase successful',
-          message: 'Your gold purchase of 0.5g has been completed successfully.',
-          type: 'success',
-          read: false,
-          createdAt: new Date().toISOString(),
-        },
-        {
-          id: generateId(),
-          title: 'Price alert',
-          message: 'Gold price has increased by 2% in the last hour.',
-          type: 'info',
-          read: false,
-          createdAt: new Date(Date.now() - 3600000).toISOString(),
-        },
-      ];
-      
+      const res = await fetch('/api/notifications?limit=10');
+      const json = await res.json();
+
+      if (!res.ok) {
+        throw new Error(json.error || 'Failed to fetch notifications');
+      }
+
+      const notifications: Notification[] = json.data.map((n: any) => ({
+        id: n.id,
+        title: n.title,
+        message: n.message,
+        type: n.type,
+        read: n.read,
+        createdAt: n.createdAt,
+      }));
+
       setState((prev: NotificationsState) => ({
-        ...prev, 
-        notifications: mockNotifications,
-        unreadCount: mockNotifications.filter(n => !n.read).length,
+        ...prev,
+        notifications,
+        unreadCount: notifications.filter(n => !n.read).length,
         isLoading: false
       }));
     } catch (error) {
