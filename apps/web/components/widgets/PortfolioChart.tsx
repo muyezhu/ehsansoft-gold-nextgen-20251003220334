@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, memo } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { WidgetConfig } from '@/lib/dashboard/dashboard-context';
@@ -20,7 +20,7 @@ interface PortfolioDataPoint {
   crypto?: number;
 }
 
-export function PortfolioChartWidget({ widget }: PortfolioChartWidgetProps) {
+export const PortfolioChartWidget = memo(function PortfolioChartWidget({ widget }: PortfolioChartWidgetProps) {
   const [timeframe, setTimeframe] = useState<string>(widget.settings?.period || '1w');
   const [data, setData] = useState<PortfolioDataPoint[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -195,4 +195,4 @@ export function PortfolioChartWidget({ widget }: PortfolioChartWidgetProps) {
       </div>
     </div>
   );
-} 
+});

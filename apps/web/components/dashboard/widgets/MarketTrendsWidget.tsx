@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, memo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
@@ -15,7 +15,7 @@ interface PriceDataPoint {
   price: number;
 }
 
-export function MarketTrendsWidget({ className = '' }: MarketTrendsWidgetProps) {
+export const MarketTrendsWidget = memo(function MarketTrendsWidget({ className = '' }: MarketTrendsWidgetProps) {
   const [period, setPeriod] = useState<'day' | 'week' | 'month'>('day');
   const [priceData, setPriceData] = useState<PriceDataPoint[]>([]);
   const [loading, setLoading] = useState(true);
@@ -174,4 +174,4 @@ export function MarketTrendsWidget({ className = '' }: MarketTrendsWidgetProps) 
       </CardContent>
     </Card>
   );
-} 
+});

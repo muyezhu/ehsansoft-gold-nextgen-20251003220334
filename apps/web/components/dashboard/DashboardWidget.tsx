@@ -5,8 +5,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Settings, X } from 'lucide-react';
 import { WidgetSettings } from './WidgetSettings';
-import { MarketTrendsWidget } from './widgets/MarketTrendsWidget';
-import { NotificationsWidget } from './widgets/NotificationsWidget';
+import {
+  DynamicMarketTrendsWidget,
+  DynamicNotificationsWidget,
+} from '@/lib/dynamic-components';
 
 interface WidgetConfig {
   id: string;
@@ -61,9 +63,9 @@ export function DashboardWidget({ widget, isEditing, onRemove, onSettingsUpdate 
 
     switch (widget.type) {
       case 'goldChart':
-        return <MarketTrendsWidget />;
+        return <DynamicMarketTrendsWidget />;
       case 'notifications':
-        return <NotificationsWidget />;
+        return <DynamicNotificationsWidget />;
       // Other widget types will be rendered based on the widgets defined in the page components
       default:
         return (

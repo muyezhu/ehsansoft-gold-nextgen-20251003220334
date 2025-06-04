@@ -22,6 +22,7 @@ import { Separator } from '@/components/ui/separator';
 import { format } from 'date-fns';
 import { User, Clock, FileText, Eye, ArrowRightLeft, Download, AlertTriangle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { Image } from '@/components/ui/image';
 
 // Types for document version tracking
 interface DocumentVersion {
@@ -404,9 +405,11 @@ const DocumentHistoryTracker: React.FC<DocumentHistoryTrackerProps> = ({
                   <h4 className="font-medium mb-3">Document Preview</h4>
                   <div className="border rounded-lg overflow-hidden bg-gray-50 dark:bg-gray-900 flex justify-center items-center p-4 h-[400px]">
                     {selectedVersion.mimeType.startsWith('image/') ? (
-                      <img 
-                        src={selectedVersion.url} 
-                        alt={`Preview of ${selectedVersion.fileName}`} 
+                      <Image
+                        src={selectedVersion.url}
+                        alt={`Preview of ${selectedVersion.fileName}`}
+                        width={800}
+                        height={600}
                         className="max-h-full object-contain"
                       />
                     ) : (
@@ -456,9 +459,11 @@ const DocumentHistoryTracker: React.FC<DocumentHistoryTrackerProps> = ({
                     </div>
                     <div className="border rounded-lg overflow-hidden bg-gray-50 dark:bg-gray-900 flex justify-center items-center p-4 h-[350px]">
                       {comparisonVersion.mimeType.startsWith('image/') ? (
-                        <img 
-                          src={comparisonVersion.url} 
-                          alt={`Preview of ${comparisonVersion.fileName}`} 
+                        <Image
+                          src={comparisonVersion.url}
+                          alt={`Preview of ${comparisonVersion.fileName}`}
+                          width={800}
+                          height={600}
                           className="max-h-full object-contain"
                         />
                       ) : (
@@ -488,9 +493,11 @@ const DocumentHistoryTracker: React.FC<DocumentHistoryTrackerProps> = ({
                     </div>
                     <div className="border rounded-lg overflow-hidden bg-gray-50 dark:bg-gray-900 flex justify-center items-center p-4 h-[350px]">
                       {selectedVersion.mimeType.startsWith('image/') ? (
-                        <img 
-                          src={selectedVersion.url} 
-                          alt={`Preview of ${selectedVersion.fileName}`} 
+                        <Image
+                          src={selectedVersion.url}
+                          alt={`Preview of ${selectedVersion.fileName}`}
+                          width={800}
+                          height={600}
                           className="max-h-full object-contain"
                         />
                       ) : (
