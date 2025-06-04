@@ -171,7 +171,6 @@ class Settings(BaseSettings):
             "AWS_S3_BUCKET_NAME": None,
             "AWS_S3_REGION": None,
             # SUMSUB_TIMEOUT is not a secret, has a default, so not included in critical secret check.
-          main
         }
         
         errors = []
