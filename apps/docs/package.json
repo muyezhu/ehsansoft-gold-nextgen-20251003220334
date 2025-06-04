@@ -38,7 +38,7 @@
     "@types/react": "19.1.0",
     "@types/react-dom": "19.1.1",
     "@types/flexsearch": "^0.7.3",
-    "eslint": "^9.25.0",
+    "eslint": "^8.57.0",
     "typescript": "5.8.2",
     "autoprefixer": "^10.4.14",
     "postcss": "^8.4.27",
