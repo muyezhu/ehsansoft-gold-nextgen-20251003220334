@@ -15,7 +15,7 @@ import {
   PieChart,
   Pie,
   Cell
-} from 'recharts';
+} from '@/lib/dynamic-recharts';
 
 interface ChartDataResponse {
   tradingVolume: { month: string; volume: number }[];

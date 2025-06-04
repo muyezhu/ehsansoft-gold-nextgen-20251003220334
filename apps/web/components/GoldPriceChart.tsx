@@ -1,15 +1,15 @@
 import { useState, useEffect } from 'react';
 // @ts-ignore - Adding ts-ignore until recharts types are installed
-import { 
-  LineChart, 
-  Line, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
-  Legend, 
-  ResponsiveContainer 
-} from 'recharts';
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer
+} from '@/lib/dynamic-recharts';
 
 // Define the data type for gold price data points
 interface GoldPricePoint {

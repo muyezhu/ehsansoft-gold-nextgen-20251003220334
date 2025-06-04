@@ -53,7 +53,7 @@ import {
   PieChart,
   Pie,
   Cell,
-} from 'recharts';
+} from '@/lib/dynamic-recharts';
 import {
   PieChart as PieChartIcon,
   FilePdf,

@@ -10,7 +10,7 @@ import {
   Tooltip,
   ResponsiveContainer,
   ReferenceLine
-} from 'recharts';
+} from '@/lib/dynamic-recharts';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';

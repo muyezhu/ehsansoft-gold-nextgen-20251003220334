@@ -11,7 +11,7 @@ import {
   ResponsiveContainer,
   Area,
   AreaChart
-} from 'recharts';
+} from '@/lib/dynamic-recharts';
 
 export interface DataPoint {
   date: string | Date;

@@ -14,7 +14,7 @@ import {
   Area,
   ComposedChart,
   Bar
-} from 'recharts';
+} from '@/lib/dynamic-recharts';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
