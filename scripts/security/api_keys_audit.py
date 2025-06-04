@@ -237,9 +237,7 @@ def scan_directory(directory: str, patterns: List[str]) -> List[Finding]:
 def check_next_config(findings: List[Finding]) -> List[Finding]:
     """Check Next.js config for environment variables."""
     next_config_paths = [
-        'apps/web/next.config.js', 
         'apps/web/next.config.mjs',
-        'next.config.js',
         'next.config.mjs'
     ]
     
