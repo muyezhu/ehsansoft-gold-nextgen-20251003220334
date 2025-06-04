@@ -655,17 +655,50 @@ async def export_orders(
         result = await db.execute(query)
         orders = result.scalars().all()
 
-        # In a real implementation, we would generate and store the export file
-        # For now, just return a mock response
         export_id = str(uuid4())
+        export_dir = settings.PATHS.BASE_DIR / "exports"
+        export_dir.mkdir(parents=True, exist_ok=True)
+        file_path = export_dir / f"orders_{export_id}.csv"
 
-        # Log audit
+        import csv
+
+        fieldnames = [
+            "id",
+            "user_id",
+            "order_type",
+            "asset",
+            "quantity",
+            "price",
+            "total_amount",
+            "status",
+            "created_at",
+        ]
+
+        with open(file_path, "w", newline="", encoding="utf-8") as csvfile:
+            writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+            writer.writeheader()
+            for order in orders:
+                writer.writerow(
+                    {
+                        "id": order.id,
+                        "user_id": order.user_id,
+                        "order_type": order.order_type,
+                        "asset": order.asset,
+                        "quantity": order.quantity,
+                        "price": order.price,
+                        "total_amount": order.total_amount,
+                        "status": order.status,
+                        "created_at": order.created_at.isoformat(),
+                    }
+                )
+
         await audit["log_audit"](
             details={
                 "filter_options": filter_options.dict(),
                 "export_format": export_format,
                 "record_count": len(orders),
                 "export_id": export_id,
+                "file_path": str(file_path),
             }
         )
 
