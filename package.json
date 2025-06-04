@@ -2,6 +2,10 @@
   "name": "melligold-nextgen",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "build": "turbo run build",
     "dev": "npx turbo run dev",
@@ -19,7 +23,8 @@
     "db:reset": "prisma migrate reset --force",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
-    "a11y:audit": "node apps/web/scripts/a11y-audit.cjs"
+    "a11y:audit": "node apps/web/scripts/a11y-audit.cjs",
+    "test": "pnpm -r test --if-present"
   },
   "devDependencies": {
     "@playwright/test": "^1.52.0",
