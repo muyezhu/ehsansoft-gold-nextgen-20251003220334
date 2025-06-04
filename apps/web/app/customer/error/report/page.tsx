@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { zodResolver } from "@hookform/resolvers/zod";
 import Navbar from "../../../../components/Navbar";
 import Sidebar from "../../../../components/Sidebar";
 import { useSupabase } from "../../../../hooks/useSupabase";
@@ -24,11 +27,32 @@ export default function ErrorReportPage() {
   const router = useRouter();
   
   // Form state
-  const [errorType, setErrorType] = useState<string>("");
-  const [errorDescription, setErrorDescription] = useState<string>("");
   const [attachments, setAttachments] = useState<File[]>([]);
   const [attachmentUrls, setAttachmentUrls] = useState<string[]>([]);
-  const [contactMethod, setContactMethod] = useState<string>("email");
+
+  const reportSchema = z.object({
+    errorType: z.string().nonempty("لطفا نوع مشکل را انتخاب کنید"),
+    errorDescription: z
+      .string()
+      .min(10, "لطفا توضیحی درباره مشکل بنویسید (حداقل ۱۰ کاراکتر)"),
+    contactMethod: z.enum(["email", "sms", "call"]),
+  });
+
+  type ReportFormData = z.infer<typeof reportSchema>;
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+    reset,
+  } = useForm<ReportFormData>({
+    resolver: zodResolver(reportSchema),
+    defaultValues: {
+      errorType: "",
+      errorDescription: "",
+      contactMethod: "email",
+    },
+  });
   
   // UI state
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -63,20 +87,11 @@ export default function ErrorReportPage() {
   };
   
   // Form submit handler
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const onSubmit = async (data: ReportFormData) => {
     setIsSubmitting(true);
     setError(null);
-    
+
     try {
-      // Validation
-      if (!errorType) {
-        throw new Error("لطفا نوع مشکل را انتخاب کنید");
-      }
-      
-      if (!errorDescription || errorDescription.length < 10) {
-        throw new Error("لطفا توضیحی درباره مشکل بنویسید (حداقل ۱۰ کاراکتر)");
-      }
       
       // Check if user is authenticated
       const { data: { session } } = await supabase.auth.getSession();
@@ -116,10 +131,10 @@ export default function ErrorReportPage() {
         .from('error_reports')
         .insert({
           user_id: session.user.id,
-          error_type: errorType,
-          description: errorDescription,
+          error_type: data.errorType,
+          description: data.errorDescription,
           attachments: uploadedUrls,
-          contact_method: contactMethod,
+          contact_method: data.contactMethod,
           status: 'pending',
           created_at: new Date().toISOString()
         });
@@ -130,8 +145,7 @@ export default function ErrorReportPage() {
       setSuccess(true);
       
       // Reset form
-      setErrorType("");
-      setErrorDescription("");
+      reset();
       setAttachments([]);
       setAttachmentUrls([]);
       
@@ -194,7 +208,7 @@ export default function ErrorReportPage() {
                   </div>
                 )}
                 
-                <form onSubmit={handleSubmit} className="space-y-6">
+                <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
                   {/* Error Type */}
                   <div>
                     <label htmlFor="errorType" className="block text-dark-500 mb-2 font-medium">
@@ -203,15 +217,16 @@ export default function ErrorReportPage() {
                     <select
                       id="errorType"
                       className="w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none"
-                      value={errorType}
-                      onChange={(e) => setErrorType(e.target.value)}
-                      required
+                      {...register("errorType")}
                     >
                       <option value="" disabled>انتخاب کنید</option>
                       {errorTypes.map((type) => (
                         <option key={type.id} value={type.id}>{type.label}</option>
                       ))}
                     </select>
+                    {errors.errorType && (
+                      <p className="text-xs text-red-500 mt-1">{errors.errorType.message}</p>
+                    )}
                   </div>
                   
                   {/* Error Description */}
@@ -223,11 +238,11 @@ export default function ErrorReportPage() {
                       id="errorDescription"
                       className="w-full border border-gray-300 rounded-xl p-4 h-32 focus:outline-none resize-none"
                       placeholder="لطفا مشکل خود را با جزئیات کامل شرح دهید..."
-                      value={errorDescription}
-                      onChange={(e) => setErrorDescription(e.target.value)}
-                      required
-                      minLength={10}
+                      {...register("errorDescription")}
                     />
+                    {errors.errorDescription && (
+                      <p className="text-xs text-red-500 mt-1">{errors.errorDescription.message}</p>
+                    )}
                     <p className="text-xs text-dark-300 mt-1">
                       لطفا مراحلی که طی کرده‌اید و منجر به بروز خطا شده است را ذکر کنید
                     </p>
@@ -288,10 +303,8 @@ export default function ErrorReportPage() {
                       <label className="flex items-center">
                         <input
                           type="radio"
-                          name="contactMethod"
                           value="email"
-                          checked={contactMethod === "email"}
-                          onChange={() => setContactMethod("email")}
+                          {...register("contactMethod")}
                           className="ml-2"
                         />
                         <span>ایمیل</span>
@@ -299,10 +312,8 @@ export default function ErrorReportPage() {
                       <label className="flex items-center">
                         <input
                           type="radio"
-                          name="contactMethod"
                           value="sms"
-                          checked={contactMethod === "sms"}
-                          onChange={() => setContactMethod("sms")}
+                          {...register("contactMethod")}
                           className="ml-2"
                         />
                         <span>پیامک</span>
@@ -310,10 +321,8 @@ export default function ErrorReportPage() {
                       <label className="flex items-center">
                         <input
                           type="radio"
-                          name="contactMethod"
                           value="call"
-                          checked={contactMethod === "call"}
-                          onChange={() => setContactMethod("call")}
+                          {...register("contactMethod")}
                           className="ml-2"
                         />
                         <span>تماس تلفنی</span>

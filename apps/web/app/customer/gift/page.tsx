@@ -1,6 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -44,10 +47,37 @@ export default function GiftCardPage() {
   
   // Form states
   const [selectedTemplate, setSelectedTemplate] = useState<number>(1);
-  const [amount, setAmount] = useState<string>("0.1");
-  const [receiverName, setReceiverName] = useState<string>("");
-  const [receiverEmail, setReceiverEmail] = useState<string>("");
-  const [message, setMessage] = useState<string>("");
+
+  const giftSchema = z.object({
+    amount: z
+      .string()
+      .refine((val) => parseFloat(val) > 0, {
+        message: "مقدار طلا باید بیشتر از صفر باشد",
+      }),
+    receiverName: z.string().min(1, "لطفاً نام گیرنده را وارد کنید"),
+    receiverEmail: z.string().email("لطفاً ایمیل معتبر وارد کنید"),
+    message: z.string().max(200).optional(),
+  });
+
+  type GiftFormData = z.infer<typeof giftSchema>;
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+    reset,
+    watch,
+  } = useForm<GiftFormData>({
+    resolver: zodResolver(giftSchema),
+    defaultValues: {
+      amount: "0.1",
+      receiverName: "",
+      receiverEmail: "",
+      message: "",
+    },
+  });
+
+  const messageValue = watch("message");
   
   // Mock gift card history
   const [giftCards, setGiftCards] = useState<GiftCard[]>([]);
@@ -147,29 +177,11 @@ export default function GiftCardPage() {
   }, [supabase, router]);
 
   // Handle form submission
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    // Form validation
-    if (!receiverName.trim()) {
-      setError('لطفاً نام گیرنده را وارد کنید');
-      return;
-    }
-    
-    if (!receiverEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(receiverEmail)) {
-      setError('لطفاً ایمیل معتبر وارد کنید');
-      return;
-    }
-    
-    if (parseFloat(amount) <= 0) {
-      setError('مقدار طلا باید بیشتر از صفر باشد');
-      return;
-    }
-    
+  const onSubmit = async (data: GiftFormData) => {
     try {
       setIsSubmitting(true);
       setError(null);
-      
+
       // Mock API call
       // In production, you would make a real API call to create the gift card
       await new Promise(resolve => setTimeout(resolve, 1500));
@@ -180,24 +192,21 @@ export default function GiftCardPage() {
       // Add to gift cards list
       const newGiftCard: GiftCard = {
         id: `gift-${10000 + giftCards.length + 1}`,
-        amount: parseFloat(amount),
-        receiver_name: receiverName,
-        receiver_email: receiverEmail,
-        message: message,
+        amount: parseFloat(data.amount),
+        receiver_name: data.receiverName,
+        receiver_email: data.receiverEmail,
+        message: data.message || "",
         status: "pending",
         created_at: new Date().toISOString(),
         expires_at: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString(),
         code: newCode,
         template_id: selectedTemplate
       };
-      
+
       setGiftCards(prev => [newGiftCard, ...prev]);
-      
+
       // Reset form
-      setAmount("0.1");
-      setReceiverName("");
-      setReceiverEmail("");
-      setMessage("");
+      reset();
       setSelectedTemplate(1);
       
       // Show success message
@@ -333,7 +342,7 @@ export default function GiftCardPage() {
                     کارت هدیه از طریق ایمیل ارسال می‌شود و گیرنده می‌تواند آن را به حساب خود در ملی گلد منتقل کند.
                   </p>
                   
-                  <form onSubmit={handleSubmit}>
+                  <form onSubmit={handleSubmit(onSubmit)}>
                     {/* Template Selection */}
                     <div className="mb-8">
                       <h3 className="text-dark-500 font-medium mb-4">انتخاب طرح کارت هدیه</h3>
@@ -388,10 +397,12 @@ export default function GiftCardPage() {
                           step="0.001"
                           min="0.01"
                           max="10"
-                          value={amount}
-                          onChange={(e) => setAmount(e.target.value)}
+                          {...register("amount")}
                           className="w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none"
                         />
+                        {errors.amount && (
+                          <p className="text-xs text-red-500 mt-1">{errors.amount.message}</p>
+                        )}
                         <p className="text-dark-300 text-xs mt-1">حداقل مقدار: 0.01 گرم، حداکثر: 10 گرم</p>
                       </div>
                       
@@ -402,11 +413,13 @@ export default function GiftCardPage() {
                         <input
                           type="text"
                           id="receiverName"
-                          value={receiverName}
-                          onChange={(e) => setReceiverName(e.target.value)}
+                          {...register("receiverName")}
                           placeholder="نام و نام خانوادگی گیرنده"
                           className="w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none"
                         />
+                        {errors.receiverName && (
+                          <p className="text-xs text-red-500 mt-1">{errors.receiverName.message}</p>
+                        )}
                       </div>
                       
                       <div>
@@ -416,11 +429,13 @@ export default function GiftCardPage() {
                         <input
                           type="email"
                           id="receiverEmail"
-                          value={receiverEmail}
-                          onChange={(e) => setReceiverEmail(e.target.value)}
+                          {...register("receiverEmail")}
                           placeholder="example@email.com"
                           className="w-full border border-gray-300 rounded-xl h-12 px-4 focus:outline-none"
                         />
+                        {errors.receiverEmail && (
+                          <p className="text-xs text-red-500 mt-1">{errors.receiverEmail.message}</p>
+                        )}
                       </div>
                       
                       <div>
@@ -429,14 +444,13 @@ export default function GiftCardPage() {
                         </label>
                         <textarea
                           id="message"
-                          value={message}
-                          onChange={(e) => setMessage(e.target.value)}
+                          {...register("message")}
                           placeholder="پیام خود را برای گیرنده بنویسید"
                           className="w-full border border-gray-300 rounded-xl h-32 px-4 py-3 focus:outline-none resize-none"
                           maxLength={200}
                         />
                         <p className="text-dark-300 text-xs mt-1">
-                          {message.length}/200 کاراکتر
+                          {(messageValue || "").length}/200 کاراکتر
                         </p>
                       </div>
                     </div>
