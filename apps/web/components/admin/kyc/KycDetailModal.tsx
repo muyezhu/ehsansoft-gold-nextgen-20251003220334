@@ -21,12 +21,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Loader2, CheckCircle, XCircle, FileText, UserCircle, CalendarDays, Edit3, Info } from 'lucide-react';
+import { Loader2, FileText, UserCircle, Edit3, Info, AlertCircle } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
 
-// This should align with KYCVerificationStatus enum from backend if possible, or use string literals
-// For simplicity, using string literals as defined in AdminKycUpdatePayload
-const KACTIONABLE_STATUSES = ['VERIFIED', 'REJECTED'];
 
 interface KycDetailModalProps {
   kycDetail: AdminKycDetail | null;
@@ -132,10 +129,51 @@ export default function KycDetailModal({
         {/* Document Paths */}
         <div className="space-y-3 py-4 border-t">
           <h4 className="font-semibold text-primary flex items-center"><FileText className="h-5 w-5 mr-2 rtl:ml-2 rtl:mr-0" />Submitted Documents</h4>
-          <p className="text-sm"><strong>ID Front:</strong> {kycDetail.document_front_path || 'Not provided'}</p>
-          <p className="text-sm"><strong>ID Back:</strong> {kycDetail.document_back_path || 'Not provided'}</p>
-          <p className="text-sm"><strong>Selfie:</strong> {kycDetail.selfie_path || 'Not provided'}</p>
-          {/* TODO: In a real app, these paths would be links to view/download the images, possibly via another secured endpoint */}
+          <p className="text-sm">
+            <strong>ID Front:</strong>{' '}
+            {kycDetail.document_front_path ? (
+              <a
+                href={kycDetail.document_front_path}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-600 underline"
+              >
+                Download
+              </a>
+            ) : (
+              'Not provided'
+            )}
+          </p>
+          <p className="text-sm">
+            <strong>ID Back:</strong>{' '}
+            {kycDetail.document_back_path ? (
+              <a
+                href={kycDetail.document_back_path}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-600 underline"
+              >
+                Download
+              </a>
+            ) : (
+              'Not provided'
+            )}
+          </p>
+          <p className="text-sm">
+            <strong>Selfie:</strong>{' '}
+            {kycDetail.selfie_path ? (
+              <a
+                href={kycDetail.selfie_path}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-600 underline"
+              >
+                Download
+              </a>
+            ) : (
+              'Not provided'
+            )}
+          </p>
         </div>
 
         {/* Admin Notes from Metadata */}
