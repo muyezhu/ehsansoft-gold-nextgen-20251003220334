@@ -1,6 +1,9 @@
 "use client";
 
-import { useState, FormEvent } from "react";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,88 +11,50 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
 import Link from "next/link";
 
-// Define a type for form data - can be expanded
-interface UserFormData {
-  firstName: string;
-  lastName: string;
-  email: string;
-  username: string;
-  password: string;
-  confirmPassword: string;
-  // roles: string[]; // Example for later
-  // kycStatus: string; // Example for later
-}
 
 export default function AddUserPage() {
   const router = useRouter();
   const { toast } = useToast();
-  const [formData, setFormData] = useState<UserFormData>({
-    firstName: "",
-    lastName: "",
-    email: "",
-    username: "",
-    password: "",
-    confirmPassword: "",
-    // roles: [],
-    // kycStatus: 'Pending',
-  });
   const [isLoading, setIsLoading] = useState(false);
-  const [errors, setErrors] = useState<
-    Partial<Record<keyof UserFormData, string>>
-  >({});
 
-  const handleInputChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
-  ) => {
-    // Add HTMLSelectElement for roles/status later
-    const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
-    // Clear error for this field when user starts typing
-    if (errors[name as keyof UserFormData]) {
-      setErrors((prev) => ({ ...prev, [name]: undefined }));
-    }
-  };
+  const userSchema = z
+    .object({
+      firstName: z.string().nonempty("First name is required."),
+      lastName: z.string().nonempty("Last name is required."),
+      email: z.string().email("Email is invalid."),
+      username: z.string().nonempty("Username is required."),
+      password: z.string().min(8, "Password must be at least 8 characters long."),
+      confirmPassword: z.string(),
+    })
+    .refine((data) => data.password === data.confirmPassword, {
+      path: ["confirmPassword"],
+      message: "Passwords do not match.",
+    });
 
-  const validateForm = (): boolean => {
-    const newErrors: Partial<Record<keyof UserFormData, string>> = {};
-    if (!formData.firstName.trim())
-      newErrors.firstName = "First name is required.";
-    if (!formData.lastName.trim())
-      newErrors.lastName = "Last name is required.";
-    if (!formData.email.trim()) {
-      newErrors.email = "Email is required.";
-    } else if (!/\S+@\S+\.\S+/.test(formData.email)) {
-      newErrors.email = "Email is invalid.";
-    }
-    if (!formData.username.trim()) newErrors.username = "Username is required.";
-    if (!formData.password) {
-      newErrors.password = "Password is required.";
-    } else if (formData.password.length < 8) {
-      newErrors.password = "Password must be at least 8 characters long.";
-    }
-    if (formData.password !== formData.confirmPassword) {
-      newErrors.confirmPassword = "Passwords do not match.";
-    }
+  type UserFormData = z.infer<typeof userSchema>;
 
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
-  };
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+    reset,
+  } = useForm<UserFormData>({
+    resolver: zodResolver(userSchema),
+    defaultValues: {
+      firstName: "",
+      lastName: "",
+      email: "",
+      username: "",
+      password: "",
+      confirmPassword: "",
+    },
+  });
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!validateForm()) {
-      toast({
-        title: "Validation Error",
-        description: "Please check the form for errors.",
-        variant: "destructive",
-      });
-      return;
-    }
-
+  const onSubmit = async (data: UserFormData) => {
     setIsLoading(true);
     try {
       // Exclude confirmPassword from the payload
-      const { confirmPassword, ...payload } = formData;
+      const { confirmPassword, ...payload } = data;
 
       const response = await fetch("/api/admin/users", {
         method: "POST",
@@ -107,9 +72,10 @@ export default function AddUserPage() {
 
       toast({
         title: "User Added Successfully",
-        description: `${formData.firstName} ${formData.lastName} has been added.`,
+        description: `${data.firstName} ${data.lastName} has been added.`,
         variant: "success",
       });
+      reset();
       router.push("/admin/users"); // Redirect to user list
     } catch (err: any) {
       toast({
@@ -131,15 +97,13 @@ export default function AddUserPage() {
         </Link>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
             <Label htmlFor="firstName">First Name</Label>
             <Input
               id="firstName"
-              name="firstName"
-              value={formData.firstName}
-              onChange={handleInputChange}
+              {...register("firstName")}
               className={errors.firstName ? "border-red-500" : ""}
             />
             {errors.firstName && (
@@ -150,9 +114,7 @@ export default function AddUserPage() {
             <Label htmlFor="lastName">Last Name</Label>
             <Input
               id="lastName"
-              name="lastName"
-              value={formData.lastName}
-              onChange={handleInputChange}
+              {...register("lastName")}
               className={errors.lastName ? "border-red-500" : ""}
             />
             {errors.lastName && (
@@ -165,10 +127,8 @@ export default function AddUserPage() {
           <Label htmlFor="email">Email</Label>
           <Input
             id="email"
-            name="email"
             type="email"
-            value={formData.email}
-            onChange={handleInputChange}
+            {...register("email")}
             className={errors.email ? "border-red-500" : ""}
           />
           {errors.email && (
@@ -180,9 +140,7 @@ export default function AddUserPage() {
           <Label htmlFor="username">Username</Label>
           <Input
             id="username"
-            name="username"
-            value={formData.username}
-            onChange={handleInputChange}
+            {...register("username")}
             className={errors.username ? "border-red-500" : ""}
           />
           {errors.username && (
@@ -194,10 +152,8 @@ export default function AddUserPage() {
           <Label htmlFor="password">Password</Label>
           <Input
             id="password"
-            name="password"
             type="password"
-            value={formData.password}
-            onChange={handleInputChange}
+            {...register("password")}
             className={errors.password ? "border-red-500" : ""}
           />
           {errors.password && (
@@ -209,10 +165,8 @@ export default function AddUserPage() {
           <Label htmlFor="confirmPassword">Confirm Password</Label>
           <Input
             id="confirmPassword"
-            name="confirmPassword"
             type="password"
-            value={formData.confirmPassword}
-            onChange={handleInputChange}
+            {...register("confirmPassword")}
             className={errors.confirmPassword ? "border-red-500" : ""}
           />
           {errors.confirmPassword && (
