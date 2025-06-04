@@ -195,7 +195,6 @@ export default function Navbar() {
                       onClick={handleClearSearch}
                       className="absolute left-8 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 focus-visible:ring-1 focus-visible:ring-primary rounded-sm"
                       aria-label={t('common.clearSearch')}
-                      className="absolute left-8 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
                     >
                       <X className="w-4 h-4" aria-hidden="true" />
                     </button>
@@ -204,18 +203,14 @@ export default function Navbar() {
                     onClick={handleSearchClick}
                     className="absolute left-2 top-1/2 transform -translate-y-1/2 text-primary focus-visible:ring-1 focus-visible:ring-primary rounded-sm"
                     aria-label={t('common.submitSearch')}
-                    className="absolute left-2 top-1/2 transform -translate-y-1/2 text-primary"
                   >
                     <Search className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </div>
               ) : (
-                <button 
-                  onClick={() => setShowSearchInput(true)}
-                  className="p-2 text-gray-600 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
                 <button
                   onClick={handleSearchClick}
-                  className="p-2 text-gray-600 hover:text-primary focus:outline-none"
+                  className="p-2 text-gray-600 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md"
                   aria-label={t('common.search')}
                 >
                   <Search className="w-5 h-5" aria-hidden="true" />
@@ -277,7 +272,6 @@ export default function Navbar() {
                 id="user-menu-button"
                 onClick={() => setShowUserMenu(!showUserMenu)}
                 className="flex items-center space-x-2 space-x-reverse focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 rounded-md p-1"
-                className="flex items-center space-x-2 space-x-reverse focus:outline-none"
                 aria-label={t('user.userMenu')}
                 aria-expanded={showUserMenu}
                 aria-controls="user-menu-panel"
@@ -310,9 +304,10 @@ export default function Navbar() {
                     {t('nav.help')}
                   </Link>
                   <hr className="my-1 border-gray-200" />
-                  <button className="w-full text-right px-4 py-2 text-sm text-red-600 hover:bg-gray-100 flex items-center focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-red-500 rounded-md">
-                    <LogOut className="w-4 h-4 ml-2" />
-                  <button role="menuitem" className="w-full text-right px-4 py-2 text-sm text-red-600 hover:bg-gray-100 flex items-center">
+                  <button
+                    role="menuitem"
+                    className="w-full text-right px-4 py-2 text-sm text-red-600 hover:bg-gray-100 flex items-center focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-red-500 rounded-md"
+                  >
                     <LogOut className="w-4 h-4 ml-2" aria-hidden="true" />
                     {t('nav.logout')}
                   </button>
