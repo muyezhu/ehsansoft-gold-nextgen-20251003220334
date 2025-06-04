@@ -709,7 +709,6 @@ model UserRole {
 
   @@unique([userId, roleId])
   @@map("user_roles")
-=======
 }
 
 enum EntityType {
@@ -748,7 +747,8 @@ model DataRetentionPolicy {
   updatedAt        DateTime        @updatedAt
 
   @@map("data_retention_policies")
-=======
+}
+
 enum AlertCondition {
   ABOVE
   BELOW
