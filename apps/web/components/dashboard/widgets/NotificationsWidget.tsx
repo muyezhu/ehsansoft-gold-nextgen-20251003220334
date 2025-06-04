@@ -2,7 +2,7 @@
 
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, memo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Bell, AlertCircle, Clock, Info, Check, X, Loader2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -16,7 +16,7 @@ interface NotificationsWidgetProps {
 
 // The Notification interface is now imported from useApiClient
 
-export function NotificationsWidget({ className = '' }: NotificationsWidgetProps) {
+export const NotificationsWidget = memo(function NotificationsWidget({ className = '' }: NotificationsWidgetProps) {
   const {
     getNotifications,
     markNotificationAsRead,
@@ -250,4 +250,4 @@ export function NotificationsWidget({ className = '' }: NotificationsWidgetProps
       </CardContent>
     </Card>
   );
-}
+});

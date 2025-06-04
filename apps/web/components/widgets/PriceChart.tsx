@@ -2,7 +2,7 @@
 
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, memo } from 'react';
 // import { Card, CardContent } from '@/components/ui/card'; // Not used directly, part of layout
 // import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'; // Not used
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -22,7 +22,7 @@ const formatDateForChart = (isoDateString: string): string => {
   return dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 };
 
-export function PriceChartWidget({ widget }: PriceChartWidgetProps) {
+export const PriceChartWidget = memo(function PriceChartWidget({ widget }: PriceChartWidgetProps) {
   const { getHistoricalGoldPrices, isAuthenticated, isLoadingSession } = useApiClient();
   const [timeframe, setTimeframe] = useState<string>(widget.settings?.period || '1w');
   const [chartData, setChartData] = useState<HistoricalPricePoint[]>([]);
@@ -156,4 +156,4 @@ export function PriceChartWidget({ widget }: PriceChartWidgetProps) {
       </div>
     </div>
   );
-}
+});

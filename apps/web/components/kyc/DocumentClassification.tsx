@@ -13,6 +13,7 @@ import {
   Upload,
   X
 } from 'lucide-react';
+import { Image } from '@/components/ui/image';
 import {
   Table,
   TableBody,
@@ -196,9 +197,11 @@ export function DocumentClassification({
             <div className="mt-4">
               <h3 className="text-sm font-medium mb-2">Document Preview</h3>
               <div className="border rounded-md overflow-hidden max-h-60">
-                <img 
-                  src={previewUrl} 
-                  alt="Document Preview" 
+                <Image
+                  src={previewUrl}
+                  alt="Document Preview"
+                  width={800}
+                  height={600}
                   className="max-w-full h-auto max-h-60 mx-auto"
                 />
               </div>

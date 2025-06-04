@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { memo } from 'react';
 import { WidgetConfig } from '@/lib/dashboard/dashboard-context';
 import { CircularProgressbar, buildStyles } from 'react-circular-progressbar';
 import 'react-circular-progressbar/dist/styles.css';
@@ -11,7 +11,7 @@ interface WalletSummaryWidgetProps {
   widget: WidgetConfig;
 }
 
-export function WalletSummaryWidget({ widget }: WalletSummaryWidgetProps) {
+export const WalletSummaryWidget = memo(function WalletSummaryWidget({ widget }: WalletSummaryWidgetProps) {
   const { data: walletBalance, isLoading, error } = useWalletBalance();
 
   if (isLoading) {
@@ -108,4 +108,4 @@ export function WalletSummaryWidget({ widget }: WalletSummaryWidgetProps) {
       </div>
     </div>
   );
-} 
+});

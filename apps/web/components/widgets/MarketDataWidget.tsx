@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState, memo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useApiQuery } from '@/hooks/useApi';
@@ -36,7 +36,7 @@ interface MarketDataWidgetProps {
  * Market Data Widget that uses React Query for auto-refreshing data
  * This demonstrates the use of React Query for data fetching and caching
  */
-export function MarketDataWidget({
+export const MarketDataWidget = memo(function MarketDataWidget({
   symbol = 'XAU/USD',
   title = 'Gold Price',
   description = 'Live market data with auto-refresh',
@@ -175,4 +175,4 @@ export function MarketDataWidget({
       </CardContent>
     </Card>
   );
-} 
+});

@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { memo } from 'react';
 import { WidgetConfig } from '@/lib/dashboard/dashboard-context';
 import { ArrowDownLeft, ArrowUpRight, Clock, CoinsIcon } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
@@ -20,7 +20,7 @@ interface Transaction {
   status: 'completed' | 'pending' | 'failed';
 }
 
-export function RecentTransactionsWidget({ widget }: RecentTransactionsWidgetProps) {
+export const RecentTransactionsWidget = memo(function RecentTransactionsWidget({ widget }: RecentTransactionsWidgetProps) {
   // Mock data - would typically come from an API
   const transactions: Transaction[] = [
     {
@@ -132,4 +132,4 @@ export function RecentTransactionsWidget({ widget }: RecentTransactionsWidgetPro
       </div>
     </div>
   );
-} 
+});
