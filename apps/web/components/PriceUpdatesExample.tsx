@@ -48,7 +48,7 @@ export function PriceUpdatesExample() {
   };
 
   return (
-    <div className="bg-white rounded-md shadow-md p-4 max-w-md mx-auto">
+    <div className="bg-white dark:bg-gray-800 rounded-md shadow-md p-4 max-w-md mx-auto transition-colors">
       <div className="flex justify-between items-center mb-4">
         <h2 className="text-lg font-semibold">قیمت لحظه‌ای</h2>
         

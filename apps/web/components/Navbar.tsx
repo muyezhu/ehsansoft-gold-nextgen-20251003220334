@@ -124,7 +124,7 @@ export default function Navbar() {
 
 
   return (
-    <nav className="bg-white border-b border-gray-200 py-3 px-6">
+    <nav className="bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 py-3 px-6 transition-colors">
       <div className="max-w-6xl mx-auto">
         <div className="flex items-center justify-between">
           {/* Logo & Brand & Mobile Menu Toggle */}
@@ -243,7 +243,7 @@ export default function Navbar() {
                   ref={notificationPanelRef}
                   role="region"
                   aria-labelledby="notifications-title"
-                  className="absolute left-0 mt-2 w-80 bg-white rounded-lg shadow-lg py-2 z-10 border border-gray-200"
+                  className="absolute left-0 mt-2 w-80 bg-white dark:bg-gray-800 rounded-lg shadow-lg py-2 z-10 border border-gray-200 dark:border-gray-700"
                 >
                   <div className="px-4 py-2 border-b border-gray-200">
                     <h3 id="notifications-title" className="text-sm font-medium">{t('common.notifications')}</h3>
@@ -295,7 +295,7 @@ export default function Navbar() {
                   ref={userMenuPanelRef}
                   role="menu"
                   aria-labelledby="user-menu-button"
-                  className="absolute left-0 mt-2 w-48 bg-white rounded-lg shadow-lg py-2 z-10 border border-gray-200"
+                  className="absolute left-0 mt-2 w-48 bg-white dark:bg-gray-800 rounded-lg shadow-lg py-2 z-10 border border-gray-200 dark:border-gray-700"
                 >
                   <Link href="/profile" role="menuitem" className="px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center">
                     <User className="w-4 h-4 ml-2" aria-hidden="true" />
@@ -325,7 +325,7 @@ export default function Navbar() {
 
       {/* Mobile Menu Panel */}
       {isMobileMenuOpen && (
-        <div className="md:hidden absolute top-full left-0 w-full bg-white shadow-lg py-2 z-20 border-t border-gray-200">
+        <div className="md:hidden absolute top-full left-0 w-full bg-white dark:bg-gray-800 shadow-lg py-2 z-20 border-t border-gray-200 dark:border-gray-700">
           <Link
             href="/dashboard"
             className="block px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 hover:text-primary"
