@@ -19,7 +19,7 @@ from fastapi import status
 from app.core.config import settings
 from app.models import WalletTransaction, Notification, Wallet
 from app.core.rate_limit import rate_limit
-from app.services.notifications import get_redis_conn
+from app.services.notification import get_redis_conn, send_notification as send_user_notification
 from app.auth.auth0 import get_token_data, get_user_id_from_token
 from app.services.ledger import post_entry, AccountType
 
@@ -245,38 +245,15 @@ async def deposit_funds(
         # Send notification (in background) - this happens after the transaction is committed
         # so it won't affect the atomicity of the financial operations
         async def send_notification():
-            # Use a new session for the background task
-            from app.database import get_session
-            async with get_session() as notify_db:
-                notification = Notification(
-                    id=str(uuid.uuid4()),
-                    user_id=user_id,
-                    title="واریز موفق",
-                    message=f"مبلغ {request.amount} {request.currency} با موفقیت به کیف پول شما واریز شد.",
-                    type="success",
-                    read=False,
-                    action_url="/wallet/transactions"
-                )
-                notify_db.add(notification)
-                await notify_db.commit()
-                
-                # Publish to Redis stream
-                redis_conn = await get_redis_conn()
-                stream_key = f"notifications:{user_id}"
-                notification_data = {
-                    "id": str(notification.id),
-                    "title": notification.title,
-                    "message": notification.message,
-                    "type": notification.type,
-                    "created_at": datetime.now().isoformat(),
-                    "action_url": notification.action_url
-                }
-                
-                await redis_conn.xadd(
-                    stream_key,
-                    {"data": json.dumps(notification_data)},
-                    maxlen=100
-                )
+            await send_user_notification(
+                user_id=user_id,
+                title="واریز موفق",
+                message=f"مبلغ {request.amount} {request.currency} با موفقیت به کیف پول شما واریز شد.",
+                type="success",
+                action_url="/wallet/transactions",
+                reference_id=transaction_id,
+                reference_type="deposit"
+            )
         
         background_tasks.add_task(send_notification)
         
@@ -392,23 +369,15 @@ async def withdraw_funds(
         # Create notification in a separate operation after the financial transaction is committed
         # This ensures the core financial operations are atomic
         async def create_notification():
-            # Use a new session for the notification to separate it from the financial transaction
-            from app.database import get_session
-            async with get_session() as notify_db:
-                notification = Notification(
-                    id=str(uuid.uuid4()),
-                    user_id=user_id,
-                    title="درخواست برداشت",
-                    message=f"درخواست برداشت {request.amount} {request.currency} با موفقیت ثبت شد.",
-                    type="info",
-                    read=False,
-                    action_url=f"/wallet/transactions/{transaction_id}"
-                )
-                notify_db.add(notification)
-                await notify_db.commit()
-                
-                # Publish notification to Redis stream
-                await publish_notification(user_id=user_id, notification_id=str(notification.id))
+            await send_user_notification(
+                user_id=user_id,
+                title="درخواست برداشت",
+                message=f"درخواست برداشت {request.amount} {request.currency} با موفقیت ثبت شد.",
+                type="info",
+                action_url=f"/wallet/transactions/{transaction_id}",
+                reference_id=transaction_id,
+                reference_type="withdrawal"
+            )
         
         # Enqueue background tasks
         background_tasks.add_task(create_notification)

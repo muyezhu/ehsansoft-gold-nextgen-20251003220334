@@ -13,7 +13,7 @@ from app.auth.deps import get_current_admin_user
 from app.core.db import get_db
 from app.models.user import User
 from app.models.kyc import KYCVerification, KYCVerificationStatus
-from app.services.notifications import create_notification
+from app.services.notification import create_notification
 from app.services.audit import log_admin_action
 
 router = APIRouter(prefix="/admin/kyc", tags=["admin"])

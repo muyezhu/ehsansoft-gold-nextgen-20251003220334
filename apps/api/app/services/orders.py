@@ -20,7 +20,7 @@ from sqlalchemy import desc, and_
 from app.core.config import settings
 from app.models import Order, Notification, WalletTransaction, AutoOrder
 from app.core.rate_limit import rate_limit
-from app.services.notifications import get_redis_conn, create_notification
+from app.services.notification import get_redis_conn, create_notification, send_notification as send_user_notification
 from app.middleware.auth import get_current_user
 from app.utils.order_processor import process_buy_order, process_sell_order, cancel_order
 from app.services.sse import sse_manager
@@ -556,21 +556,17 @@ async def create_order(
         # Send notification to user (async)
         async def send_notification():
             try:
-                # Create notification
-                notification_id = uuid.uuid4()
                 notification_title = "سفارش جدید" if request.order_type == "buy" else "فروش جدید"
-                notification_message = f"""
-                {'خرید' if request.order_type == 'buy' else 'فروش'} به مقدار {request.quantity} گرم طلا با قیمت {price} ثبت شد.
-                """
+                notification_message = f"{'خرید' if request.order_type == 'buy' else 'فروش'} به مقدار {request.quantity} گرم طلا با قیمت {price} ثبت شد."
                 
                 # Create notification in database
-                await create_notification(
-                    db=db,
+                await send_user_notification(
                     user_id=user_id,
                     title=notification_title,
                     message=notification_message,
                     type="order",
-                    action_url=f"/customer/orders/{order_id}"
+                    action_url=f"/customer/orders/{order_id}",
+                    db=db
                 )
             except Exception as e:
                 logger.error(f"Error sending notification: {str(e)}")
@@ -816,32 +812,14 @@ async def cancel_order(
     # Send notification
     if background_tasks:
         async def send_notification():
-            notification = await Notification.create(
-                id=uuid.uuid4(),
+            await send_user_notification(
                 user_id=user_id,
                 title="سفارش لغو شد",
                 message=f"سفارش شماره {order_id} با موفقیت لغو شد.",
-                type="info",
-                read=False,
-                action_url=f"/trading/{order_id}"
-            )
-            
-            # Publish to Redis stream
-            redis_conn = await get_redis_conn()
-            stream_key = f"notifications:{user_id}"
-            notification_data = {
-                "id": str(notification.id),
-                "title": notification.title,
-                "message": notification.message,
-                "type": notification.type,
-                "created_at": datetime.now().isoformat(),
-                "action_url": notification.action_url
-            }
-            
-            await redis_conn.xadd(
-                stream_key,
-                {"data": json.dumps(notification_data)},
-                maxlen=100
+                type="order",
+                action_url=f"/trading/{order_id}",
+                reference_id=order_id,
+                reference_type="order_cancellation"
             )
         
         background_tasks.add_task(send_notification)
@@ -904,32 +882,14 @@ async def complete_order(
     # Send notification
     if background_tasks:
         async def send_notification():
-            notification = await Notification.create(
-                id=uuid.uuid4(),
+            await send_user_notification(
                 user_id=user_id,
                 title="سفارش تکمیل شد",
                 message=f"سفارش شماره {order_id} با موفقیت تکمیل شد.",
-                type="info",
-                read=False,
-                action_url=f"/trading/{order_id}"
-            )
-            
-            # Publish to Redis stream
-            redis_conn = await get_redis_conn()
-            stream_key = f"notifications:{user_id}"
-            notification_data = {
-                "id": str(notification.id),
-                "title": notification.title,
-                "message": notification.message,
-                "type": notification.type,
-                "created_at": datetime.now().isoformat(),
-                "action_url": notification.action_url
-            }
-            
-            await redis_conn.xadd(
-                stream_key,
-                {"data": json.dumps(notification_data)},
-                maxlen=100
+                type="order",
+                action_url=f"/trading/{order_id}",
+                reference_id=order_id,
+                reference_type="order_completion"
             )
         
         background_tasks.add_task(send_notification)

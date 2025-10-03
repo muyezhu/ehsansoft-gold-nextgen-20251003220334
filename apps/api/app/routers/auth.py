@@ -43,6 +43,7 @@ from app.models.wallet import Wallet
 from app.models.ledger_entry import LedgerEntry
 from app.core.config import settings
 from app.database.session import get_db
+from app.services.notification import send_notification
 from app.core.security import decode_jwt_token
 from app.models.audit import AuditLog, AuditActionType
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -742,6 +743,7 @@ async def register_user(
 @router.post("/verify-otp", response_model=UserWithTokenResponse)
 async def verify_otp(
     request: VerifyOtpRequest,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -856,6 +858,17 @@ async def verify_otp(
                     "verification_method": request.verification_method,
                     "ip_address": None  # Would normally come from request
                 }
+            )
+            
+            # Send welcome notification to user
+            background_tasks.add_task(
+                send_notification,
+                user_id=str(user.id),
+                title="Welcome to MelliGold!",
+                message="Your account has been successfully verified. You can now start trading gold.",
+                type="system",
+                priority="high",
+                metadata={"welcome": True, "verification_method": request.verification_method}
             )
             
         # Generate access token with verified status
