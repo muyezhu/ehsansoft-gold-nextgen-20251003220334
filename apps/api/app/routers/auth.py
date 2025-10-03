@@ -45,6 +45,8 @@ from app.core.config import settings
 from app.database.session import get_db
 from app.core.security import decode_jwt_token
 from app.models.audit import AuditLog, AuditActionType
+from app.services.user_notifications import create_notification
+from app.models.notification import NotificationType
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 # Setup logging
@@ -711,6 +713,16 @@ async def register_user(
                 token=token
             )
         
+        # Add welcome notification
+        background_tasks.add_task(
+            create_notification,
+            db=db,
+            user_id=str(user.id),
+            title="به ملی گلد خوش آمدید",
+            content="حساب کاربری شما با موفقیت ایجاد شد. خوشحالیم که به ما پیوستید.",
+            type=NotificationType.SYSTEM
+        )
+
         # Generate access token
         access_token = create_access_token(
             data={"sub": str(user.id), "verified": False}

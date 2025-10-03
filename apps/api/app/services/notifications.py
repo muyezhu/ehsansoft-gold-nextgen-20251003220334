@@ -128,6 +128,48 @@ async def get_notifications(
         unread=unread
     )
 
+async def send_user_notification(
+    user_id: str,
+    title: str,
+    message: str,
+    type: str,
+    action_url: Optional[str] = None
+):
+    """
+    Creates a notification, saves it to the database, and publishes it to Redis.
+    """
+    # Create notification in database
+    db_notification = await Notification.create(
+        id=uuid.uuid4(),
+        user_id=user_id,
+        title=title,
+        message=message,
+        type=type,
+        read=False,
+        action_url=action_url
+    )
+
+    # Publish to Redis stream
+    redis_conn = await get_redis_conn()
+    stream_key = f"notifications:{user_id}"
+    notification_data = {
+        "id": str(db_notification.id),
+        "title": title,
+        "message": message,
+        "type": type,
+        "created_at": datetime.now().isoformat(),
+        "action_url": action_url
+    }
+
+    await redis_conn.xadd(
+        stream_key,
+        {"data": json.dumps(notification_data)},
+        maxlen=100  # Keep only the last 100 messages in the stream
+    )
+    
+    return db_notification
+
+
 @router.post("", status_code=201)
 async def create_notification(
     notification: NotificationCreate,
@@ -138,37 +180,16 @@ async def create_notification(
     This endpoint is typically called by internal services.
     """
     # Verify admin or service account token
-    user_id = await get_user_id_from_token(credentials.credentials)
-    
-    # Create notification in database
-    db_notification = await Notification.create(
-        id=uuid.uuid4(),
+    await get_user_id_from_token(credentials.credentials)
+
+    db_notification = await send_user_notification(
         user_id=notification.user_id,
         title=notification.title,
         message=notification.message,
         type=notification.type,
-        read=False,
         action_url=notification.action_url
     )
-    
-    # Publish to Redis stream
-    redis_conn = await get_redis_conn()
-    stream_key = f"notifications:{notification.user_id}"
-    notification_data = {
-        "id": str(db_notification.id),
-        "title": notification.title,
-        "message": notification.message,
-        "type": notification.type,
-        "created_at": datetime.now().isoformat(),
-        "action_url": notification.action_url
-    }
-    
-    await redis_conn.xadd(
-        stream_key,
-        {"data": json.dumps(notification_data)},
-        maxlen=100  # Keep only the last 100 messages in the stream
-    )
-    
+
     return {"id": str(db_notification.id)}
 
 @router.put("/{notification_id}/read")

@@ -13,8 +13,8 @@ from pydantic import (
     RedisDsn,
     validator,
     Field,
+    BaseSettings,
 )
-from pydantic_settings import BaseSettings
 
 try:
     from enum import StrEnum

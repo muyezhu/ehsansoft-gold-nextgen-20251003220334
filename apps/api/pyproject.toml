@@ -16,7 +16,7 @@ tortoise-orm = {extras = ["asyncpg"], version = "^0.19.3"}
 aerich = "^0.7.1"
 saq = {extras = ["hiredis", "web"], version = "^0.9.3"}
 hupper = "^1.11"
-python-multipart = "^0.0.9"
+python-multipart = "^0.0.6"
 sentry-sdk = "^1.17.0"
 rich = "^13.3.2"
 typer = "^0.7.0"

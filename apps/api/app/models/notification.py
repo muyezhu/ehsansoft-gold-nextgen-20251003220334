@@ -39,8 +39,8 @@ class Notification(SQLModel, table=True):
     __tablename__ = "notifications"
     
     id: int = Field(primary_key=True)
-    user_id: int = Field(
-        sa_column=Column(Integer, nullable=False, index=True),
+    user_id: str = Field(
+        sa_column=Column(String, nullable=False, index=True),
         description="ID of the notification recipient"
     )
     title: str = Field(
