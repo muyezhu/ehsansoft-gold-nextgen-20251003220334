@@ -9,13 +9,16 @@ import uuid
 from typing import Optional, Dict, Any
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from app.core.config import settings
 from app.core.security import decode_jwt_token
 from app.core.websocket import websocket_manager
 from app.core.redis import RedisChannel, publish_message
+from app.core.db import get_db
 from app.services.auth import get_current_user, User
+from app.services.notification_service import create_notification
 
 # Configure logger
 logger = logging.getLogger(__name__)
@@ -239,37 +242,43 @@ async def system_events(
 async def send_user_notification(
     user_id: str,
     notification: Dict[str, Any],
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
 ):
-    """
-    Send a notification to a specific user.
-    Requires authentication with admin privileges.
-    
-    Args:
-        user_id: The ID of the user to notify
-        notification: The notification data to send
-    """
-    # Check admin privileges
+    """Persist and dispatch a notification for a specific user."""
     if not current_user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized to send notifications"
         )
-    
-    # Add timestamp and type if not present
-    if "timestamp" not in notification:
-        notification["timestamp"] = asyncio.get_event_loop().time()
-    if "type" not in notification:
-        notification["type"] = "notification"
-    
-    # Get user channel
+
+    record = await create_notification(
+        db=db,
+        user_id=user_id,
+        title=notification.get("title", "Notification"),
+        message=notification.get("message", ""),
+        type=notification.get("type"),
+        priority=notification.get("priority"),
+        reference_id=notification.get("reference_id"),
+        reference_type=notification.get("reference_type"),
+        metadata=notification.get("metadata"),
+        commit=True,
+    )
+
+    payload = {
+        "id": str(record.id),
+        "title": record.title,
+        "message": record.content,
+        "type": getattr(record.type, "value", record.type),
+        "priority": getattr(record.priority, "value", record.priority),
+        "timestamp": notification.get("timestamp") or record.created_at.isoformat(),
+        "metadata": record.metadata,
+    }
+
     channel = await RedisChannel.get_user_channel(user_id)
-    
-    # Publish to Redis
-    message = json.dumps(notification)
-    await publish_message(channel, message)
-    
-    return {"status": "notification sent"}
+    await publish_message(channel, json.dumps(payload))
+
+    return {"status": "notification sent", "notification_id": str(record.id)}
 
 
 @router.post("/broadcast", status_code=status.HTTP_200_OK)

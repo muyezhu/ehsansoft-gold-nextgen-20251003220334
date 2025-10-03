@@ -13,7 +13,8 @@ from app.auth.deps import get_current_admin_user
 from app.core.db import get_db
 from app.models.user import User
 from app.models.kyc import KYCVerification, KYCVerificationStatus
-from app.services.notifications import create_notification
+from app.models.notification import NotificationType
+from app.services.notification_service import create_notification
 from app.services.audit import log_admin_action
 
 router = APIRouter(prefix="/admin/kyc", tags=["admin"])
@@ -217,14 +218,24 @@ async def update_kyc_verification(
         notification_message = "احراز هویت شما با موفقیت تایید شد."
     elif update_data.status == KYCVerificationStatus.REJECTED:
         notification_message = f"احراز هویت شما تایید نشد. {update_data.rejection_reason}"
-    
+
+    notification_metadata = {
+        "verification_id": str(verification.id),
+        "old_status": old_status.value,
+        "new_status": update_data.status.value,
+    }
+    if update_data.rejection_reason:
+        notification_metadata["rejection_reason"] = update_data.rejection_reason
+
     background_tasks.add_task(
         create_notification,
         user_id=verification.user_id,
         title=notification_title,
         message=notification_message,
-        type="KYC",
-        db=db
+        type=NotificationType.KYC,
+        reference_id=str(verification.id),
+        reference_type="kyc_verification",
+        metadata=notification_metadata,
     )
     
     # Get user details for response
